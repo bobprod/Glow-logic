@@ -9,6 +9,7 @@ import { qlcWs } from "./services/qlcWsService";
 import { qlcEngine } from "./services/qlcEngine";
 import { DEFAULT_PYTHON_DMX_PORT, pythonDmx } from "./services/pythonDmx";
 import { registerLiveControlHandlers } from "./services/liveControl";
+import { startOscControl } from "./services/oscControl";
 import { SerialPort } from "serialport";
 import {
   saveProject,
@@ -1585,6 +1586,9 @@ export function startServer(port = PORT) {
   initArtNetHost();
   usbDmx.loadConfig();
   dmxRouter.loadConfig();
+
+  // OSC bidirectional control surface (tablet: TouchOSC/Lemur) — additive, namespace /glow/*
+  startOscControl(io);
 
   // Start Python DMX Bridge (primary DMX output — configurable, defaults to the current test rig)
   const pythonDmxPort = getSetting("python_dmx_port") || getSetting("usb_dmx_port") || DEFAULT_PYTHON_DMX_PORT;
