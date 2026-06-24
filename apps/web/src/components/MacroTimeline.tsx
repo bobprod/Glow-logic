@@ -4,6 +4,7 @@ import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { Box, Maximize2, Play, Pause, SkipBack, SkipForward, Trash2, X, ZoomIn, ZoomOut, Flag, Plus, SlidersHorizontal, GripHorizontal, Magnet, Music, Crosshair, ChevronDown, ChevronRight } from 'lucide-react';
 import { socket } from '../lib/socket';
 import { dmxEngine } from '../lib/dmxEngine';
+import { showAudioEngine } from '../lib/ShowAudioEngine';
 import { startCrossfade, isContinuousChannel, type CrossfadeTarget } from '../lib/crossfadeEngine';
 import useStore from '../store/useStore';
 import { AutomationChannelType, AutomationEasing, AutomationTrack, TimelineClip } from '../store/slices/timelineSlice';
@@ -255,6 +256,10 @@ export default function MacroTimeline() {
     const [isPlaying, setIsPlaying] = useState(false);
     const [elapsed, setElapsed] = useState(0);
 
+    // Master audio track (timeline audio clock) — ADDITIF. Pas de piste => horloge delta.
+    const [audioTrackName, setAudioTrackName] = useState<string | null>(null);
+    const audioObjectUrlRef = useRef<string | null>(null);
+
     // Loop region
     const [loopStart, setLoopStart] = useState<number | null>(null);
     const [loopEnd, setLoopEnd] = useState<number | null>(null);
@@ -380,11 +385,24 @@ export default function MacroTimeline() {
         const loop = (now: number) => {
             const delta = now - lastTickRef.current;
             lastTickRef.current = now;
-            setElapsed(prev => {
-                const next = prev + delta;
-                if (isLoopEnabled && loopStart !== null && loopEnd !== null && next >= loopEnd) return loopStart;
-                return next > duration ? duration : next;
-            });
+            // Horloge maitre = position audio quand une piste joue ; sinon delta RAF.
+            if (showAudioEngine.hasTrack() && showAudioEngine.isTrackPlaying()) {
+                const audioMs = showAudioEngine.getAudioPositionMs();
+                setElapsed(() => {
+                    if (isLoopEnabled && loopStart !== null && loopEnd !== null && audioMs >= loopEnd) {
+                        // Boucle : on reseek l'audio (qui pilote l'horloge) au point de depart.
+                        showAudioEngine.seekTrack(loopStart);
+                        return loopStart;
+                    }
+                    return audioMs > duration ? duration : audioMs;
+                });
+            } else {
+                setElapsed(prev => {
+                    const next = prev + delta;
+                    if (isLoopEnabled && loopStart !== null && loopEnd !== null && next >= loopEnd) return loopStart;
+                    return next > duration ? duration : next;
+                });
+            }
             rafRef.current = requestAnimationFrame(loop);
         };
         rafRef.current = requestAnimationFrame(loop);
@@ -569,19 +587,92 @@ export default function MacroTimeline() {
     // ── Playback helpers ───────────────────────────────────────
     const handlePlayPause = useCallback(() => {
         const next = !isPlaying;
+        if (showAudioEngine.hasTrack()) {
+            if (next) {
+                // Cale l'audio sur le playhead courant avant de lancer.
+                showAudioEngine.seekTrack(elapsed);
+                showAudioEngine.playTrack();
+            } else {
+                showAudioEngine.pauseTrack();
+            }
+        }
         setIsPlaying(next);
         setTimelinePlaybackState(next, elapsed);
     }, [elapsed, isPlaying, setTimelinePlaybackState]);
     const handleSkipBack = useCallback(() => {
         setElapsed(0);
+        if (showAudioEngine.hasTrack()) {
+            showAudioEngine.pauseTrack();
+            showAudioEngine.seekTrack(0);
+        }
         setIsPlaying(false);
         setTimelinePlaybackState(false, 0);
     }, [setTimelinePlaybackState]);
     const handleSkipForward = useCallback(() => {
         const next = Math.min(elapsed + 10000, duration);
         setElapsed(next);
+        if (showAudioEngine.hasTrack()) showAudioEngine.seekTrack(next);
         setTimelinePlaybackState(useStore.getState().timelinePlaying, next);
     }, [duration, elapsed, setTimelinePlaybackState]);
+
+    // ── Master audio track (timeline clock) ────────────────────
+    const handleLoadAudio = useCallback(() => {
+        const input = document.createElement('input');
+        input.type = 'file';
+        input.accept = 'audio/*';
+        input.onchange = () => {
+            const file = input.files?.[0];
+            if (!file) return;
+            // Révoque l'objectURL précédent éventuel.
+            if (audioObjectUrlRef.current) {
+                try { URL.revokeObjectURL(audioObjectUrlRef.current); } catch { /* noop */ }
+                audioObjectUrlRef.current = null;
+            }
+            const url = URL.createObjectURL(file);
+            audioObjectUrlRef.current = url;
+            showAudioEngine.loadTrack(url).then(() => {
+                if (showAudioEngine.hasTrack()) {
+                    setAudioTrackName(file.name);
+                    // Caler la timeline + l'audio sur le playhead courant.
+                    showAudioEngine.seekTrack(elapsed);
+                    const durMs = showAudioEngine.getAudioDurationMs();
+                    if (durMs > 0) setDuration(durMs);
+                } else {
+                    // Load échoué : on nettoie, comportement = pas de piste.
+                    if (audioObjectUrlRef.current) {
+                        try { URL.revokeObjectURL(audioObjectUrlRef.current); } catch { /* noop */ }
+                        audioObjectUrlRef.current = null;
+                    }
+                    setAudioTrackName(null);
+                    addToast?.({
+                        type: 'error',
+                        message: 'Audio illisible',
+                        detail: 'Le fichier audio n\'a pas pu etre charge.',
+                    });
+                }
+            });
+        };
+        input.click();
+    }, [elapsed, setDuration, addToast]);
+
+    const handleRemoveAudio = useCallback(() => {
+        showAudioEngine.stopTrack();
+        showAudioEngine.removeTrack();
+        if (audioObjectUrlRef.current) {
+            try { URL.revokeObjectURL(audioObjectUrlRef.current); } catch { /* noop */ }
+            audioObjectUrlRef.current = null;
+        }
+        setAudioTrackName(null);
+    }, []);
+
+    // Fin de piste -> stop transport (sans casser le comportement sans piste).
+    useEffect(() => {
+        showAudioEngine.onTrackEnded(() => {
+            setIsPlaying(false);
+            setTimelinePlaybackState(false, showAudioEngine.getAudioPositionMs());
+        });
+        return () => { showAudioEngine.onTrackEnded(() => { /* noop */ }); };
+    }, [setTimelinePlaybackState]);
 
     // ── Zoom (scroll wheel) + Shift = horizontal pan ─────────
     const handleWheel = useCallback((e: React.WheelEvent) => {
@@ -635,6 +726,7 @@ export default function MacroTimeline() {
             // Normal click -> set playhead
             setFollowPlayhead(false);
             setElapsed(ms);
+            if (showAudioEngine.hasTrack()) showAudioEngine.seekTrack(ms);
             setRulerDragMode('playhead');
         }
     };
@@ -643,7 +735,10 @@ export default function MacroTimeline() {
         if (!rulerDragMode || !rulerRef.current) return;
         const rect = rulerRef.current.getBoundingClientRect();
         const ms = Math.max(0, Math.min(pxToMs(e.clientX - rect.left, rect.width), duration));
-        if (rulerDragMode === 'playhead') setElapsed(ms);
+        if (rulerDragMode === 'playhead') {
+            setElapsed(ms);
+            if (showAudioEngine.hasTrack()) showAudioEngine.seekTrack(ms);
+        }
         if (rulerDragMode === 'loop') {
             setLoopStart(Math.min(ms, loopAnchorMs));
             setLoopEnd(Math.max(ms, loopAnchorMs));
@@ -1091,6 +1186,29 @@ export default function MacroTimeline() {
                         >
                             <SlidersHorizontal className="w-3 h-3" /> Auto
                         </button>
+
+                        {/* Master audio track (horloge timeline) */}
+                        {audioTrackName === null ? (
+                            <button
+                                onClick={handleLoadAudio}
+                                title="Charger une piste audio maitre (horloge timeline)"
+                                className="timeline-load-audio-button h-6 px-2 rounded bg-blue-500/10 border border-blue-500/25 text-blue-300 hover:bg-blue-500/20 transition-colors text-[9px] font-black uppercase tracking-wider flex items-center gap-1"
+                            >
+                                <Music className="w-3 h-3" /> Audio
+                            </button>
+                        ) : (
+                            <div className="flex items-center gap-1 h-6 px-2 rounded bg-blue-500/15 border border-blue-500/30 text-blue-200">
+                                <Music className="w-3 h-3 flex-shrink-0" />
+                                <span className="text-[9px] font-bold max-w-[120px] truncate" title={audioTrackName}>{audioTrackName}</span>
+                                <button
+                                    onClick={handleRemoveAudio}
+                                    title="Retirer la piste audio"
+                                    className="ml-0.5 text-blue-300 hover:text-red-300 transition-colors"
+                                >
+                                    <X className="w-3 h-3" />
+                                </button>
+                            </div>
+                        )}
 
                         <div className="flex-1" />
 
