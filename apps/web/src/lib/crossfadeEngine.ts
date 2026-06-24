@@ -1,5 +1,8 @@
 import { dmxEngine } from './dmxEngine';
 
+/** Source DMX optionnelle propagée à dmxEngine.setChannel (cf. DmxWriteOptions). */
+export type CrossfadeSource = 'manual' | 'timeline' | 'background';
+
 /**
  * CONTRAT A3 — Moteur de crossfade intelligent entre scènes Smart.
  *
@@ -97,8 +100,18 @@ function keyOf(universe: number, channel: number): string {
   return `${universe}:${channel}`;
 }
 
-function applyTarget(target: CrossfadeTarget): void {
-  dmxEngine.setChannel(target.universe, target.channel, target.value);
+/** Options de fondu. `source` est propagée telle quelle à dmxEngine.setChannel. */
+export interface CrossfadeOptions {
+  source?: CrossfadeSource;
+}
+
+function applyTarget(target: CrossfadeTarget, source?: CrossfadeSource): void {
+  dmxEngine.setChannel(
+    target.universe,
+    target.channel,
+    target.value,
+    source ? { source } : undefined,
+  );
 }
 
 /**
@@ -110,7 +123,10 @@ function applyTarget(target: CrossfadeTarget): void {
 export function startCrossfade(
   targets: CrossfadeTarget[],
   durationMs: number,
+  opts?: CrossfadeOptions,
 ): { cancel: () => void } {
+  // Source DMX optionnelle (défaut: undefined => comportement A3/Smart inchangé).
+  const source = opts?.source;
   // Annule les fondus précédents sur les canaux repris (évite les conflits).
   for (const target of targets) {
     const k = keyOf(target.universe, target.channel);
@@ -125,7 +141,7 @@ export function startCrossfade(
     typeof window === 'undefined'
   ) {
     for (const target of targets) {
-      applyTarget(target);
+      applyTarget(target, source);
     }
     return { cancel: () => {} };
   }
@@ -172,7 +188,7 @@ export function startCrossfade(
     if (t >= 1) {
       // Application finale exacte des cibles, puis arrêt.
       for (const target of targets) {
-        applyTarget(target);
+        applyTarget(target, source);
       }
       finish();
       return;
@@ -180,7 +196,12 @@ export function startCrossfade(
     for (let i = 0; i < targets.length; i++) {
       const target = targets[i];
       const value = crossfadeValueAt(froms[i], target.value, t, target.continuous);
-      dmxEngine.setChannel(target.universe, target.channel, value);
+      dmxEngine.setChannel(
+        target.universe,
+        target.channel,
+        value,
+        source ? { source } : undefined,
+      );
     }
   };
 

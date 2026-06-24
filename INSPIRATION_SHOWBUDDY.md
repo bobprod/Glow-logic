@@ -33,6 +33,7 @@ Un preset ne transmet QUE ses canaux **activés** ; les autres restent inchangé
 
 ### A3 — ✅ LIVRÉ (2026-06-24, équipe d'agents) — Crossfade intelligent par preset
 > `lib/crossfadeEngine.ts` (moteur 40Hz + `crossfadeValueAt` pure testée). Au déclenchement d'une scène, si `fadeSeconds>0` (barre master B1), fondu **lisse** des canaux continus (dimmer/RGB/pan-tilt…) et **snap à mi-course** des discrets (gobo/couleur/prism/macro). Respecte le masque A2 + masterDimmer ; flash reste instantané ; `fadeSeconds===0` = comportement actuel. Vérif : tsc 0, test:crossfade + unit/osc OK.
+> ✅ **Hérité par la TIMELINE (Chantier 2, 2026-06-25)** : `TimelineClip` gagne `enabledChannels?`/`fadeSeconds?` (optionnels) ; au déclenchement d'un clip, filtrage masque A2 + `startCrossfade` (A3) avec source `timeline` ; `crossfadeEngine.startCrossfade` accepte une source optionnelle (défaut inchangé). UI Fade+masque dans `SceneClipPanel`. **Invariant** : clip sans masque ni fade = `forEach` instantané d'avant. Premier pas vers l'unification du modèle scène (dette #1).
 
 Fade par preset (override master), **selon le type de canal** : RGB/pan-tilt glissent, roues gobo/couleur **snappent à mi-fondu** ; resync des oscillateurs pendant le fade.
 - **Comble** : audit « follow/fade times » des cue stacks.
