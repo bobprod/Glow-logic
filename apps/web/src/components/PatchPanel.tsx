@@ -9,6 +9,7 @@ import { Wand2, Plus, Grid3X3, ScanLine, CheckCircle2, AlertTriangle, X, Trash2,
 import FixturesPage from './FixturesPage';
 import { dmxEngine } from '../lib/dmxEngine';
 import FixtureProfileBuilder from './ui/FixtureProfileBuilder';
+import PatchEditor from './smart/PatchEditor';
 
 // ─── Palette of distinct fixture colors ───────────────────────────
 const COLORS = [
@@ -1701,6 +1702,11 @@ export default function PatchPanel() {
               </button>
             </div>
           )}
+
+          {/* ── Patch spec editor (Show Buddy syntax) ──────────── */}
+          <div className="mt-6 border-t border-white/5 pt-4">
+            <PatchEditor />
+          </div>
         </div>
       </div>
       ) : (
