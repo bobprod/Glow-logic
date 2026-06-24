@@ -3,6 +3,7 @@ import { API_BASE } from '../../lib/config';
 import { socket } from '../../lib/socket';
 import { dmxEngine } from '../../lib/dmxEngine';
 import { startCrossfade, isContinuousChannel, type CrossfadeTarget } from '../../lib/crossfadeEngine';
+import { applyMaster } from '../../lib/masterScale';
 import { normalizeStageGridPosition, type StageGridPosition } from '../../lib/stagePlanMapping';
 import { isReplayingHistory, pushHistory } from '../history';
 import type { DmxOutputHealthSnapshot, DmxOutputsConfig, NetworkState, PatchedFixture } from '../../types/dmx';
@@ -562,10 +563,22 @@ export const createSmartModeSlice: StateCreator<SmartModeSlice, [], [], SmartMod
     // filtre enabledChannels (A2), scaleValue (masterDimmer), dmxValues univers 1 + dmxCommands.
     // N'altere PAS smartActiveScene.
     flashPadOn: (sceneId) => {
-        const { smartPads: pads, masterDimmer } = get();
+        const { smartPads: pads, masterDimmer, fixtures } = get();
         const pad = pads.find((p) => p.id === sceneId);
         if (!pad) return;
-        const scaleValue = (value: number) => Math.round(Math.max(0, Math.min(255, value)) * (masterDimmer / 255));
+        // A9: resolution du TYPE d'un canal absolu (universe, channel) via les fixtures.
+        // Le master ne doit attenuer QUE les canaux d'intensite (applyMaster), pas pan/tilt/gobo/etc.
+        const channelType = (universe: number, channel: number): string | undefined => {
+            for (const f of fixtures as any[]) {
+                const fUniverse = Number(f.universe || 1);
+                if (fUniverse !== universe) continue;
+                const start = f.start_address || f.startAddress || 1;
+                for (const ch of (f.channels || []) as any[]) {
+                    if (start + ch.channel - 1 === channel) return ch.type;
+                }
+            }
+            return undefined;
+        };
         const mask = pad.enabledChannels;
         const isChannelEnabled = (channel: number) => mask === undefined || mask.includes(channel);
         const snapshot: Array<{ universe: number; channel: number; value: number }> = [];
@@ -582,13 +595,13 @@ export const createSmartModeSlice: StateCreator<SmartModeSlice, [], [], SmartMod
             Object.entries(pad.dmxValues).forEach(([chStr, val]) => {
                 const channel = Number(chStr);
                 if (!isChannelEnabled(channel)) return;
-                captureAndApply(1, channel, scaleValue(Number(val)));
+                captureAndApply(1, channel, applyMaster(Number(val), channelType(1, channel), masterDimmer));
             });
         }
         if (pad.dmxCommands) {
             pad.dmxCommands.forEach((command) => {
                 if (!isChannelEnabled(command.channel)) return;
-                captureAndApply(command.universe, command.channel, scaleValue(command.value));
+                captureAndApply(command.universe, command.channel, applyMaster(command.value, channelType(command.universe, command.channel), masterDimmer));
             });
         }
         flashSnapshots.set(sceneId, snapshot);
@@ -747,7 +760,19 @@ export const createSmartModeSlice: StateCreator<SmartModeSlice, [], [], SmartMod
     triggerSmartPad: (pad) => {
         const { smartActiveScene: activeScene, smartPads: pads, fixtures, masterDimmer } = get();
         const isActive = activeScene === pad.qlcWidget;
-        const scaleValue = (value: number) => Math.round(Math.max(0, Math.min(255, value)) * (masterDimmer / 255));
+        // A9: resolution centralisee du TYPE d'un canal absolu (universe, channel) via les fixtures.
+        // Utilisee a la fois pour le crossfade (continuous) et pour le master type-aware (applyMaster).
+        const channelType = (universe: number, channel: number): string | undefined => {
+            for (const f of fixtures as any[]) {
+                const fUniverse = Number(f.universe || 1);
+                if (fUniverse !== universe) continue;
+                const start = f.start_address || f.startAddress || 1;
+                for (const ch of (f.channels || []) as any[]) {
+                    if (start + ch.channel - 1 === channel) return ch.type;
+                }
+            }
+            return undefined;
+        };
 
         const deactivatePadDmx = (padToDeactivate: SmartPad) => {
             const dmxValues = padToDeactivate.dmxValues;
@@ -801,41 +826,29 @@ export const createSmartModeSlice: StateCreator<SmartModeSlice, [], [], SmartMod
             const fadeSeconds = Number((get() as any).fadeSeconds) || 0;
 
             if (fadeSeconds > 0) {
-                // Resolution du TYPE d'un canal absolu (universe, channel) via les fixtures.
-                // Reutilise la logique d'iteration de deactivatePadDmx pour mapper canal absolu -> type.
-                const channelType = (universe: number, channel: number): string | undefined => {
-                    for (const f of fixtures as any[]) {
-                        const fUniverse = Number(f.universe || 1);
-                        if (fUniverse !== universe) continue;
-                        const start = f.start_address || f.startAddress || 1;
-                        for (const ch of (f.channels || []) as any[]) {
-                            if (start + ch.channel - 1 === channel) return ch.type;
-                        }
-                    }
-                    return undefined;
-                };
-
                 const targets: CrossfadeTarget[] = [];
                 if (pad.dmxValues) {
                     Object.entries(pad.dmxValues).forEach(([chStr, val]) => {
                         const channel = Number(chStr);
                         if (!isChannelEnabled(channel)) return;
+                        const type = channelType(1, channel);
                         targets.push({
                             universe: 1,
                             channel,
-                            value: scaleValue(Number(val)),
-                            continuous: isContinuousChannel(channelType(1, channel)),
+                            value: applyMaster(Number(val), type, masterDimmer),
+                            continuous: isContinuousChannel(type),
                         });
                     });
                 }
                 if (pad.dmxCommands) {
                     pad.dmxCommands.forEach((command) => {
                         if (!isChannelEnabled(command.channel)) return;
+                        const type = channelType(command.universe, command.channel);
                         targets.push({
                             universe: command.universe,
                             channel: command.channel,
-                            value: scaleValue(command.value),
-                            continuous: isContinuousChannel(channelType(command.universe, command.channel)),
+                            value: applyMaster(command.value, type, masterDimmer),
+                            continuous: isContinuousChannel(type),
                         });
                     });
                 }
@@ -847,13 +860,13 @@ export const createSmartModeSlice: StateCreator<SmartModeSlice, [], [], SmartMod
                     Object.entries(pad.dmxValues).forEach(([chStr, val]) => {
                         const channel = Number(chStr);
                         if (!isChannelEnabled(channel)) return;
-                        dmxEngine.setChannel(1, channel, scaleValue(Number(val)));
+                        dmxEngine.setChannel(1, channel, applyMaster(Number(val), channelType(1, channel), masterDimmer));
                     });
                 }
                 if (pad.dmxCommands) {
                     pad.dmxCommands.forEach((command) => {
                         if (!isChannelEnabled(command.channel)) return;
-                        dmxEngine.setChannel(command.universe, command.channel, scaleValue(command.value));
+                        dmxEngine.setChannel(command.universe, command.channel, applyMaster(command.value, channelType(command.universe, command.channel), masterDimmer));
                     });
                 }
             }

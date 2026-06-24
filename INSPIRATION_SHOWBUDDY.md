@@ -66,8 +66,8 @@ Patch 1:1 par défaut, override : `FADER:CH`, ranges `START/END:CH`, 1 fader→N
 ### A8 — OSC bidirectionnel avec feedback
 Contrôle TouchOSC/Lemur **avec retour visuel** (labels master %, valeurs canal, noms banque/preset). On n'a aujourd'hui que l'OSC sortant vers QLC. (Définir **notre** namespace, pas `/dmxis/*`.)
 
-### A9 — Master « intelligent » + Speed global
-**Level** ne baisse que les canaux dimmables (ignore pan/tilt) ; **Speed** = vitesse globale des effets pour le busking (sans toucher le tempo). Polish du master.
+### A9 — ✅ LIVRÉ (2026-06-24, équipe d'agents) — Master « intelligent » (+ Speed global à venir)
+> `lib/masterScale.ts` : `applyMaster(value, type, masterDimmer)` n'atténue que les canaux d'intensité (dimmer/RGB/W/strobe), ignore pan/tilt/gobo/roues. Remplace `scaleValue` dans triggerSmartPad (instant + fade A3) + flashPadOn, avec résolution de type par canal. **Invariant master=255 → 0 régression** (le fix ne se manifeste qu'en atténuant : les têtes ne dérivent plus). Vérif : tsc 0, test:master + non-régression des 4 autres moteurs OK. Reste : **Speed global** de busking (vitesse des effets sans toucher le tempo).
 
 ### A10 — Pixel-mapping FX en calques (gros module, différenciant)
 Calques rect/cercle/star/starfield/**texte**/**image**/**vidéo**/**mask**, gradients HSB, rotate/spin/scroll, **sound-trigger + oscillateur sur n'importe quel contrôle**, pixel-mappé vers RGB + sortie projecteur. La media-gen actuelle est un stub.
