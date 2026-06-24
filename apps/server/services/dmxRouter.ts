@@ -4,9 +4,10 @@ import { usbDmx } from "./usbDmx";
 import { qlcWs } from "./qlcWsService";
 import { pythonDmx } from "./pythonDmx";
 import { outputHealth } from "./outputHealth";
-import { getFixtures, type FixtureListing } from "./database";
+import { getFixtures, getSetting, setSetting, type FixtureListing } from "./database";
 import { getSafetyState } from "./safetyGate";
 import { addSupportLog } from "./supportLog";
+import { parsePatch, serializePatch, resolvePatch, type PatchMap } from "./patchTable";
 
 const DMX_CHANNELS = 512;
 const FLUSH_INTERVAL_MS = 25; // ~40 Hz central batching clock.
@@ -30,6 +31,7 @@ class DmxRouter {
   private dangerousChannelCache: { expiresAt: number; channels: Set<string> } = { expiresAt: 0, channels: new Set() };
   private lastDangerousClampLogAt = 0;
   private lastSerialConflictLogAt = 0;
+  private patchMap: PatchMap = new Map();
 
   constructor() {
     usbDmx.setExternalFlush?.(true);
@@ -42,7 +44,29 @@ class DmxRouter {
     this.config.usbDmx = usbDmx.getStatus().connected;
     this.config.python = usbDmx.getStatus().connected;
     this.warnOnSerialConflict();
+    this.setPatchFromSetting();
     outputHealth.reportConfigChange();
+  }
+
+  // ── Patch table (re-patch logique→physique, univers 1 uniquement) ──
+  // Table vide / canal non patché => 1:1 (comportement actuel inchangé).
+  private setPatchFromSetting() {
+    try {
+      const spec = getSetting("patch_table");
+      this.patchMap = spec ? parsePatch(spec) : new Map();
+    } catch (err) {
+      this.patchMap = new Map();
+      addSupportLog("DMX", "Erreur chargement patch_table", "warning", { error: String(err) });
+    }
+  }
+
+  setPatch(spec: string): void {
+    this.patchMap = parsePatch(spec);
+    setSetting("patch_table", spec);
+  }
+
+  getPatchSpec(): string {
+    return serializePatch(this.patchMap);
   }
 
   setOutputs(outputs: Partial<OutputConfig>) {
@@ -156,19 +180,36 @@ class DmxRouter {
     return 0;
   }
 
-  setChannel(universe: number, channel: number, value: number) {
-    const safeUniverse = Math.max(1, Math.round(universe));
-    const safeChannel = Math.max(1, Math.min(DMX_CHANNELS, Math.round(channel)));
+  // Application sur un canal PHYSIQUE : clamp + securite (canal physique) + buffer + dirty.
+  private applyPhysical(universe: number, physChannel: number, value: number) {
+    const safeChannel = Math.max(1, Math.min(DMX_CHANNELS, Math.round(physChannel)));
     const clampedValue = this.enforceDangerousChannel(
-      safeUniverse,
+      universe,
       safeChannel,
       Math.max(0, Math.min(255, Math.round(value))),
     );
 
     const channelIndex = safeChannel - 1;
-    const pending = this.getPendingUniverse(safeUniverse);
+    const pending = this.getPendingUniverse(universe);
     pending[channelIndex] = clampedValue;
-    this.markDirty(safeUniverse, channelIndex);
+    this.markDirty(universe, channelIndex);
+  }
+
+  setChannel(universe: number, channel: number, value: number) {
+    const safeUniverse = Math.max(1, Math.round(universe));
+    const safeChannel = Math.max(1, Math.min(DMX_CHANNELS, Math.round(channel)));
+
+    // Univers 1 + table non vide => remap logique -> physique(s) (la securite s'applique
+    // sur chaque canal PHYSIQUE). Sinon (autre univers OU table vide) => 1:1 inchange.
+    if (safeUniverse === 1 && this.patchMap.size > 0) {
+      const physChannels = resolvePatch(this.patchMap, safeChannel);
+      for (const physChannel of physChannels) {
+        this.applyPhysical(1, physChannel, value);
+      }
+      return;
+    }
+
+    this.applyPhysical(safeUniverse, safeChannel, value);
   }
 
   private reportOutput(output: OutputId, action: () => void) {

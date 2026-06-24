@@ -8,6 +8,7 @@
         "test:api": "node -r ts-node/register/transpile-only tests/api-smoke.ts",
         "test:field": "node -r ts-node/register/transpile-only tests/field-smoke.ts",
         "test:dmx": "node -r ts-node/register/transpile-only tests/dmxRouter-smoke.ts",
+        "test:patch": "node -r ts-node/register/transpile-only tests/patchTable.test.ts",
         "typecheck": "tsc --noEmit"
     },
     "dependencies": {
