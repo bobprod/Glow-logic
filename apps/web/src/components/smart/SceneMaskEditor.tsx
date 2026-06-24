@@ -13,9 +13,9 @@ const ACCENT = "#22d3ee"; // cyan-400
  * que ce composant compile seul, meme si la slice ne les a pas encore typees.
  */
 type MaskActions = {
-  setSceneMask?: (sceneId: string, channels: number[]) => void;
-  clearSceneMask?: (sceneId: string) => void;
-  toggleSceneChannel?: (sceneId: string, channel: number) => void;
+  setSceneMask?: (sceneId: number, channels: number[]) => void;
+  clearSceneMask?: (sceneId: number) => void;
+  toggleSceneChannel?: (sceneId: number, channel: number) => void;
 };
 
 /** Derive l'ensemble des canaux representes par une scene (dmxValues + dmxCommands). */
@@ -84,6 +84,8 @@ export default function SceneMaskEditor({ sceneId }: { sceneId: string }): React
     () => smartPads.find((p) => String(p.id) === String(sceneId)),
     [smartPads, sceneId]
   );
+  // Les actions du store matchent un id numerique ; la prop arrive en string.
+  const numericSceneId = Number(sceneId);
 
   const sceneChannels = useMemo(() => deriveSceneChannels(pad), [pad]);
 
@@ -147,7 +149,7 @@ export default function SceneMaskEditor({ sceneId }: { sceneId: string }): React
       {/* ----- Macros ----- */}
       <div className="grid grid-cols-3 gap-1.5">
         <button
-          onClick={() => setSceneMask?.(sceneId, [])}
+          onClick={() => setSceneMask?.(numericSceneId, [])}
           title="Masquer tous les canaux"
           className="flex items-center justify-center gap-1.5 rounded-lg border border-white/5 bg-black/25 px-2 py-1.5 text-[10px] font-bold text-slate-300 transition-colors hover:border-white/20"
         >
@@ -155,7 +157,7 @@ export default function SceneMaskEditor({ sceneId }: { sceneId: string }): React
           Tout desactiver
         </button>
         <button
-          onClick={() => clearSceneMask?.(sceneId)}
+          onClick={() => clearSceneMask?.(numericSceneId)}
           title="Activer tous les canaux (supprime le masque)"
           className="flex items-center justify-center gap-1.5 rounded-lg border border-white/5 bg-black/25 px-2 py-1.5 text-[10px] font-bold text-slate-300 transition-colors hover:border-white/20"
         >
@@ -164,7 +166,7 @@ export default function SceneMaskEditor({ sceneId }: { sceneId: string }): React
         </button>
         <button
           onClick={() => {
-            if (selectionChannels.length > 0) setSceneMask?.(sceneId, selectionChannels);
+            if (selectionChannels.length > 0) setSceneMask?.(numericSceneId, selectionChannels);
           }}
           disabled={selectionChannels.length === 0}
           title={
@@ -203,7 +205,7 @@ export default function SceneMaskEditor({ sceneId }: { sceneId: string }): React
               return (
                 <button
                   key={ch}
-                  onClick={() => toggleSceneChannel?.(sceneId, ch)}
+                  onClick={() => toggleSceneChannel?.(numericSceneId, ch)}
                   title={on ? `Canal ${ch} actif — cliquer pour masquer` : `Canal ${ch} masque — cliquer pour activer`}
                   className="flex flex-col items-center justify-center gap-0.5 rounded-md border py-1.5 text-[10px] font-bold transition-colors"
                   style={
