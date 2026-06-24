@@ -77,7 +77,9 @@ Concept du VST (oscillateurs calés sur le tempo/position du DAW). Version web :
 
 > État actuel : **3 vues** = Smart (busking) / Creator (sous-vues `proView` canvas·patch·visualizer) / Live (`LivePerformanceView`, plein écran) + MacroTimeline persistante. **3 vues = OK** (SBA a 3 écrans Controls/Effects/Perform + visualiseur). La Live view réutilise `SceneController`/`GroupStrips` → pas de 3e éditeur redondant, à garder. Règle SBA : **des écrans = des phases de travail, pas des façons parallèles de faire la même chose.** Risque réel = modèle look dupliqué (cf. audit), pas le nombre de vues.
 
-### B1 — 🥇 Barre Master/Transport persistante (toutes vues)
+### B1 — ✅ LIVRÉ (2026-06-24, équipe d'agents) — Barre Master/Transport persistante (toutes vues)
+> Groupe MASTER compact dans `TopBar` (persistante 3 vues) : slider Master Dimmer (lié à `masterDimmer` 0..255, qui pilote vraiment `scaleValue` sur la sortie DMX) + champ Fade (`fadeSeconds` ajouté à uiSlice + partialize). BPM/Tap/Blackout intacts (additif). **Testé live** : master réglé à 50% persiste SMART→CREATOR. tsc 0, tests OK.
+
 Aujourd'hui éparpillé : Show Lock + Edit Mode + MIDI Learn (header SmartDashboard), BPM/Tap (timeline), Blackout (Live). → **Une seule barre** partagée : Master dimmer · Blackout · BPM/Tap · Fade · Speed · MIDI Learn. Plus gros gain de cohérence.
 - **Branche** : `TopBar.tsx` + `AppShell.tsx`.
 

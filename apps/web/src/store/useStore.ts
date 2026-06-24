@@ -56,6 +56,7 @@ const useStore = create<StoreState>()(
         timelineHeight: state.timelineHeight,
         snapEnabled: state.snapEnabled,
         bpmGridVisible: state.bpmGridVisible,
+        fadeSeconds: state.fadeSeconds,
         laserArmed: state.laserArmed,
         pyroArmed: state.pyroArmed,
         dmxOutputs: state.dmxOutputs,

@@ -54,6 +54,8 @@ export interface UISlice {
     setSnapEnabled: (enabled: boolean) => void;
     bpmGridVisible: boolean;
     setBpmGridVisible: (visible: boolean) => void;
+    fadeSeconds: number;
+    setFadeSeconds: (seconds: number) => void;
     aiInspectorLogs: AiInspectorLogEntry[];
     addAiInspectorLog: (type: AiInspectorLogType, text: string) => void;
     clearAiInspectorLogs: () => void;
@@ -124,6 +126,8 @@ export const createUISlice: StateCreator<UISlice, [], [], UISlice> = (set) => ({
     setSnapEnabled: (enabled) => set({ snapEnabled: enabled }),
     bpmGridVisible: false,
     setBpmGridVisible: (visible) => set({ bpmGridVisible: visible }),
+    fadeSeconds: 0,
+    setFadeSeconds: (seconds) => set({ fadeSeconds: Math.max(0, Number.isFinite(seconds) ? seconds : 0) }),
     aiInspectorLogs: DEFAULT_AI_INSPECTOR_LOGS,
     addAiInspectorLog: (type, text) => set((state) => {
         const nextId = state.aiInspectorLogs.reduce((max, log) => Math.max(max, log.id), 0) + 1;

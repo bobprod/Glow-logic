@@ -22,6 +22,8 @@ import {
   Link2,
   RadioTower,
   MoreHorizontal,
+  Sun,
+  Timer,
 } from "lucide-react";
 import useStore from "../store/useStore";
 import { socket } from "../lib/socket";
@@ -64,6 +66,10 @@ export default function TopBar() {
     setIsSidebarVisible,
     smartBlackout,
     setSmartBlackout,
+    masterDimmer,
+    setMasterDimmer,
+    fadeSeconds,
+    setFadeSeconds,
     smartActiveScene,
     smartPads,
     previewMode,
@@ -561,6 +567,50 @@ export default function TopBar() {
           <StopCircle className="w-3.5 h-3.5" />
           BLACKOUT
         </button>
+
+        <div className="h-5 w-px bg-white/10 shrink-0" />
+
+        {/* MASTER : Global Dimmer + Fade */}
+        <div className="flex items-center gap-0 bg-black/40 rounded-xl border border-white/5 overflow-hidden shrink-0">
+          {/* Master Dimmer (global, distinct des dimmers de zone) */}
+          <div
+            className="flex items-center gap-2 px-3 py-1.5 border-r border-white/5"
+            title="Master Dimmer global (atténue toutes les sorties DMX)"
+          >
+            <Sun className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+            <input
+              type="range"
+              min={0}
+              max={255}
+              step={1}
+              value={masterDimmer}
+              onChange={(event) => setMasterDimmer(Number(event.target.value))}
+              className="w-16 h-1 accent-amber-400 cursor-pointer"
+              aria-label="Master Dimmer"
+            />
+            <span className="text-amber-300 font-mono text-xs leading-none font-bold min-w-[32px] text-right">
+              {Math.round((masterDimmer / 255) * 100)}%
+            </span>
+          </div>
+
+          {/* Fade / Crossfade (secondes) */}
+          <div
+            className="flex items-center gap-1.5 px-3 py-1.5"
+            title="Temps de fondu (secondes)"
+          >
+            <Timer className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+            <input
+              type="number"
+              min={0}
+              step={0.1}
+              value={fadeSeconds}
+              onChange={(event) => setFadeSeconds(Number(event.target.value))}
+              className="w-12 bg-transparent text-cyan-400 font-mono text-xs leading-none font-bold focus:outline-none [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
+              aria-label="Fade en secondes"
+            />
+            <span className="text-[10px] text-slate-500 font-bold tracking-widest leading-none">S</span>
+          </div>
+        </div>
 
         <div className="h-5 w-px bg-white/10 shrink-0" />
         {appMode === "smart" ? (
