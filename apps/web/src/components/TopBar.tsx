@@ -24,6 +24,7 @@ import {
   MoreHorizontal,
   Sun,
   Timer,
+  Gauge,
 } from "lucide-react";
 import useStore from "../store/useStore";
 import { socket } from "../lib/socket";
@@ -70,6 +71,8 @@ export default function TopBar() {
     setMasterDimmer,
     fadeSeconds,
     setFadeSeconds,
+    effectSpeed,
+    setEffectSpeed,
     smartActiveScene,
     smartPads,
     previewMode,
@@ -570,7 +573,7 @@ export default function TopBar() {
 
         <div className="h-5 w-px bg-white/10 shrink-0" />
 
-        {/* MASTER : Global Dimmer + Fade */}
+        {/* MASTER : Global Dimmer + Fade + Speed */}
         <div className="flex items-center gap-0 bg-black/40 rounded-xl border border-white/5 overflow-hidden shrink-0">
           {/* Master Dimmer (global, distinct des dimmers de zone) */}
           <div
@@ -609,6 +612,27 @@ export default function TopBar() {
               aria-label="Fade en secondes"
             />
             <span className="text-[10px] text-slate-500 font-bold tracking-widest leading-none">S</span>
+          </div>
+
+          {/* SPEED : multiplicateur global de vitesse des oscillateurs (effets) */}
+          <div
+            className="flex items-center gap-2 px-3 py-1.5 border-l border-white/5"
+            title="Vitesse globale des effets (oscillateurs) — 1.00x = vitesse normale"
+          >
+            <Gauge className="w-3.5 h-3.5 text-purple-400 shrink-0" />
+            <input
+              type="range"
+              min={0.25}
+              max={4}
+              step={0.05}
+              value={effectSpeed}
+              onChange={(event) => setEffectSpeed(Number(event.target.value))}
+              className="w-16 h-1 accent-purple-400 cursor-pointer"
+              aria-label="Vitesse des effets"
+            />
+            <span className="text-purple-300 font-mono text-xs leading-none font-bold min-w-[36px] text-right">
+              {effectSpeed.toFixed(2)}x
+            </span>
           </div>
         </div>
 

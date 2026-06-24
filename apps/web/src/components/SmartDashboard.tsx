@@ -254,7 +254,7 @@ export default function SmartDashboard() {
   useEffect(() => {
     oscillatorDriver.configure(() => {
       const state = useStore.getState();
-      return { oscillators: state.oscillators, bpm: state.bpm };
+      return { oscillators: state.oscillators, bpm: state.bpm, effectSpeed: state.effectSpeed };
     });
     oscillatorDriver.sync();
     const unsubscribe = useStore.subscribe(() => oscillatorDriver.sync());

@@ -25,6 +25,7 @@ const DEFAULT_UNIVERSE = 1;
 type OscillatorSnapshot = {
   oscillators: OscillatorAssignment[];
   bpm: number;
+  effectSpeed?: number;
 };
 
 class OscillatorDriver {
@@ -70,7 +71,8 @@ class OscillatorDriver {
 
   private tick() {
     if (!this.getSnapshot) return;
-    const { oscillators, bpm } = this.getSnapshot();
+    const { oscillators, bpm, effectSpeed } = this.getSnapshot();
+    const speedMultiplier = effectSpeed && effectSpeed > 0 ? effectSpeed : 1;
     const timeMs = typeof performance !== 'undefined' ? performance.now() : Date.now();
 
     let anyActive = false;
@@ -81,7 +83,7 @@ class OscillatorDriver {
       for (let i = 0; i < count; i += 1) {
         const channel = osc.channels[i];
         if (!Number.isFinite(channel) || channel <= 0) continue;
-        const value = oscillatorValue(osc.config, { index: i, count, bpm, timeMs });
+        const value = oscillatorValue(osc.config, { index: i, count, bpm, timeMs, speedMultiplier });
         dmxEngine.setChannel(DEFAULT_UNIVERSE, channel, value, { source: 'background' });
       }
     }

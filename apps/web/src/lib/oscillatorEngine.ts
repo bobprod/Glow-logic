@@ -114,22 +114,32 @@ function rawWave(waveform: OscWaveform, p: number, shape: number): number {
  * Modèle temporel :
  *   secondsPerBar = (60 / bpm) * 4         // 1 mesure = 4 temps
  *   cyclesPerSecond = 1 / (speedBars * secondsPerBar)
+ *   cyclesPerSecond *= speedMultiplier     // accélère/ralentit globalement (défaut 1)
  *   cycle = (timeMs / 1000) * cyclesPerSecond
  *   cycle += chase * index / max(1, count)  // chase : déphasage réparti
  *   phase = fract(cycle)
  *   value = clamp(round(center + amount * 127 * wave(phase)))
+ *
+ * `opts.speedMultiplier` (optionnel, défaut 1) est un multiplicateur global de
+ * vitesse indépendant du tempo : >1 accélère, <1 ralentit. Une valeur <=0 (ou
+ * non finie) est traitée comme 1. INVARIANT : absent ou ===1 => valeur identique
+ * au comportement historique.
  */
 export function oscillatorValue(
   cfg: OscillatorConfig,
-  opts: { index: number; count: number; bpm: number; timeMs: number },
+  opts: { index: number; count: number; bpm: number; timeMs: number; speedMultiplier?: number },
 ): number {
   const speedBars = cfg.speedBars > 0 ? cfg.speedBars : DEFAULT_OSC_CONFIG.speedBars;
   const bpm = opts.bpm > 0 ? opts.bpm : 120;
   const count = opts.count > 0 ? opts.count : 1;
   const index = Number.isFinite(opts.index) ? opts.index : 0;
+  const speedMultiplier =
+    Number.isFinite(opts.speedMultiplier) && (opts.speedMultiplier as number) > 0
+      ? (opts.speedMultiplier as number)
+      : 1;
 
   const secondsPerBar = (60 / bpm) * 4;
-  const cyclesPerSecond = 1 / (speedBars * secondsPerBar);
+  const cyclesPerSecond = (1 / (speedBars * secondsPerBar)) * speedMultiplier;
 
   let cycle = (opts.timeMs / 1000) * cyclesPerSecond;
   cycle += clamp01(cfg.chase) * (index / Math.max(1, count));
