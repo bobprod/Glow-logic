@@ -23,7 +23,9 @@ Sélection de canaux → oscillateur **Sine/Square/Triangle/Saw** avec : **Amoun
 - **Réutilise** : `apps/web/src/lib/EffectEngine.ts`, `apps/web/src/lib/trajectoryGenerator.ts` (déjà en lib, sans UI).
 - **Le truc à voler** : *Chase = phase répartie sur la sélection* + *Speed en mesures, pas en ms*.
 
-### A2 — 🥈 Channel Masking → presets « mixables » (console tracking)
+### A2 — ✅ LIVRÉ (2026-06-24, équipe d'agents) — Channel Masking → presets « mixables » (console tracking)
+> Additif & rétro-compatible. `SmartPad.enabledChannels?: number[]` (undefined = tous appliqués = comportement actuel ; `[]` = neutre). Actions `setSceneMask/clearSceneMask/toggleSceneChannel` (undo/redo). Filtre au chargement dans `triggerSmartPad` (filtre dmxValues + dmxCommands avant `dmxEngine.setChannel`). UI : `components/smart/SceneMaskEditor.tsx` montée dans `PadConfigModal`. Vérif : tsc 0, test:unit + test:osc non-régression OK. Reste : Timeline n'a que `dmxCommands` (pas `dmxValues`) → masking pas encore hérité côté Creator ; **débloque A5 (Flash)**.
+
 Un preset ne transmet QUE ses canaux **activés** ; les autres restent inchangés. Permet des banques séparées (couleurs / mouvements / vidéos) **superposables** → des centaines de looks à partir de quelques presets.
 - **Comble** : audit 🔴 cue stacks/submasters + la dette « modèle scène dupliqué Smart/Creator ».
 - **Saut conceptuel** : passer de *preset console* (last-write-wins) à *tracking console* (looks empilables). **Débloque aussi A5 (Flash).**

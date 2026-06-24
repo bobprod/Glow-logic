@@ -16,6 +16,9 @@ export type SmartPad = {
     qlcWidget: number;
     dmxValues?: Record<number, number>;
     dmxCommands?: Array<{ universe: number; channel: number; value: number }>;
+    // Channel masking (A2 contract): liste des canaux DMX 1..512 reellement appliques au chargement.
+    // undefined/absent => TOUS les canaux s'appliquent (retro-compat). [] => AUCUN canal.
+    enabledChannels?: number[];
     // MIDI mapping
     midiNote: number;        // 0-127, -1 = not mapped
     midiChannel: number;     // 1-16
@@ -146,6 +149,16 @@ function clampSlot(value: unknown, fallback: number) {
     return Math.max(0, Math.min(15, numeric));
 }
 
+// Channel masking (A2): normalise une liste de canaux DMX -> trie, dedup, clampe 1..512.
+// undefined/absent reste undefined (retro-compat: tous les canaux s'appliquent).
+function normalizeEnabledChannels(channels: unknown): number[] | undefined {
+    if (!Array.isArray(channels)) return undefined;
+    const cleaned = channels
+        .map((value) => Math.round(Number(value)))
+        .filter((value) => Number.isFinite(value) && value >= 1 && value <= 512);
+    return Array.from(new Set(cleaned)).sort((a, b) => a - b);
+}
+
 export function normalizeSmartPads(pads: unknown): SmartPad[] {
     if (!Array.isArray(pads)) return [];
     const occupied = new Set<string>();
@@ -173,6 +186,7 @@ export function normalizeSmartPads(pads: unknown): SmartPad[] {
             qlcWidget: Number(pad.qlcWidget || 80 + index),
             dmxValues: pad.dmxValues,
             dmxCommands: pad.dmxCommands,
+            enabledChannels: normalizeEnabledChannels(pad.enabledChannels),
             midiNote: Number(pad.midiNote ?? -1),
             midiChannel: Number(pad.midiChannel || 1),
             gridCol: Number(pad.gridCol ?? slot % 4),
@@ -282,6 +296,10 @@ export interface SmartModeSlice {
     setSmartPadViewMode: (mode: SmartPadViewMode) => void;
     movePad: (padId: number, toPage: number, toSlot: number) => void;
     applyPadTemplate: (template: PadTemplateId, page: number) => void;
+    // Channel masking (A2 contract)
+    setSceneMask: (sceneId: number, channels: number[]) => void;
+    clearSceneMask: (sceneId: number) => void;
+    toggleSceneChannel: (sceneId: number, channel: number) => void;
     // Widget layout
     smartWidgets: SmartWidget[];
     setSmartWidgets: (widgets: SmartWidget[]) => void;
@@ -460,6 +478,55 @@ export const createSmartModeSlice: StateCreator<SmartModeSlice, [], [], SmartMod
         }));
         return { smartPads: [...nextPads, ...templatePads] };
     }),
+    // Channel masking (A2 contract) — meme pattern que updateSmartPad (immutabilite par id + pushHistory).
+    setSceneMask: (sceneId, channels) => {
+        const before = get().smartPads.find((pad) => pad.id === sceneId);
+        if (!before) return;
+        const mask = normalizeEnabledChannels(channels) ?? [];
+        const after = { ...before, enabledChannels: mask };
+        if (!isReplayingHistory()) {
+            pushHistory({
+                label: `Masque canaux: ${before.name}`,
+                undo: () => set((state) => ({ smartPads: normalizeSmartPads(state.smartPads.map((pad) => pad.id === sceneId ? before : pad)) })),
+                redo: () => set((state) => ({ smartPads: normalizeSmartPads(state.smartPads.map((pad) => pad.id === sceneId ? after : pad)) })),
+            });
+        }
+        set((state) => ({ smartPads: state.smartPads.map((pad) => pad.id === sceneId ? after : pad) }));
+    },
+    clearSceneMask: (sceneId) => {
+        const before = get().smartPads.find((pad) => pad.id === sceneId);
+        if (!before || before.enabledChannels === undefined) return;
+        // Supprime enabledChannels => tous les canaux s'appliquent de nouveau (retro-compat).
+        const { enabledChannels: _omit, ...rest } = before;
+        const after = rest as SmartPad;
+        if (!isReplayingHistory()) {
+            pushHistory({
+                label: `Masque efface: ${before.name}`,
+                undo: () => set((state) => ({ smartPads: normalizeSmartPads(state.smartPads.map((pad) => pad.id === sceneId ? before : pad)) })),
+                redo: () => set((state) => ({ smartPads: normalizeSmartPads(state.smartPads.map((pad) => pad.id === sceneId ? after : pad)) })),
+            });
+        }
+        set((state) => ({ smartPads: state.smartPads.map((pad) => pad.id === sceneId ? after : pad) }));
+    },
+    toggleSceneChannel: (sceneId, channel) => {
+        const before = get().smartPads.find((pad) => pad.id === sceneId);
+        if (!before) return;
+        const clamped = Math.round(Number(channel));
+        if (!Number.isFinite(clamped) || clamped < 1 || clamped > 512) return;
+        // Cree le masque si absent (part de la liste vide), puis ajoute/retire le canal.
+        const current = before.enabledChannels ?? [];
+        const exists = current.includes(clamped);
+        const nextChannels = exists ? current.filter((ch) => ch !== clamped) : [...current, clamped];
+        const after = { ...before, enabledChannels: normalizeEnabledChannels(nextChannels) ?? [] };
+        if (!isReplayingHistory()) {
+            pushHistory({
+                label: `Canal ${clamped} ${exists ? 'retire' : 'ajoute'}: ${before.name}`,
+                undo: () => set((state) => ({ smartPads: normalizeSmartPads(state.smartPads.map((pad) => pad.id === sceneId ? before : pad)) })),
+                redo: () => set((state) => ({ smartPads: normalizeSmartPads(state.smartPads.map((pad) => pad.id === sceneId ? after : pad)) })),
+            });
+        }
+        set((state) => ({ smartPads: state.smartPads.map((pad) => pad.id === sceneId ? after : pad) }));
+    },
     smartWidgets: DEFAULT_WIDGETS,
     setSmartWidgets: (widgets) => set({ smartWidgets: normalizeSmartWidgets(widgets) }),
     updateSmartWidget: (id, updated) => set(state => ({
@@ -647,13 +714,21 @@ export const createSmartModeSlice: StateCreator<SmartModeSlice, [], [], SmartMod
         socket.emit('smart:trigger_scene', { pageId: pad.qlcPage, widgetId: pad.qlcWidget, active: !isActive });
 
         if (!isActive) {
+            // Channel masking (A2 contract): si enabledChannels est defini, n'appliquer QUE ces canaux
+            // (les canaux masques gardent leur valeur courante -> comportement "tracking" console).
+            // Si enabledChannels est absent/undefined, comportement INCHANGE: tous les canaux s'appliquent.
+            const mask = pad.enabledChannels;
+            const isChannelEnabled = (channel: number) => mask === undefined || mask.includes(channel);
             if (pad.dmxValues) {
                 Object.entries(pad.dmxValues).forEach(([chStr, val]) => {
-                    dmxEngine.setChannel(1, Number(chStr), scaleValue(Number(val)));
+                    const channel = Number(chStr);
+                    if (!isChannelEnabled(channel)) return;
+                    dmxEngine.setChannel(1, channel, scaleValue(Number(val)));
                 });
             }
             if (pad.dmxCommands) {
                 pad.dmxCommands.forEach((command) => {
+                    if (!isChannelEnabled(command.channel)) return;
                     dmxEngine.setChannel(command.universe, command.channel, scaleValue(command.value));
                 });
             }

@@ -17,6 +17,7 @@ import {
   Zap,
 } from "lucide-react";
 import useStore, { type SmartPad } from "../../store/useStore";
+import SceneMaskEditor from "./SceneMaskEditor";
 
 const SCENE_COLORS = [
   { label: "Cyan", bg: "bg-cyan-500", text: "text-cyan-400" },
@@ -445,6 +446,7 @@ export default function SceneController({ variant = "sidebar", readonly = false 
           onSave={savePad}
           onClose={() => setEditing(null)}
           onDelete={editing.pad ? () => deletePad(editing.pad as SmartPad) : undefined}
+          sceneId={editing.pad ? String(editing.pad.id) : undefined}
         />
       )}
     </div>
@@ -569,6 +571,7 @@ function PadConfigModal({
   onSave,
   onClose,
   onDelete,
+  sceneId,
 }: {
   name: string;
   setName: (name: string) => void;
@@ -583,6 +586,7 @@ function PadConfigModal({
   onSave: () => void;
   onClose: () => void;
   onDelete?: () => void;
+  sceneId?: string;
 }) {
   return (
     <div className="fixed inset-0 z-[150] flex items-center justify-center bg-black/80 p-4 backdrop-blur-md">
@@ -651,6 +655,11 @@ function PadConfigModal({
             />
           </div>
         </div>
+        {sceneId && (
+          <div className="mb-5 max-h-72 overflow-hidden rounded-xl border border-white/5">
+            <SceneMaskEditor sceneId={sceneId} />
+          </div>
+        )}
         <div className="flex gap-2">
           {onDelete && (
             <button type="button" onClick={onDelete} className="rounded-xl border border-red-500/30 px-3 text-red-300 hover:bg-red-500/10">
