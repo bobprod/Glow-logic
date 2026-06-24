@@ -60,8 +60,10 @@ export default function StagePlan({ capabilities = "perform" }: StagePlanProps) 
     groupMutes,
     groupColors,
     selectedFixtureId,
+    selectedFixtureIds,
     selectedStageGroup,
     selectFixture: selectFixtureInStore,
+    toggleFixtureSelection,
     setSelectedStageGroup,
     stagePlanHidden,
     stagePlanEditMode,
@@ -105,8 +107,13 @@ export default function StagePlan({ capabilities = "perform" }: StagePlanProps) 
   );
   const sortedGroups = useMemo(() => [...dmxGroups].sort((a, b) => a.order - b.order), [dmxGroups]);
 
-  const selectFixture = (fixture: PatchedFixture) => {
+  const selectFixture = (fixture: PatchedFixture, event?: React.MouseEvent) => {
     const id = fixtureKey(fixture);
+    // Shift/Ctrl/Cmd → ajoute/retire de la sélection partagée sans rouvrir l'inspecteur.
+    if (event && (event.shiftKey || event.ctrlKey || event.metaKey)) {
+      toggleFixtureSelection(id, true);
+      return;
+    }
     selectFixtureInStore(id, { openInspector: true });
   };
 
@@ -241,7 +248,7 @@ export default function StagePlan({ capabilities = "perform" }: StagePlanProps) 
           const groupColor = group ? groupColors[group.id] || group.color : fixture.color || "#06b6d4";
           const level = group ? groupLevels[group.id] ?? 80 : 70;
           const muted = group ? groupMutes[group.id] === true : false;
-          const selectedFixture = selectedFixtureId === id;
+          const selectedFixture = selectedFixtureIds.includes(id) || selectedFixtureId === id;
           const selectedGroup = Boolean(group && selectedStageGroup === group.id);
           const activeOpacity = muted ? 0.35 : Math.max(0.35, level / 100);
           const label = fixture.name.slice(0, 10);
@@ -262,7 +269,7 @@ export default function StagePlan({ capabilities = "perform" }: StagePlanProps) 
                 }}
                 onClick={(event) => {
                   event.stopPropagation();
-                  if (!stagePlanEditMode) selectFixture(fixture);
+                  if (!stagePlanEditMode) selectFixture(fixture, event);
                 }}
                 onContextMenu={(event) => {
                   if (!stagePlanEditMode) return;
@@ -296,7 +303,7 @@ export default function StagePlan({ capabilities = "perform" }: StagePlanProps) 
                 onClick={(event) => {
                   event.stopPropagation();
                   if (group) selectGroup(group);
-                  else selectFixture(fixture);
+                  else selectFixture(fixture, event);
                 }}
                 className={`max-w-[86px] truncate rounded-md border px-1.5 py-0.5 text-[9px] font-bold ${
                   selectedGroup ? "border-cyan-300/40 bg-cyan-300/10 text-cyan-100" : "border-white/10 bg-black/50 text-slate-300 hover:text-white"

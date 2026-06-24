@@ -21,7 +21,7 @@ function guessFixtureType(data: NodeData): "par" | "movinghead" | "bar" | "strob
 }
 
 export default function FixtureRenderer({ nodes }: { nodes: Node[] }) {
-  const { selectedFixtureId, selectedNode, selectFixture, setSelectedNode, fixtures: patchedFixtures } = useStore();
+  const { selectedFixtureId, selectedFixtureIds, selectedNode, selectFixture, toggleFixtureSelection, setSelectedNode, fixtures: patchedFixtures } = useStore();
 
   const fixtures = useMemo(() => {
     return nodes.filter((n) => n.type === "fixtureNode" || n.type === "dmxOutput");
@@ -42,7 +42,7 @@ export default function FixtureRenderer({ nodes }: { nodes: Node[] }) {
         const universe = (data.universe as number) ?? 1;
         const startAddress = (data.startAddress as number) ?? 1;
         const channels = (patchedFixture?.channels || data.channels || []) as { channel: number; type: string }[];
-        const isSelected = selectedFixtureId === node.id || selectedNode?.id === node.id;
+        const isSelected = selectedFixtureIds.includes(node.id) || selectedFixtureId === node.id || selectedNode?.id === node.id;
 
         const element = (() => {
           switch (type) {
@@ -64,7 +64,14 @@ export default function FixtureRenderer({ nodes }: { nodes: Node[] }) {
             onClick={(e) => {
               e.stopPropagation();
               setSelectedNode(node);
-              selectFixture(node.id);
+              // Shift/Ctrl/Cmd → sélection additive partagée ; sinon sélection simple.
+              const native = e.nativeEvent as MouseEvent | undefined;
+              const additive = Boolean(native?.shiftKey || native?.ctrlKey || native?.metaKey);
+              if (additive) {
+                toggleFixtureSelection(node.id, true);
+              } else {
+                selectFixture(node.id);
+              }
             }}
           >
             {element}

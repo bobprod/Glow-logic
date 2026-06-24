@@ -65,6 +65,7 @@ function FlowCanvas() {
     addNode,
     setSelectedNode,
     selectFixture,
+    toggleFixtureSelection,
   } = useStore();
 
   const { project } = useReactFlow();
@@ -177,10 +178,16 @@ function FlowCanvas() {
         onDrop={onDrop}
         onDragOver={onDragOver}
         onDragLeave={onDragLeave}
-        onNodeClick={(_, node) => {
+        onNodeClick={(event, node) => {
           setSelectedNode(node);
           if (node.type === "fixtureNode" || node.type === "dmxOutput") {
-            selectFixture(node.id);
+            // Shift/Ctrl/Cmd → sélection additive partagée (multi-fixtures).
+            const additive = Boolean(event.shiftKey || event.ctrlKey || event.metaKey);
+            if (additive) {
+              toggleFixtureSelection(node.id, true);
+            } else {
+              selectFixture(node.id);
+            }
           } else {
             selectFixture(null);
           }
