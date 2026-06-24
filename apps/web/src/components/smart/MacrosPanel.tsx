@@ -1,10 +1,11 @@
 "use client";
 
 import React, { useMemo } from "react";
-import { Palette, Wand2, Sparkles, Crosshair, Power } from "lucide-react";
+import { Palette, Wand2, Sparkles, Crosshair, Power, Orbit, Infinity as InfinityIcon, Waves } from "lucide-react";
 import useStore from "../../store/useStore";
 import { dmxEngine } from "../../lib/dmxEngine";
 import { NAMED_COLORS, colorByName, linearSpread, type RGBW } from "../../lib/macrosEngine";
+import { DEFAULT_OSC_CONFIG, type OscillatorConfig } from "../../lib/oscillatorEngine";
 
 // Color swatch order for the palette row.
 const COLOR_NAMES = [
@@ -116,9 +117,83 @@ function useSelectedFixtures(): ResolvedFixture[] {
   }, [fixtures, selectedFixtureIds, selectedFixtureId]);
 }
 
+/** Tolerant access to addToast (toastSlice) so the component compiles standalone. */
+interface ToastActions {
+  addToast?: (t: { type?: string; message: string; detail?: string }) => void;
+}
+
 export default function MacrosPanel(): React.JSX.Element {
   const selection = useSelectedFixtures();
   const hasSelection = selection.length > 0;
+
+  const addOscillator = useStore((s) => s.addOscillator);
+  const addToast = useStore((s) => (s as unknown as ToastActions).addToast);
+
+  // Fixtures of the selection that expose BOTH pan and tilt channels.
+  const movers = useMemo(
+    () => selection.filter((f) => f.pan !== undefined && f.tilt !== undefined),
+    [selection],
+  );
+  const hasMovers = movers.length > 0;
+
+  /**
+   * Apply a movement "shape" by creating oscillators on the pan/tilt channels
+   * of every selected mover. Each shape supplies a pan config and a tilt config
+   * (partial overrides merged on top of DEFAULT_OSC_CONFIG). One addOscillator
+   * call per logical channel (pan group, then tilt group) keeps the engine math
+   * per-fixture correct via the absolute channel numbers.
+   */
+  const applyShape = (
+    label: string,
+    panCfg: Partial<OscillatorConfig>,
+    tiltCfg: Partial<OscillatorConfig>,
+  ) => {
+    if (!addOscillator || movers.length === 0) return;
+
+    const panChannels: number[] = [];
+    const tiltChannels: number[] = [];
+    for (const f of movers) {
+      if (f.pan !== undefined) panChannels.push(f.pan);
+      if (f.tilt !== undefined) tiltChannels.push(f.tilt);
+    }
+
+    if (panChannels.length > 0) {
+      addOscillator(panChannels, { ...DEFAULT_OSC_CONFIG, ...panCfg });
+    }
+    if (tiltChannels.length > 0) {
+      addOscillator(tiltChannels, { ...DEFAULT_OSC_CONFIG, ...tiltCfg });
+    }
+
+    addToast?.({
+      type: "success",
+      message: `${label} applique`,
+      detail: `${movers.length} tete${movers.length > 1 ? "s" : ""} mobile${movers.length > 1 ? "s" : ""}`,
+    });
+  };
+
+  // Circle: pan sine phase 0, tilt sine phase 0.25 (90° offset).
+  const handleCircle = () =>
+    applyShape(
+      "Cercle",
+      { waveform: "sine", amount: 0.5, speedBars: 2, center: 127, phase: 0 },
+      { waveform: "sine", amount: 0.5, speedBars: 2, center: 127, phase: 0.25 },
+    );
+
+  // Figure-8: pan sine (speedBars S), tilt sine at double frequency (speedBars S/2).
+  const handleFigure8 = () =>
+    applyShape(
+      "Figure-8",
+      { waveform: "sine", amount: 0.5, speedBars: 2, center: 127, phase: 0 },
+      { waveform: "sine", amount: 0.5, speedBars: 1, center: 127, phase: 0 },
+    );
+
+  // Sweep: pan sine only (phase 0). Tilt stays centered.
+  const handleSweep = () =>
+    applyShape(
+      "Sweep",
+      { waveform: "sine", amount: 0.5, speedBars: 2, center: 127, phase: 0 },
+      { waveform: "sine", amount: 0, speedBars: 2, center: 127, phase: 0 },
+    );
 
   // Apply an RGBW color to every selected fixture.
   const applyColor = (rgbw: RGBW) => {
@@ -253,6 +328,54 @@ export default function MacrosPanel(): React.JSX.Element {
               Blackout selection
               <span className="ml-auto font-mono text-[10px] text-red-400/60">0</span>
             </button>
+          </div>
+
+          {/* Shapes (Pan/Tilt oscillators) */}
+          <div className="rounded-xl border border-white/5 bg-[#12141A] p-3">
+            <span className="mb-2 flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wider text-slate-400">
+              <Orbit className="h-3.5 w-3.5 text-cyan-400" />
+              Shapes Pan/Tilt
+              {hasMovers && (
+                <span className="ml-auto rounded-full bg-cyan-500/10 px-1.5 py-0.5 text-[9px] font-bold text-cyan-300">
+                  {movers.length}
+                </span>
+              )}
+            </span>
+
+            {!hasMovers ? (
+              <p className="px-1 py-2 text-[10px] leading-relaxed text-slate-500">
+                Selectionne au moins une tete mobile (canaux pan &amp; tilt) pour appliquer une forme.
+              </p>
+            ) : (
+              <div className="grid grid-cols-3 gap-2">
+                <button
+                  onClick={handleCircle}
+                  title="Cercle (pan/tilt dephasés 90°)"
+                  className="flex flex-col items-center gap-1.5 rounded-lg border border-cyan-500/40 bg-cyan-500/10 px-2 py-2.5 text-[10px] font-bold text-cyan-200 transition-colors hover:bg-cyan-500/20"
+                >
+                  <Orbit className="h-4 w-4" />
+                  Cercle
+                </button>
+
+                <button
+                  onClick={handleFigure8}
+                  title="Figure-8 (tilt à fréquence double)"
+                  className="flex flex-col items-center gap-1.5 rounded-lg border border-cyan-500/40 bg-cyan-500/10 px-2 py-2.5 text-[10px] font-bold text-cyan-200 transition-colors hover:bg-cyan-500/20"
+                >
+                  <InfinityIcon className="h-4 w-4" />
+                  Figure-8
+                </button>
+
+                <button
+                  onClick={handleSweep}
+                  title="Sweep (pan seul)"
+                  className="flex flex-col items-center gap-1.5 rounded-lg border border-cyan-500/40 bg-cyan-500/10 px-2 py-2.5 text-[10px] font-bold text-cyan-200 transition-colors hover:bg-cyan-500/20"
+                >
+                  <Waves className="h-4 w-4" />
+                  Sweep
+                </button>
+              </div>
+            )}
           </div>
         </div>
       )}

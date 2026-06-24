@@ -117,4 +117,75 @@ for (const waveform of waveforms) {
   }
 }
 
+// (f) phase : offset absolu 0..1 du cycle, additif et rétro-compatible.
+{
+  const baseCfg = { waveform: "sine", amount: 1, speedBars: 1, chase: 0, shape: 0, center: 128 };
+  // bpm=120, speedBars=1 => secondsPerBar=2 => 1 cycle = 2000ms ; demi-cycle = 1000ms.
+
+  // (f-a) Invariant : phase absent === phase 0 (sur de nombreux instants, formes, index).
+  for (const waveform of waveforms) {
+    for (let t = 0; t < 4000; t += 53) {
+      const absent = oscillatorValue({ ...baseCfg, waveform }, { index: 1, count: 4, bpm: 132, timeMs: t });
+      const zero = oscillatorValue({ ...baseCfg, waveform, phase: 0 }, { index: 1, count: 4, bpm: 132, timeMs: t });
+      assert.equal(zero, absent, `phase=0 doit égaler l'absence (${waveform}, t=${t})`);
+    }
+  }
+  // DEFAULT_OSC_CONFIG.phase doit valoir 0.
+  assert.equal(DEFAULT_OSC_CONFIG.phase, 0);
+
+  // (f-b) phase=0.5 décale d'un demi-cycle :
+  //  - valeur différente de phase 0 (à un instant où l'onde varie),
+  //  - et égale à la valeur du même osc à timeMs décalé d'un demi-cycle (1000ms).
+  {
+    // instant où la sinusoïde varie nettement (t=250 => quart de cycle).
+    const at250 = oscillatorValue({ ...baseCfg, phase: 0 }, { index: 0, count: 1, bpm: 120, timeMs: 250 });
+    const at250phase = oscillatorValue({ ...baseCfg, phase: 0.5 }, { index: 0, count: 1, bpm: 120, timeMs: 250 });
+    assert.notEqual(at250phase, at250);
+
+    // phase=0.5 @ timeMs t === phase=0 @ timeMs t+1000 (demi-cycle), sur plusieurs t.
+    for (let t = 0; t < 3000; t += 71) {
+      const withPhase = oscillatorValue({ ...baseCfg, phase: 0.5 }, { index: 0, count: 1, bpm: 120, timeMs: t });
+      const shifted = oscillatorValue({ ...baseCfg, phase: 0 }, { index: 0, count: 1, bpm: 120, timeMs: t + 1000 });
+      assert.equal(withPhase, shifted, `phase=0.5 @${t} doit égaler phase=0 @${t + 1000}`);
+    }
+
+    // phase=0.25 (quart de cycle) === décalage timeMs de 500ms.
+    for (let t = 0; t < 3000; t += 91) {
+      const withPhase = oscillatorValue({ ...baseCfg, phase: 0.25 }, { index: 0, count: 1, bpm: 120, timeMs: t });
+      const shifted = oscillatorValue({ ...baseCfg, phase: 0 }, { index: 0, count: 1, bpm: 120, timeMs: t + 500 });
+      assert.equal(withPhase, shifted, `phase=0.25 @${t} doit égaler phase=0 @${t + 500}`);
+    }
+  }
+
+  // (f-c) Bornes 0..255 inchangées avec phase sur toutes formes et phases extrêmes.
+  for (const waveform of waveforms) {
+    for (let ph = 0; ph <= 1.0001; ph += 0.1) {
+      for (let t = 0; t < 4000; t += 113) {
+        const value = oscillatorValue(
+          { waveform, amount: 1, speedBars: 0.5, chase: 1, shape: 0.5, center: 200, phase: ph },
+          { index: 3, count: 8, bpm: 174, timeMs: t },
+        );
+        assert.ok(Number.isInteger(value) && value >= 0 && value <= 255,
+          `borne dépassée avec phase=${ph}: ${value} (${waveform}, t=${t})`);
+      }
+    }
+    // phase hors bornes (clamp01) ne casse rien.
+    for (const ph of [-1, -0.3, 1.5, 2, NaN]) {
+      const value = oscillatorValue(
+        { waveform, amount: 1, speedBars: 1, chase: 0, shape: 0, center: 128, phase: ph },
+        { index: 0, count: 1, bpm: 120, timeMs: 333 },
+      );
+      assert.ok(Number.isInteger(value) && value >= 0 && value <= 255,
+        `phase hors borne ${ph} doit rester clampée (${waveform})`);
+    }
+  }
+
+  // phase=0 et phase=1 (clamp01) donnent le même cycle entier => valeur identique.
+  for (let t = 0; t < 3000; t += 97) {
+    const p0 = oscillatorValue({ ...baseCfg, phase: 0 }, { index: 0, count: 1, bpm: 120, timeMs: t });
+    const p1 = oscillatorValue({ ...baseCfg, phase: 1 }, { index: 0, count: 1, bpm: 120, timeMs: t });
+    assert.equal(p1, p0, `phase=1 (cycle entier) doit égaler phase=0 (t=${t})`);
+  }
+}
+
 console.log("oscillatorEngine tests passed");
