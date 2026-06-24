@@ -2,6 +2,7 @@ import { StateCreator } from 'zustand';
 import { API_BASE } from '../../lib/config';
 import { socket } from '../../lib/socket';
 import { dmxEngine } from '../../lib/dmxEngine';
+import { startCrossfade, isContinuousChannel, type CrossfadeTarget } from '../../lib/crossfadeEngine';
 import { normalizeStageGridPosition, type StageGridPosition } from '../../lib/stagePlanMapping';
 import { isReplayingHistory, pushHistory } from '../history';
 import type { DmxOutputHealthSnapshot, DmxOutputsConfig, NetworkState, PatchedFixture } from '../../types/dmx';
@@ -793,18 +794,68 @@ export const createSmartModeSlice: StateCreator<SmartModeSlice, [], [], SmartMod
             // Si enabledChannels est absent/undefined, comportement INCHANGE: tous les canaux s'appliquent.
             const mask = pad.enabledChannels;
             const isChannelEnabled = (channel: number) => mask === undefined || mask.includes(channel);
-            if (pad.dmxValues) {
-                Object.entries(pad.dmxValues).forEach(([chStr, val]) => {
-                    const channel = Number(chStr);
-                    if (!isChannelEnabled(channel)) return;
-                    dmxEngine.setChannel(1, channel, scaleValue(Number(val)));
-                });
-            }
-            if (pad.dmxCommands) {
-                pad.dmxCommands.forEach((command) => {
-                    if (!isChannelEnabled(command.channel)) return;
-                    dmxEngine.setChannel(command.universe, command.channel, scaleValue(command.value));
-                });
+
+            // A3 contract: crossfade intelligent. Si fadeSeconds > 0, fondre chaque canal de sa
+            // valeur COURANTE vers la valeur cible au lieu d'un snap instantane. Sinon, comportement
+            // ACTUEL inchange (set instantane).
+            const fadeSeconds = Number((get() as any).fadeSeconds) || 0;
+
+            if (fadeSeconds > 0) {
+                // Resolution du TYPE d'un canal absolu (universe, channel) via les fixtures.
+                // Reutilise la logique d'iteration de deactivatePadDmx pour mapper canal absolu -> type.
+                const channelType = (universe: number, channel: number): string | undefined => {
+                    for (const f of fixtures as any[]) {
+                        const fUniverse = Number(f.universe || 1);
+                        if (fUniverse !== universe) continue;
+                        const start = f.start_address || f.startAddress || 1;
+                        for (const ch of (f.channels || []) as any[]) {
+                            if (start + ch.channel - 1 === channel) return ch.type;
+                        }
+                    }
+                    return undefined;
+                };
+
+                const targets: CrossfadeTarget[] = [];
+                if (pad.dmxValues) {
+                    Object.entries(pad.dmxValues).forEach(([chStr, val]) => {
+                        const channel = Number(chStr);
+                        if (!isChannelEnabled(channel)) return;
+                        targets.push({
+                            universe: 1,
+                            channel,
+                            value: scaleValue(Number(val)),
+                            continuous: isContinuousChannel(channelType(1, channel)),
+                        });
+                    });
+                }
+                if (pad.dmxCommands) {
+                    pad.dmxCommands.forEach((command) => {
+                        if (!isChannelEnabled(command.channel)) return;
+                        targets.push({
+                            universe: command.universe,
+                            channel: command.channel,
+                            value: scaleValue(command.value),
+                            continuous: isContinuousChannel(channelType(command.universe, command.channel)),
+                        });
+                    });
+                }
+                if (targets.length > 0) {
+                    startCrossfade(targets, fadeSeconds * 1000);
+                }
+            } else {
+                if (pad.dmxValues) {
+                    Object.entries(pad.dmxValues).forEach(([chStr, val]) => {
+                        const channel = Number(chStr);
+                        if (!isChannelEnabled(channel)) return;
+                        dmxEngine.setChannel(1, channel, scaleValue(Number(val)));
+                    });
+                }
+                if (pad.dmxCommands) {
+                    pad.dmxCommands.forEach((command) => {
+                        if (!isChannelEnabled(command.channel)) return;
+                        dmxEngine.setChannel(command.universe, command.channel, scaleValue(command.value));
+                    });
+                }
             }
         } else {
             deactivatePadDmx(pad);

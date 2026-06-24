@@ -31,7 +31,9 @@ Un preset ne transmet QUE ses canaux **activés** ; les autres restent inchangé
 - **Saut conceptuel** : passer de *preset console* (last-write-wins) à *tracking console* (looks empilables). **Débloque aussi A5 (Flash).**
 - **Branche** : `timelineSlice.ts` (modèle scène/clip), `dmxEngine.ts` (précédence canal).
 
-### A3 — Crossfade intelligent par preset
+### A3 — ✅ LIVRÉ (2026-06-24, équipe d'agents) — Crossfade intelligent par preset
+> `lib/crossfadeEngine.ts` (moteur 40Hz + `crossfadeValueAt` pure testée). Au déclenchement d'une scène, si `fadeSeconds>0` (barre master B1), fondu **lisse** des canaux continus (dimmer/RGB/pan-tilt…) et **snap à mi-course** des discrets (gobo/couleur/prism/macro). Respecte le masque A2 + masterDimmer ; flash reste instantané ; `fadeSeconds===0` = comportement actuel. Vérif : tsc 0, test:crossfade + unit/osc OK.
+
 Fade par preset (override master), **selon le type de canal** : RGB/pan-tilt glissent, roues gobo/couleur **snappent à mi-fondu** ; resync des oscillateurs pendant le fade.
 - **Comble** : audit « follow/fade times » des cue stacks.
 - **Branche** : `apps/web/src/store/slices/showPlayerSlice.ts`, `dmxEngine.ts`.
