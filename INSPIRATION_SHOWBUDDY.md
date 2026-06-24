@@ -63,8 +63,8 @@ Menus : **Fan**, **Shapes** (cercles/figure-8 sur pan/tilt via oscillateurs), **
 Patch 1:1 par défaut, override : `FADER:CH`, ranges `START/END:CH`, 1 fader→N canaux, plusieurs fixtures sur un fader. Permet un show qui marche quel que soit l'adressage du club/théâtre.
 - Feature touring. **Branche** : StagePlan/patch (`proView === 'patch'`).
 
-### A8 — OSC bidirectionnel avec feedback
-Contrôle TouchOSC/Lemur **avec retour visuel** (labels master %, valeurs canal, noms banque/preset). On n'a aujourd'hui que l'OSC sortant vers QLC. (Définir **notre** namespace, pas `/dmxis/*`.)
+### A8 — ✅ LIVRÉ (2026-06-24, équipe d'agents) — OSC bidirectionnel avec feedback
+> Service serveur `services/oscControl.ts` (namespace propre `/glow/*`) : reçoit `/glow/ch/<u>/<c>` → `dmxRouter.setChannel` (safety-gated), `/glow/blackout` & `/glow/bpm` → events socket existants ; **feedback** throttlé (~5Hz) renvoyant l'état DMX vers la cible OSC. Config via settings (`osc_control_enabled/port/host`), **no-op en test**, wiring additif `index.ts`. Vérif : serveur tsc 0, test:dmx OK. Reste : feedback labels master%/noms de scènes (état client à ponter).
 
 ### A9 — ✅ LIVRÉ (2026-06-24, équipe d'agents) — Master « intelligent » (+ Speed global à venir)
 > `lib/masterScale.ts` : `applyMaster(value, type, masterDimmer)` n'atténue que les canaux d'intensité (dimmer/RGB/W/strobe), ignore pan/tilt/gobo/roues. Remplace `scaleValue` dans triggerSmartPad (instant + fade A3) + flashPadOn, avec résolution de type par canal. **Invariant master=255 → 0 régression** (le fix ne se manifeste qu'en atténuant : les têtes ne dérivent plus). Vérif : tsc 0, test:master + non-régression des 4 autres moteurs OK.
