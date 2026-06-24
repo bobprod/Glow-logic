@@ -67,4 +67,49 @@ const {
   assert.ok(!CONTINUOUS_CHANNEL_TYPES.includes("gobo"));
 }
 
+// (f) startCrossfade : propagation de opts.source à dmxEngine.setChannel.
+//     Chemin instantané (durationMs<=0 / pas de window en node) => application directe.
+{
+  const { startCrossfade } = require("../src/lib/crossfadeEngine");
+  const { dmxEngine } = require("../src/lib/dmxEngine");
+
+  // Capture les appels setChannel sans toucher au vrai pipeline DMX.
+  const calls: Array<{ universe: number; channel: number; value: number; options: unknown }> = [];
+  const origSet = dmxEngine.setChannel;
+  const origGet = dmxEngine.getChannel;
+  dmxEngine.setChannel = (universe: number, channel: number, value: number, options?: unknown) => {
+    calls.push({ universe, channel, value, options });
+  };
+  dmxEngine.getChannel = () => 0;
+
+  try {
+    const target = { universe: 0, channel: 1, value: 200, continuous: true };
+
+    // Défaut (opts absent) : aucune source transmise => options === undefined (A3/Smart inchangé).
+    calls.length = 0;
+    startCrossfade([target], 0);
+    assert.equal(calls.length, 1, "instantane: 1 setChannel");
+    assert.equal(calls[0].options, undefined, "source par defaut => options undefined (inchange)");
+
+    // Source explicite 'timeline' : transmise telle quelle.
+    calls.length = 0;
+    startCrossfade([target], 0, { source: "timeline" });
+    assert.equal(calls.length, 1, "instantane avec source: 1 setChannel");
+    assert.deepEqual(calls[0].options, { source: "timeline" }, "source 'timeline' propagee");
+
+    // Source 'background' : transmise telle quelle.
+    calls.length = 0;
+    startCrossfade([target], -5, { source: "background" });
+    assert.deepEqual(calls[0].options, { source: "background" }, "source 'background' propagee");
+
+    // opts vide ({}) sans source => options undefined.
+    calls.length = 0;
+    startCrossfade([target], 0, {});
+    assert.equal(calls[0].options, undefined, "opts sans source => options undefined");
+  } finally {
+    dmxEngine.setChannel = origSet;
+    dmxEngine.getChannel = origGet;
+  }
+}
+
 console.log("crossfadeEngine tests passed");

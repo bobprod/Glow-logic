@@ -16,6 +16,10 @@ export interface TimelineClip extends Partial<MediaClip> {
   dmxCommands?: Array<{ universe: number; channel: number; value: number }>;
   sourceType?: 'pad' | 'scene' | 'cue' | 'chaser' | 'media' | 'manual';
   sourceId?: string;
+  /** Masking A2: absolute DMX channels (1..512) enabled for this clip. undefined = all channels, [] = none. */
+  enabledChannels?: number[];
+  /** Crossfade A3: fade duration in seconds applied when the clip triggers its DMX. undefined/0 = instant. */
+  fadeSeconds?: number;
 }
 
 export interface CueMarker {
@@ -83,6 +87,8 @@ export interface TimelineSlice {
 
   addClip: (clip: TimelineClip) => void;
   updateClip: (id: string, updates: Partial<TimelineClip>) => void;
+  setClipMask: (clipId: string, channels: number[] | undefined) => void;
+  setClipFade: (clipId: string, seconds: number) => void;
   deleteClip: (id: string) => void;
   addMarker: (marker: CueMarker) => void;
   updateMarker: (id: string, updates: Partial<CueMarker>) => void;
@@ -140,6 +146,47 @@ export const createTimelineSlice: StateCreator<TimelineSlice, [], [], TimelineSl
       pushHistory({
         label: `Clip modifie: ${clip.name}`,
         coalesceKey: `timeline-clip:${id}`,
+        undo: () => set({ clips: before }),
+        redo: () => set({ clips: after }),
+      });
+    }
+    set({ clips: after });
+  },
+  setClipMask: (clipId, channels) => {
+    const before = get().clips;
+    const clip = before.find((candidate) => candidate.id === clipId);
+    if (!clip) return;
+    const normalized =
+      channels === undefined
+        ? undefined
+        : Array.from(
+            new Set(
+              channels.filter((channel) => Number.isInteger(channel) && channel >= 1 && channel <= 512),
+            ),
+          ).sort((a, b) => a - b);
+    const afterClip = { ...clip, enabledChannels: normalized };
+    const after = before.map((candidate) => (candidate.id === clipId ? afterClip : candidate));
+    if (!isReplayingHistory()) {
+      pushHistory({
+        label: `Clip masque: ${clip.name}`,
+        coalesceKey: `timeline-clip-mask:${clipId}`,
+        undo: () => set({ clips: before }),
+        redo: () => set({ clips: after }),
+      });
+    }
+    set({ clips: after });
+  },
+  setClipFade: (clipId, seconds) => {
+    const before = get().clips;
+    const clip = before.find((candidate) => candidate.id === clipId);
+    if (!clip) return;
+    const safeSeconds = Number.isFinite(seconds) ? Math.max(0, seconds) : 0;
+    const afterClip = { ...clip, fadeSeconds: safeSeconds };
+    const after = before.map((candidate) => (candidate.id === clipId ? afterClip : candidate));
+    if (!isReplayingHistory()) {
+      pushHistory({
+        label: `Clip fondu: ${clip.name}`,
+        coalesceKey: `timeline-clip-fade:${clipId}`,
         undo: () => set({ clips: before }),
         redo: () => set({ clips: after }),
       });

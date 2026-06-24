@@ -4,6 +4,7 @@ import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { Box, Maximize2, Play, Pause, SkipBack, SkipForward, Trash2, X, ZoomIn, ZoomOut, Flag, Plus, SlidersHorizontal, GripHorizontal, Magnet, Music, Crosshair, ChevronDown, ChevronRight } from 'lucide-react';
 import { socket } from '../lib/socket';
 import { dmxEngine } from '../lib/dmxEngine';
+import { startCrossfade, isContinuousChannel, type CrossfadeTarget } from '../lib/crossfadeEngine';
 import useStore from '../store/useStore';
 import { AutomationChannelType, AutomationEasing, AutomationTrack, TimelineClip } from '../store/slices/timelineSlice';
 import SceneClipPanel from './timeline/SceneClipPanel';
@@ -193,6 +194,29 @@ function NewMarkerModal({ time, onConfirm, onCancel }: {
     );
 }
 
+/**
+ * Resolve the DMX channel *type* (dimmer, pan, gobo…) for an absolute
+ * universe/channel pair from the patched fixtures. Used to decide if a
+ * crossfade should interpolate (continuous) or snap (discrete).
+ * Returns undefined when no fixture covers that channel (=> continuous by default).
+ */
+function resolveType(fixtures: any[] | undefined, universe: number, channel: number): string | undefined {
+    if (!Array.isArray(fixtures)) return undefined;
+    for (const fixture of fixtures) {
+        const fxUniverse = Number(fixture?.universe ?? 1);
+        if (fxUniverse !== universe) continue;
+        const start = Number(fixture?.startAddress ?? fixture?.start_address ?? 1);
+        const fixtureChannels = Array.isArray(fixture?.channels) ? fixture.channels : [];
+        for (const ch of fixtureChannels) {
+            const offset = Number(ch?.channel ?? 1);
+            if (start + offset - 1 === channel) {
+                return ch?.type != null ? String(ch.type) : undefined;
+            }
+        }
+    }
+    return undefined;
+}
+
 // ─── Main Component ───────────────────────────────────────────
 export default function MacroTimeline() {
     const {
@@ -224,6 +248,7 @@ export default function MacroTimeline() {
         setBpmGridVisible,
         bpm,
         setBpm,
+        fixtures,
     } = useStore();
 
     // Playback
@@ -488,18 +513,29 @@ export default function MacroTimeline() {
             if (activeDmxClipsRef.current.has(clipId)) return;
             const clip = clips.find((candidate) => candidate.id === clipId);
             if (!clip?.dmxCommands?.length) return;
-            clip.dmxCommands.forEach((command) => {
-                dmxEngine.setChannel(command.universe, command.channel, command.value, { source: 'timeline' });
-            });
+            // Masking A2: absent enabledChannels => all channels; [] => none.
+            const mask = clip.enabledChannels;
+            const commands = mask
+                ? clip.dmxCommands.filter((command) => mask.includes(command.channel))
+                : clip.dmxCommands;
+            // Crossfade A3: build targets, continuity resolved from the patched fixtures.
+            const targets: CrossfadeTarget[] = commands.map((command) => ({
+                universe: command.universe,
+                channel: command.channel,
+                value: command.value,
+                continuous: isContinuousChannel(resolveType(fixtures, command.universe, command.channel)),
+            }));
+            // fadeSeconds absent/0 => durationMs 0 => instant application (= current behaviour).
+            startCrossfade(targets, (clip.fadeSeconds ?? 0) * 1000, { source: 'timeline' });
             socket.emit('timeline_log', {
                 type: 'sys',
-                text: `[Timeline] Clip DMX "${clip.name}" (${clip.dmxCommands.length} canaux)`,
+                text: `[Timeline] Clip DMX "${clip.name}" (${commands.length} canaux)`,
             });
         });
 
         activeWidgetsRef.current = newActiveKeys;
         activeDmxClipsRef.current = newActiveDmxClipIds;
-    }, [elapsed, clips, isPlaying, automationTracks]);
+    }, [elapsed, clips, isPlaying, automationTracks, fixtures]);
 
     // ── Multi-select keyboard shortcuts ────────────────────────
     useEffect(() => {
