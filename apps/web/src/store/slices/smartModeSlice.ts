@@ -2,7 +2,9 @@ import { StateCreator } from 'zustand';
 import { API_BASE } from '../../lib/config';
 import { socket } from '../../lib/socket';
 import { dmxEngine } from '../../lib/dmxEngine';
-import type { DmxOutputsConfig, NetworkState, PatchedFixture } from '../../types/dmx';
+import { normalizeStageGridPosition, type StageGridPosition } from '../../lib/stagePlanMapping';
+import { isReplayingHistory, pushHistory } from '../history';
+import type { DmxOutputHealthSnapshot, DmxOutputsConfig, NetworkState, PatchedFixture } from '../../types/dmx';
 
 export type SmartPad = {
     id: number;
@@ -22,10 +24,16 @@ export type SmartPad = {
     gridRow: number;
     gridW: number;
     gridH: number;
+    page: number;
+    slot: number;
 };
 
+export type SmartPadInput = Omit<SmartPad, 'page' | 'slot'> & Partial<Pick<SmartPad, 'page' | 'slot'>>;
+
 // Widget sections in Smart view
-export type SmartWidgetType = 'pads' | 'groupStrips' | 'zoneControls' | 'miniPlaylist' | 'spectro' | 'apcVirtual' | 'stagePlan' | 'vjDeck';
+export type SmartWidgetType = 'scenePads' | 'groupStrips' | 'zoneControls' | 'miniPlaylist' | 'spectro' | 'stagePlan' | 'vjDeck' | 'outputHealth';
+
+export type VjShaderMode = "gradient" | "waves" | "strobe" | "laser" | "drone" | "pyro" | "gobo" | "prism";
 
 export type SmartWidget = {
     id: SmartWidgetType;
@@ -36,22 +44,165 @@ export type SmartWidget = {
 };
 
 const DEFAULT_PADS: SmartPad[] = [
-    { id: 1, name: 'Blue Ocean', color: 'bg-cyan-500', textColor: 'text-cyan-400', iconName: 'Droplets', qlcPage: 1, qlcWidget: 10, dmxValues: { 1: 127, 3: 127, 6: 255, 7: 0, 8: 150 }, midiNote: 56, midiChannel: 1, gridCol: 0, gridRow: 0, gridW: 1, gridH: 1 },
-    { id: 2, name: 'Red Alert', color: 'bg-red-500', textColor: 'text-red-400', iconName: 'Flame', qlcPage: 1, qlcWidget: 11, dmxValues: { 1: 127, 3: 127, 6: 255, 7: 50, 8: 30 }, midiNote: 57, midiChannel: 1, gridCol: 1, gridRow: 0, gridW: 1, gridH: 1 },
-    { id: 3, name: 'Neon City', color: 'bg-purple-500', textColor: 'text-purple-400', iconName: 'Zap', qlcPage: 1, qlcWidget: 12, dmxValues: { 1: 127, 3: 127, 6: 255, 7: 0, 8: 90, 9: 80 }, midiNote: 58, midiChannel: 1, gridCol: 2, gridRow: 0, gridW: 1, gridH: 1 },
-    { id: 4, name: 'Strobe BPM', color: 'bg-white', textColor: 'text-slate-800', iconName: 'Activity', qlcPage: 1, qlcWidget: 13, dmxValues: { 1: 127, 3: 127, 6: 255, 7: 200, 8: 0 }, midiNote: 59, midiChannel: 1, gridCol: 3, gridRow: 0, gridW: 1, gridH: 1 },
+    { id: 1, name: 'Blue Ocean', color: 'bg-cyan-500', textColor: 'text-cyan-400', iconName: 'Droplets', qlcPage: 1, qlcWidget: 10, dmxValues: { 1: 127, 3: 127, 6: 255, 7: 0, 8: 150 }, midiNote: 56, midiChannel: 1, gridCol: 0, gridRow: 0, gridW: 1, gridH: 1, page: 0, slot: 0 },
+    { id: 2, name: 'Red Alert', color: 'bg-red-500', textColor: 'text-red-400', iconName: 'Flame', qlcPage: 1, qlcWidget: 11, dmxValues: { 1: 127, 3: 127, 6: 255, 7: 50, 8: 30 }, midiNote: 57, midiChannel: 1, gridCol: 1, gridRow: 0, gridW: 1, gridH: 1, page: 0, slot: 1 },
+    { id: 3, name: 'Neon City', color: 'bg-purple-500', textColor: 'text-purple-400', iconName: 'Zap', qlcPage: 1, qlcWidget: 12, dmxValues: { 1: 127, 3: 127, 6: 255, 7: 0, 8: 90, 9: 80 }, midiNote: 58, midiChannel: 1, gridCol: 2, gridRow: 0, gridW: 1, gridH: 1, page: 0, slot: 2 },
+    { id: 4, name: 'Strobe BPM', color: 'bg-white', textColor: 'text-slate-800', iconName: 'Activity', qlcPage: 1, qlcWidget: 13, dmxValues: { 1: 127, 3: 127, 6: 255, 7: 200, 8: 0 }, midiNote: 59, midiChannel: 1, gridCol: 3, gridRow: 0, gridW: 1, gridH: 1, page: 0, slot: 3 },
 ];
 
-const DEFAULT_WIDGETS: SmartWidget[] = [
-    { id: 'groupStrips', label: 'Groupes DMX (6 ch)', order: 0, collapsed: false, visible: true },
+export const DEFAULT_WIDGETS: SmartWidget[] = [
+    { id: 'scenePads', label: 'Scenes Live', order: 0, collapsed: false, visible: true },
+    { id: 'groupStrips', label: 'Groupes DMX (6 ch)', order: 1, collapsed: false, visible: true },
     { id: 'stagePlan', label: 'Plan de Scène Interactif', order: 1, collapsed: false, visible: true },
-    { id: 'pads', label: 'Pads de Scènes', order: 2, collapsed: false, visible: true },
-    { id: 'zoneControls', label: 'Contrôles de Zone', order: 3, collapsed: false, visible: true },
+    { id: 'zoneControls', label: 'Contrôles de Zone', order: 2, collapsed: false, visible: true },
     { id: 'vjDeck', label: 'VJ / Mapping / Resolume', order: 4, collapsed: false, visible: true },
     { id: 'miniPlaylist', label: 'Mini Playlist', order: 5, collapsed: true, visible: true },
     { id: 'spectro', label: 'Spectro Audio', order: 6, collapsed: true, visible: true },
-    { id: 'apcVirtual', label: 'APC mini Virtuel', order: 7, collapsed: true, visible: true },
+    { id: 'outputHealth', label: 'Santé Sorties DMX', order: 6, collapsed: true, visible: true },
 ];
+
+export type PadTemplateId = 'mariage' | 'club' | 'livevj';
+export type SmartPadViewMode = 'visual' | 'midi';
+
+const PAD_TEMPLATES: Record<PadTemplateId, Array<Pick<SmartPad, 'name' | 'color' | 'textColor' | 'iconName'> & { values: Record<number, number> }>> = {
+    mariage: [
+        { name: "Accueil doux", color: "bg-cyan-500", textColor: "text-cyan-400", iconName: "Droplets", values: { 1: 95, 3: 120, 6: 180, 7: 0, 8: 40 } },
+        { name: "Diner chaud", color: "bg-orange-500", textColor: "text-orange-400", iconName: "Sparkles", values: { 1: 70, 3: 90, 6: 150, 7: 30, 8: 15 } },
+        { name: "Ouverture bal", color: "bg-white", textColor: "text-slate-100", iconName: "Activity", values: { 1: 150, 3: 150, 6: 255, 7: 0, 8: 0 } },
+        { name: "Dancefloor", color: "bg-purple-500", textColor: "text-purple-400", iconName: "Zap", values: { 1: 170, 3: 170, 6: 255, 7: 80, 8: 120 } },
+        { name: "Slow", color: "bg-pink-500", textColor: "text-pink-400", iconName: "Droplets", values: { 1: 90, 3: 110, 6: 180, 7: 20, 8: 70 } },
+        { name: "Final blanc", color: "bg-white", textColor: "text-slate-100", iconName: "Sparkles", values: { 1: 220, 3: 220, 6: 255, 7: 0, 8: 0 } },
+    ],
+    club: [
+        { name: "Warmup blue", color: "bg-blue-500", textColor: "text-blue-400", iconName: "Droplets", values: { 1: 80, 3: 100, 6: 180, 7: 0, 8: 140 } },
+        { name: "Build amber", color: "bg-amber-500", textColor: "text-amber-400", iconName: "Activity", values: { 1: 130, 3: 130, 6: 220, 7: 40, 8: 60 } },
+        { name: "Drop neon", color: "bg-purple-500", textColor: "text-purple-400", iconName: "Zap", values: { 1: 210, 3: 210, 6: 255, 7: 120, 8: 90, 9: 90 } },
+        { name: "Bass pulse", color: "bg-red-500", textColor: "text-red-400", iconName: "Flame", values: { 1: 190, 3: 160, 6: 255, 7: 70, 8: 30 } },
+        { name: "Strobe safe", color: "bg-white", textColor: "text-slate-100", iconName: "Activity", values: { 1: 180, 3: 180, 6: 255, 7: 180, 8: 0 } },
+        { name: "Reset look", color: "bg-cyan-500", textColor: "text-cyan-400", iconName: "Sparkles", values: { 1: 120, 3: 120, 6: 180, 7: 0, 8: 0 } },
+    ],
+    livevj: [
+        { name: "Video readable", color: "bg-blue-500", textColor: "text-blue-400", iconName: "AudioLines", values: { 1: 55, 3: 70, 6: 120, 7: 0, 8: 100 } },
+        { name: "Face propre", color: "bg-white", textColor: "text-slate-100", iconName: "Sparkles", values: { 1: 110, 3: 80, 6: 170, 7: 0, 8: 0 } },
+        { name: "Silhouette", color: "bg-purple-500", textColor: "text-purple-400", iconName: "Droplets", values: { 1: 75, 3: 90, 6: 150, 7: 10, 8: 130 } },
+        { name: "Chorus lift", color: "bg-cyan-500", textColor: "text-cyan-400", iconName: "Activity", values: { 1: 145, 3: 145, 6: 210, 7: 0, 8: 70 } },
+        { name: "Solo focus", color: "bg-amber-500", textColor: "text-amber-400", iconName: "Zap", values: { 1: 130, 3: 110, 6: 180, 7: 20, 8: 20 } },
+        { name: "Interlude dark", color: "bg-slate-500", textColor: "text-slate-300", iconName: "Droplets", values: { 1: 30, 3: 45, 6: 90, 7: 0, 8: 160 } },
+    ],
+};
+
+const LEGACY_SMART_WIDGET_IDS: Record<string, SmartWidgetType> = {
+    pads: 'scenePads',
+    apcVirtual: 'scenePads',
+};
+const VALID_SMART_WIDGET_IDS = new Set<SmartWidgetType>(DEFAULT_WIDGETS.map((widget) => widget.id));
+let previewSavedGate: DmxOutputsConfig | null = null;
+const stagePlanSaveTimers = new Map<string, ReturnType<typeof setTimeout>>();
+
+function resolveSmartWidgetId(id: unknown): SmartWidgetType | null {
+    if (typeof id !== 'string') return null;
+    if (id in LEGACY_SMART_WIDGET_IDS) return LEGACY_SMART_WIDGET_IDS[id];
+    return VALID_SMART_WIDGET_IDS.has(id as SmartWidgetType) ? id as SmartWidgetType : null;
+}
+
+export function normalizeSmartWidgets(widgets: unknown): SmartWidget[] {
+    const source = Array.isArray(widgets) ? widgets : [];
+    const defaultsById = new Map<SmartWidgetType, SmartWidget>(DEFAULT_WIDGETS.map((widget) => [widget.id, widget]));
+    const seen = new Set<SmartWidgetType>();
+    const normalized: SmartWidget[] = [];
+
+    source.forEach((rawWidget, index) => {
+        if (!rawWidget || typeof rawWidget !== 'object') return;
+        const candidate = rawWidget as { id?: unknown; label?: unknown; order?: unknown; collapsed?: unknown; visible?: unknown };
+        const id = resolveSmartWidgetId(candidate.id);
+        if (!id || seen.has(id)) return;
+        const fallback = defaultsById.get(id);
+        if (!fallback) return;
+        seen.add(id);
+        normalized.push({
+            ...fallback,
+            id,
+            label: typeof candidate.label === 'string' && candidate.label.trim().length > 0 ? candidate.label : fallback.label,
+            order: typeof candidate.order === 'number' && Number.isFinite(candidate.order) ? candidate.order : index,
+            collapsed: typeof candidate.collapsed === 'boolean' ? candidate.collapsed : fallback.collapsed,
+            visible: candidate.visible !== false,
+        });
+    });
+
+    const sorted = normalized.sort((a, b) => a.order - b.order);
+    DEFAULT_WIDGETS.forEach((widget) => {
+        if (!seen.has(widget.id)) sorted.push({ ...widget });
+    });
+    return sorted.map((widget, index) => ({ ...widget, order: index }));
+}
+
+function clampPage(value: unknown, fallback: number) {
+    const numeric = typeof value === 'number' && Number.isFinite(value) ? Math.round(value) : fallback;
+    return Math.max(0, Math.min(3, numeric));
+}
+
+function clampSlot(value: unknown, fallback: number) {
+    const numeric = typeof value === 'number' && Number.isFinite(value) ? Math.round(value) : fallback;
+    return Math.max(0, Math.min(15, numeric));
+}
+
+export function normalizeSmartPads(pads: unknown): SmartPad[] {
+    if (!Array.isArray(pads)) return [];
+    const occupied = new Set<string>();
+
+    return pads.map((rawPad, index) => {
+        const pad = rawPad as Partial<SmartPad>;
+        let page = clampPage(pad.page, Math.floor(index / 16));
+        let slot = clampSlot(pad.slot, index % 16);
+        if (occupied.has(`${page}:${slot}`)) {
+            const fallbackIndex = Array.from({ length: 64 }, (_, candidate) => candidate)
+                .find((candidate) => !occupied.has(`${Math.floor(candidate / 16)}:${candidate % 16}`));
+            if (fallbackIndex !== undefined) {
+                page = Math.floor(fallbackIndex / 16);
+                slot = fallbackIndex % 16;
+            }
+        }
+        occupied.add(`${page}:${slot}`);
+        return {
+            id: Number(pad.id ?? Date.now() + index),
+            name: String(pad.name || `Scene ${index + 1}`),
+            color: String(pad.color || 'bg-cyan-500'),
+            textColor: String(pad.textColor || 'text-cyan-400'),
+            iconName: String(pad.iconName || 'Zap'),
+            qlcPage: Number(pad.qlcPage || 1),
+            qlcWidget: Number(pad.qlcWidget || 80 + index),
+            dmxValues: pad.dmxValues,
+            dmxCommands: pad.dmxCommands,
+            midiNote: Number(pad.midiNote ?? -1),
+            midiChannel: Number(pad.midiChannel || 1),
+            gridCol: Number(pad.gridCol ?? slot % 4),
+            gridRow: Number(pad.gridRow ?? Math.floor(slot / 4)),
+            gridW: Number(pad.gridW || 1),
+            gridH: Number(pad.gridH || 1),
+            page,
+            slot,
+        };
+    }).filter((pad) => pad.page < 4 && pad.slot < 16);
+}
+
+export function migratePadMidiMappings(mappings: unknown, pads: SmartPad[]): Record<string, { type: number; channel: number; data1: number }> {
+    const source = mappings && typeof mappings === 'object' && !Array.isArray(mappings)
+        ? mappings as Record<string, { type: number; channel: number; data1: number }>
+        : {};
+    const next: Record<string, { type: number; channel: number; data1: number }> = {};
+
+    Object.entries(source).forEach(([key, mapping]) => {
+        const legacyMatch = /^pad_(\d+)$/.exec(key);
+        if (legacyMatch) {
+            const pad = pads.find((candidate) => candidate.id === Number(legacyMatch[1]));
+            if (pad) next[`pad_${pad.page}_${pad.slot}`] = mapping;
+            return;
+        }
+        next[key] = mapping;
+    });
+
+    return next;
+}
 
 function normalizeFixtureRecord(fixture: any): PatchedFixture {
     const id = Number(fixture.id || fixture.fixtureId || Date.now());
@@ -80,17 +231,17 @@ function normalizeFixtureRecord(fixture: any): PatchedFixture {
         universe: Number(fixture.universe || 1),
         startAddress: Number(fixture.startAddress || fixture.start_address || 1),
         start_address: Number(fixture.start_address || fixture.startAddress || 1),
-        gridPosition: fixture.gridPosition || {
-            x: Number(fixture.x3d || fixture.position?.x || 0),
-            y: Number(fixture.y3d || fixture.position?.y || 0),
-            z: Number(fixture.z3d || 0),
-        },
+        gridPosition: fixture.gridPosition ? normalizeStageGridPosition(fixture.gridPosition) : { x: 0, y: 0, z: 0 },
         totalChannels: Number(fixture.totalChannels || fixture.total_channels || channels.length),
         total_channels: Number(fixture.total_channels || fixture.totalChannels || channels.length),
         color: fixture.color,
         nodeType: fixture.nodeType || fixture.type,
         channels,
     };
+}
+
+function stageGridPositionsEqual(a: StageGridPosition, b: StageGridPosition) {
+    return a.x === b.x && a.y === b.y && a.z === b.z;
 }
 
 export interface ZoneMapping {
@@ -101,6 +252,8 @@ export interface ZoneMapping {
 export interface SmartModeSlice {
     dmxOutputs: DmxOutputsConfig;
     setDmxOutputs: (outputs: Partial<DmxOutputsConfig>) => void;
+    dmxOutputHealth: DmxOutputHealthSnapshot | null;
+    setDmxOutputHealth: (snapshot: DmxOutputHealthSnapshot | null) => void;
     networkState: NetworkState;
     setNetworkState: (state: Partial<NetworkState>) => void;
     smartBlackout: boolean;
@@ -119,10 +272,16 @@ export interface SmartModeSlice {
     setSmartZoneMapping: (zoneKey: string, mapping: ZoneMapping) => void;
     smartPads: SmartPad[];
     setSmartPads: (pads: SmartPad[]) => void;
-    addSmartPad: (pad: SmartPad) => void;
+    addSmartPad: (pad: SmartPadInput) => void;
     updateSmartPad: (id: number, updated: Partial<SmartPad>) => void;
     deleteSmartPad: (id: number) => void;
     reorderSmartPads: (fromId: number, toId: number) => void;
+    activePadPage: number;
+    setActivePadPage: (page: number) => void;
+    smartPadViewMode: SmartPadViewMode;
+    setSmartPadViewMode: (mode: SmartPadViewMode) => void;
+    movePad: (padId: number, toPage: number, toSlot: number) => void;
+    applyPadTemplate: (template: PadTemplateId, page: number) => void;
     // Widget layout
     smartWidgets: SmartWidget[];
     setSmartWidgets: (widgets: SmartWidget[]) => void;
@@ -134,9 +293,34 @@ export interface SmartModeSlice {
     // Edit mode
     smartEditMode: boolean;
     setSmartEditMode: (v: boolean) => void;
+    // VJ / Projection / Resolume persisted state
+    vjShaderMode: VjShaderMode;
+    setVjShaderMode: (mode: VjShaderMode) => void;
+    vjShaderIntensity: number;
+    setVjShaderIntensity: (v: number) => void;
+    projectionActive: boolean;
+    setProjectionActive: (v: boolean) => void;
+    resolumeHost: string;
+    setResolumeHost: (v: string) => void;
+    resolumePort: number;
+    setResolumePort: (v: number) => void;
+    resolumeLayer: number;
+    setResolumeLayer: (v: number) => void;
+    resolumeClip: number;
+    setResolumeClip: (v: number) => void;
+    resolumeOpacity: number;
+    setResolumeOpacity: (v: number) => void;
     bpm: number;
     setBpm: (bpm: number) => void;
     fixtures: PatchedFixture[];
+    stagePlanHidden: string[];
+    stagePlanEditMode: boolean;
+    previewMode: boolean;
+    setFixtureGridPosition: (fixtureId: string, position: StageGridPosition) => void;
+    addFixtureToPlan: (fixtureId: string) => void;
+    removeFixtureFromPlan: (fixtureId: string) => void;
+    setStagePlanEditMode: (enabled: boolean) => void;
+    setPreviewMode: (enabled: boolean) => void;
     fetchFixtures: () => Promise<void>;
     triggerSmartPad: (pad: SmartPad) => void;
 }
@@ -146,6 +330,8 @@ export const createSmartModeSlice: StateCreator<SmartModeSlice, [], [], SmartMod
     setDmxOutputs: (outputs) => set(state => ({
         dmxOutputs: { ...state.dmxOutputs, ...outputs },
     })),
+    dmxOutputHealth: null,
+    setDmxOutputHealth: (dmxOutputHealth) => set({ dmxOutputHealth }),
     networkState: { adapters: [], activeAdapter: null, discoveredNodes: [] },
     setNetworkState: (networkState) => set(state => ({
         networkState: { ...state.networkState, ...networkState },
@@ -174,14 +360,38 @@ export const createSmartModeSlice: StateCreator<SmartModeSlice, [], [], SmartMod
         smartZoneMappings: { ...state.smartZoneMappings, [zoneKey]: mapping }
     })),
     smartPads: DEFAULT_PADS,
-    setSmartPads: (pads) => set({ smartPads: pads }),
-    addSmartPad: (pad) => set(state => ({ smartPads: [...state.smartPads, pad] })),
-    updateSmartPad: (id, updated) => set(state => ({
-        smartPads: state.smartPads.map(p => p.id === id ? { ...p, ...updated } : p)
-    })),
-    deleteSmartPad: (id) => set(state => ({
-        smartPads: state.smartPads.filter(p => p.id !== id)
-    })),
+    setSmartPads: (pads) => set({ smartPads: normalizeSmartPads(pads) }),
+    addSmartPad: (pad) => set(state => ({ smartPads: normalizeSmartPads([...state.smartPads, pad]) })),
+    updateSmartPad: (id, updated) => {
+        const before = get().smartPads.find((pad) => pad.id === id);
+        if (!before) return;
+        const after = { ...before, ...updated };
+        if (!isReplayingHistory()) {
+            pushHistory({
+                label: `Pad modifie: ${before.name}`,
+                undo: () => set((state) => ({ smartPads: normalizeSmartPads(state.smartPads.map((pad) => pad.id === id ? before : pad)) })),
+                redo: () => set((state) => ({ smartPads: normalizeSmartPads(state.smartPads.map((pad) => pad.id === id ? after : pad)) })),
+            });
+        }
+        set(state => ({
+            smartPads: state.smartPads.map(p => p.id === id ? after : p)
+        }));
+    },
+    deleteSmartPad: (id) => {
+        const before = get().smartPads;
+        const deleted = before.find((pad) => pad.id === id);
+        if (!deleted) return;
+        if (!isReplayingHistory()) {
+            pushHistory({
+                label: `Pad supprime: ${deleted.name}`,
+                undo: () => set({ smartPads: before }),
+                redo: () => set((state) => ({ smartPads: state.smartPads.filter((pad) => pad.id !== id) })),
+            });
+        }
+        set(state => ({
+            smartPads: state.smartPads.filter(p => p.id !== id)
+        }));
+    },
     reorderSmartPads: (fromId, toId) => set(state => {
         const pads = [...state.smartPads];
         const fromIdx = pads.findIndex(p => p.id === fromId);
@@ -191,8 +401,67 @@ export const createSmartModeSlice: StateCreator<SmartModeSlice, [], [], SmartMod
         pads.splice(toIdx, 0, removed);
         return { smartPads: pads };
     }),
+    activePadPage: 0,
+    setActivePadPage: (page) => set({ activePadPage: clampPage(page, 0) }),
+    smartPadViewMode: 'visual',
+    setSmartPadViewMode: (mode) => set({ smartPadViewMode: mode === 'midi' ? 'midi' : 'visual' }),
+    movePad: (padId, toPage, toSlot) => {
+      const before = get().smartPads;
+      let movedLabel = before.find((pad) => pad.id === padId)?.name || "Pad";
+      set(state => {
+        const targetPage = clampPage(toPage, 0);
+        const targetSlot = clampSlot(toSlot, 0);
+        const source = state.smartPads.find(pad => pad.id === padId);
+        if (!source) return {};
+        movedLabel = source.name;
+        const target = state.smartPads.find(pad => pad.id !== padId && pad.page === targetPage && pad.slot === targetSlot);
+        const next = state.smartPads.map((pad) => {
+            if (pad.id === padId) return { ...pad, page: targetPage, slot: targetSlot };
+            if (target && pad.id === target.id) return { ...pad, page: source.page, slot: source.slot };
+            return pad;
+        });
+        if (!isReplayingHistory()) {
+            pushHistory({
+                label: `Pad deplace: ${movedLabel}`,
+                undo: () => set({ smartPads: before }),
+                redo: () => set({ smartPads: next }),
+            });
+        }
+        return {
+            smartPads: state.smartPads.map((pad) => {
+                if (pad.id === padId) return { ...pad, page: targetPage, slot: targetSlot };
+                if (target && pad.id === target.id) return { ...pad, page: source.page, slot: source.slot };
+                return pad;
+            }),
+        };
+      });
+    },
+    applyPadTemplate: (template, page) => set(state => {
+        const targetPage = clampPage(page, 0);
+        const baseId = Date.now();
+        const nextPads = state.smartPads.filter((pad) => pad.page !== targetPage);
+        const templatePads = PAD_TEMPLATES[template].map((pad, index): SmartPad => ({
+            id: baseId + index,
+            name: pad.name,
+            color: pad.color,
+            textColor: pad.textColor,
+            iconName: pad.iconName,
+            qlcPage: 1,
+            qlcWidget: 80 + targetPage * 16 + index,
+            dmxValues: { ...pad.values },
+            midiNote: 56 + targetPage * 16 + index,
+            midiChannel: 1,
+            gridCol: index % 4,
+            gridRow: Math.floor(index / 4),
+            gridW: 1,
+            gridH: 1,
+            page: targetPage,
+            slot: index,
+        }));
+        return { smartPads: [...nextPads, ...templatePads] };
+    }),
     smartWidgets: DEFAULT_WIDGETS,
-    setSmartWidgets: (widgets) => set({ smartWidgets: widgets }),
+    setSmartWidgets: (widgets) => set({ smartWidgets: normalizeSmartWidgets(widgets) }),
     updateSmartWidget: (id, updated) => set(state => ({
         smartWidgets: state.smartWidgets.map(w => w.id === id ? { ...w, ...updated } : w)
     })),
@@ -209,9 +478,119 @@ export const createSmartModeSlice: StateCreator<SmartModeSlice, [], [], SmartMod
     setSmartPadColumns: (cols) => set({ smartPadColumns: Math.max(2, Math.min(8, cols)) }),
     smartEditMode: false,
     setSmartEditMode: (v) => set({ smartEditMode: v }),
+    vjShaderMode: "gradient",
+    setVjShaderMode: (mode) => set({ vjShaderMode: mode }),
+    vjShaderIntensity: 0.72,
+    setVjShaderIntensity: (v) => set({ vjShaderIntensity: v }),
+    projectionActive: false,
+    setProjectionActive: (v) => set({ projectionActive: v }),
+    resolumeHost: "127.0.0.1",
+    setResolumeHost: (v) => set({ resolumeHost: v }),
+    resolumePort: 7000,
+    setResolumePort: (v) => set({ resolumePort: v }),
+    resolumeLayer: 1,
+    setResolumeLayer: (v) => set({ resolumeLayer: v }),
+    resolumeClip: 1,
+    setResolumeClip: (v) => set({ resolumeClip: v }),
+    resolumeOpacity: 1,
+    setResolumeOpacity: (v) => set({ resolumeOpacity: v }),
     bpm: 128.0,
     setBpm: (bpm) => set({ bpm }),
     fixtures: [],
+    stagePlanHidden: [],
+    stagePlanEditMode: false,
+    previewMode: false,
+    setFixtureGridPosition: (fixtureId, position) => {
+        const nextPosition = normalizeStageGridPosition(position);
+        const existingFixture = get().fixtures.find((fixture) => String(fixture.nodeId) === fixtureId || String(fixture.id) === fixtureId);
+        if (!existingFixture) return;
+        const previousPosition = normalizeStageGridPosition(existingFixture.gridPosition);
+        if (stageGridPositionsEqual(previousPosition, nextPosition)) return;
+
+        if (!isReplayingHistory()) {
+            pushHistory({
+                label: `Projecteur deplace: ${existingFixture.name}`,
+                coalesceKey: `stage-fixture:${existingFixture.id}`,
+                undo: () => set((state) => ({
+                    fixtures: state.fixtures.map((fixture) => (
+                        fixture.id === existingFixture.id ? { ...fixture, gridPosition: previousPosition } : fixture
+                    )),
+                })),
+                redo: () => set((state) => ({
+                    fixtures: state.fixtures.map((fixture) => (
+                        fixture.id === existingFixture.id ? { ...fixture, gridPosition: nextPosition } : fixture
+                    )),
+                })),
+            });
+        }
+
+        set(state => ({
+            fixtures: state.fixtures.map((fixture) => {
+                const matches = String(fixture.nodeId) === fixtureId || String(fixture.id) === fixtureId;
+                if (!matches) return fixture;
+                return { ...fixture, gridPosition: nextPosition };
+            }),
+        }));
+
+        const saveKey = String(existingFixture.id);
+        const previousTimer = stagePlanSaveTimers.get(saveKey);
+        if (previousTimer) clearTimeout(previousTimer);
+        stagePlanSaveTimers.set(saveKey, setTimeout(() => {
+            const fixture = get().fixtures.find((candidate) => String(candidate.id) === saveKey);
+            if (!fixture) return;
+            void fetch(`${API_BASE}/api/fixtures`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                    id: fixture.id,
+                    name: fixture.name,
+                    manufacturer: fixture.profileId,
+                    channels: fixture.channels,
+                    startAddress: fixture.startAddress || fixture.start_address,
+                    gridPosition: fixture.gridPosition,
+                }),
+            }).catch((error) => console.error('Failed to save stage plan position', error));
+        }, 500));
+    },
+    addFixtureToPlan: (fixtureId) => {
+        const before = get().stagePlanHidden;
+        const after = before.filter((id) => id !== fixtureId);
+        if (after.length === before.length) return;
+        if (!isReplayingHistory()) {
+            pushHistory({
+                label: `Projecteur ajoute au plan: ${fixtureId}`,
+                undo: () => set({ stagePlanHidden: before }),
+                redo: () => set({ stagePlanHidden: after }),
+            });
+        }
+        set({ stagePlanHidden: after });
+    },
+    removeFixtureFromPlan: (fixtureId) => {
+        const before = get().stagePlanHidden;
+        const after = Array.from(new Set([...before, fixtureId]));
+        if (after.length === before.length) return;
+        if (!isReplayingHistory()) {
+            pushHistory({
+                label: `Projecteur retire du plan: ${fixtureId}`,
+                undo: () => set({ stagePlanHidden: before }),
+                redo: () => set({ stagePlanHidden: after }),
+            });
+        }
+        set({ stagePlanHidden: after });
+    },
+    setStagePlanEditMode: (enabled) => set({ stagePlanEditMode: enabled }),
+    setPreviewMode: (enabled) => {
+        const wasEnabled = get().previewMode;
+        if (enabled === wasEnabled) return;
+        if (enabled) {
+            previewSavedGate = dmxEngine.getOutputGate();
+            dmxEngine.setOutputGate({ qlcOsc: false, qlcWs: false, artNet: false, usbDmx: false });
+        } else if (previewSavedGate) {
+            dmxEngine.setOutputGate(previewSavedGate);
+            previewSavedGate = null;
+        }
+        set({ previewMode: enabled });
+    },
     fetchFixtures: async () => {
         try {
             const response = await fetch(`${API_BASE}/api/fixtures`);

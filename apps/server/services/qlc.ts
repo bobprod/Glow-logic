@@ -50,7 +50,6 @@ export function sendDmxValue(universe: number, channel: number, value: number): 
         address: `/${universe}/${channel}`,
         args: [{ type: 'f', value: oscValue }],
     });
-    console.log(`[OSC] /${universe}/${channel} -> ${oscValue.toFixed(3)} (raw: ${value})`);
 }
 
 /**
@@ -65,7 +64,6 @@ export function triggerScene(pageId: number, widgetId: number, activate = true):
         address: `/qlc/button/${pageId}/${widgetId}`,
         args: [{ type: 'f', value: val }],
     });
-    console.log(`[OSC] /qlc/button/${pageId}/${widgetId} -> ${val} (${activate ? 'ON' : 'OFF'})`);
 }
 
 /**
@@ -80,7 +78,6 @@ export function setSlider(pageId: number, widgetId: number, value: number): void
         address: `/qlc/slider/${pageId}/${widgetId}`,
         args: [{ type: 'f', value: oscValue }],
     });
-    console.log(`[OSC] /qlc/slider/${pageId}/${widgetId} -> ${oscValue.toFixed(3)}`);
 }
 
 /**

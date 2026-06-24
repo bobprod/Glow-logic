@@ -103,6 +103,24 @@ export type DmxOutputsConfig = {
   usbDmx: boolean;
 };
 
+export type DmxOutputId = "python" | "qlcOsc" | "qlcWs" | "artNet" | "usbDmx";
+
+export type DmxOutputHealthState = "ok" | "degraded" | "error" | "off";
+
+export type DmxOutputState = {
+  enabled: boolean;
+  state: DmxOutputHealthState;
+  lastOkAt: number | null;
+  lastErrorAt: number | null;
+  lastErrorMessage: string | null;
+  errorCount: number;
+};
+
+export type DmxOutputHealthSnapshot = {
+  outputs: Record<DmxOutputId, DmxOutputState>;
+  at: number;
+};
+
 export type NetworkState = {
   adapters: unknown[];
   activeAdapter: unknown | null;

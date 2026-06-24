@@ -1,0 +1,112 @@
+# Inspiration — Show Buddy Active / DMXIS → Glow Logic
+
+> Veille concurrentielle sur **Show Buddy Active** (manuel v2.0) et la **DMXIS Knowledge Base** (même éditeur, DB Audioware). Objectif : lister ce qu'on **reprend en concept** (UX/features — non protégeables) pour combler les lacunes de `AUDIT_GLOW_LOGIC.md`. On ne copie **ni code, ni assets, ni format de fichier fixtures, ni le namespace OSC `/dmxis/*`** ; pas de décompilation. Document de référence pour Codex/Claude.
+>
+> Maj : 2026-06-24.
+
+## Contexte produit (leçon stratégique)
+DB Audioware vend **deux** produits, soit deux modes assumés :
+- **Show Buddy Active** = busking (presets/banques déclenchés à la main, pied/MIDI/OSC, + plug-in VST/AU calé sur le DAW).
+- **Show Buddy Setlist** = « DAW simplifié » : joue les **backing tracks audio**, les cues lumière/MIDI se déclenchent **automatiquement sur la waveform**, mains-libres.
+
+→ Ça valide le split de Glow Logic **Smart (busking) vs Creator/timeline (design)**. La timeline doit viser le cas **Setlist** : *charger un morceau → poser des cues sur la waveform → ça joue tout seul* (rejoint l'opportunité IA #3 de l'audit : générateur de timeline synchro au beat).
+
+---
+
+## A. Backlog FEATURES (priorisé : impact sur l'audit × réutilisation de l'existant)
+
+### A1 — ✅ LIVRÉ (2026-06-24, équipe d'agents) — Oscillateur-à-Chase = l'Effect Engine UI manquant
+> Fichiers : `lib/oscillatorEngine.ts` (moteur pur + test), `lib/oscillatorDriver.ts` (boucle 40Hz), `store/slices/oscillatorSlice.ts`, `components/smart/OscillatorPanel.tsx` (monté dans le VJ Deck de SmartDashboard). Vérif : `tsc` 0 err, `npm run test:osc` PASS, `test:unit` non-régression OK. Reste possible : presets de shapes (cercle/figure-8 pan-tilt), sync au playhead timeline.
+
+Sélection de canaux → oscillateur **Sine/Square/Triangle/Saw** avec : **Amount**, **Chase** (déphasage réparti sur la sélection = chases auto), **Speed en mesures musicales**, **Shape** (morph d'onde). Sur pan/tilt → cercles/figure-8 instantanés.
+- **Comble** : audit 🔴 « pas d'effect engine UI » (#1 fonctionnel).
+- **Réutilise** : `apps/web/src/lib/EffectEngine.ts`, `apps/web/src/lib/trajectoryGenerator.ts` (déjà en lib, sans UI).
+- **Le truc à voler** : *Chase = phase répartie sur la sélection* + *Speed en mesures, pas en ms*.
+
+### A2 — 🥈 Channel Masking → presets « mixables » (console tracking)
+Un preset ne transmet QUE ses canaux **activés** ; les autres restent inchangés. Permet des banques séparées (couleurs / mouvements / vidéos) **superposables** → des centaines de looks à partir de quelques presets.
+- **Comble** : audit 🔴 cue stacks/submasters + la dette « modèle scène dupliqué Smart/Creator ».
+- **Saut conceptuel** : passer de *preset console* (last-write-wins) à *tracking console* (looks empilables). **Débloque aussi A5 (Flash).**
+- **Branche** : `timelineSlice.ts` (modèle scène/clip), `dmxEngine.ts` (précédence canal).
+
+### A3 — Crossfade intelligent par preset
+Fade par preset (override master), **selon le type de canal** : RGB/pan-tilt glissent, roues gobo/couleur **snappent à mi-fondu** ; resync des oscillateurs pendant le fade.
+- **Comble** : audit « follow/fade times » des cue stacks.
+- **Branche** : `apps/web/src/store/slices/showPlayerSlice.ts`, `dmxEngine.ts`.
+
+### A4 — Édition de cues en GROUPE sur la waveform (Setlist) + waveform = horloge
+- Box-select dans la waveform (hors labels/handles) → déplace un **groupe** de cues.
+- **Ctrl-drag = dupliquer** une séquence (répéter un refrain).
+- **Ctrl-C / Ctrl-V inter-morceaux** (copier un groupe, repositionner le playhead, coller).
+- Cas : « le mix change de quelques mesures → repositionner toute la séquence ».
+- **Comble** : timeline « show driver » + cas Setlist mains-libres ; débloque le B6 « waveform audio » différé du `PLAN_EXECUTION_TIMELINE.md`.
+- **Branche** : `apps/web/src/components/MacroTimeline.tsx`, `apps/web/src/lib/ShowAudioEngine.ts`.
+
+### A5 — Boutons Flash (momentané)
+Presse = preset activé, relâche = retour à l'état précédent. **Recette = preset masqué (juste blinder/strobe) + preset "off"**. Mappable MIDI. Blinder de foule, strobe, hazer à la demande.
+- **Dépend de A2 (masking).** Petit effort, fort impact busking.
+- **Branche** : `smartModeSlice.ts` (pads), MIDI learn existant.
+
+### A6 — Macros (raccourcis busking)
+Menus : **Fan**, **Shapes** (cercles/figure-8 sur pan/tilt via oscillateurs), **Select** (auto-sélection pan/tilt), **Repeat last fixture**, **Global edits** (set front light pour tout le show), **Color set** (RGB → couleur nommée).
+- Accélère patch + programmation. SBA les stocke en `.py` (scriptable) — on peut commencer par un menu d'actions câblées.
+
+### A7 — Table de re-patch (show générique)
+Patch 1:1 par défaut, override : `FADER:CH`, ranges `START/END:CH`, 1 fader→N canaux, plusieurs fixtures sur un fader. Permet un show qui marche quel que soit l'adressage du club/théâtre.
+- Feature touring. **Branche** : StagePlan/patch (`proView === 'patch'`).
+
+### A8 — OSC bidirectionnel avec feedback
+Contrôle TouchOSC/Lemur **avec retour visuel** (labels master %, valeurs canal, noms banque/preset). On n'a aujourd'hui que l'OSC sortant vers QLC. (Définir **notre** namespace, pas `/dmxis/*`.)
+
+### A9 — Master « intelligent » + Speed global
+**Level** ne baisse que les canaux dimmables (ignore pan/tilt) ; **Speed** = vitesse globale des effets pour le busking (sans toucher le tempo). Polish du master.
+
+### A10 — Pixel-mapping FX en calques (gros module, différenciant)
+Calques rect/cercle/star/starfield/**texte**/**image**/**vidéo**/**mask**, gradients HSB, rotate/spin/scroll, **sound-trigger + oscillateur sur n'importe quel contrôle**, pixel-mappé vers RGB + sortie projecteur. La media-gen actuelle est un stub.
+
+### A11 — Sync tempo type host → Ableton Link
+Concept du VST (oscillateurs calés sur le tempo/position du DAW). Version web : **Ableton Link** pour caler le tempo sans plug-in.
+
+---
+
+## B. Backlog ERGONOMIE FRONTEND
+
+> État actuel : **3 vues** = Smart (busking) / Creator (sous-vues `proView` canvas·patch·visualizer) / Live (`LivePerformanceView`, plein écran) + MacroTimeline persistante. **3 vues = OK** (SBA a 3 écrans Controls/Effects/Perform + visualiseur). La Live view réutilise `SceneController`/`GroupStrips` → pas de 3e éditeur redondant, à garder. Règle SBA : **des écrans = des phases de travail, pas des façons parallèles de faire la même chose.** Risque réel = modèle look dupliqué (cf. audit), pas le nombre de vues.
+
+### B1 — 🥇 Barre Master/Transport persistante (toutes vues)
+Aujourd'hui éparpillé : Show Lock + Edit Mode + MIDI Learn (header SmartDashboard), BPM/Tap (timeline), Blackout (Live). → **Une seule barre** partagée : Master dimmer · Blackout · BPM/Tap · Fade · Speed · MIDI Learn. Plus gros gain de cohérence.
+- **Branche** : `TopBar.tsx` + `AppShell.tsx`.
+
+### B2 — 🥈 Sélection unifiée visualiseur ↔ contrôles ↔ faders
+Dans SBA, sélectionner dans le visualiseur pilote faders + contrôles context-sensitive. Chez nous, visualizer / canvas / FixtureController = îlots séparés. → **Sélection globale** dans le store, lue par toutes les vues.
+- **Branche** : `reactFlowSlice.ts` / un `selectionSlice`, `FixtureController.tsx`, `VisualizerView.tsx`.
+
+### B3 — Panneau de contrôle context-sensitive
+Un seul panneau qui s'adapte à la sélection, **grisé si valeurs mixtes** (au lieu de multiplier les panneaux). `FixtureController.tsx`.
+
+### B4 — Mode « Hide unused / Focus »
+Masquer d'un clic les canaux/fixtures non patchés. Déclutter.
+
+### B5 — Live view = scène (gros boutons, fort contraste, zéro chrome)
+Pousser `LivePerformanceView` : cibles tactiles larges, typo grosse, blackout géant, lisible à 2 m. Le plein écran est déjà là.
+
+### B6 — Réduire la densité décorative
+Beaucoup d'emoji (🎹🎬🎛), glows, gradients, badges. SBA est plat/fonctionnel. Pour un outil de scène : **lisibilité > déco** — iconographie lucide cohérente, moins de halos, hiérarchie typo nette.
+
+### B7 — Nommer les vues par tâche
+Sélecteur haut niveau lisible comme un workflow — **DESIGN · BUSK · LIVE** — avec canvas/patch/3D clairement subordonnés à Design (pas des onglets d'apparence égale).
+
+---
+
+## C. Mapping audit → quoi prioriser
+| Lacune audit | Item à prendre |
+|---|---|
+| 🔴 Pas d'effect engine UI | **A1** |
+| 🔴 Cue stacks / busking incomplets | **A2 + A3 + A4 + A5** |
+| 🔴 Pas de submasters | **A2** (masking = looks empilables) |
+| Modèle scène dupliqué Smart/Creator | **A2 + B2** (modèle look partagé + sélection unifiée) |
+| 🟠 Pas de pixel-mapping | **A10** |
+| Modes « fragmentés » | **B1 + B2 + B7** (master persistant, sélection partagée, nommage workflow) |
+
+## Reco d'ordre
+**A1** (réutilise l'existant, comble le #1) → **A2** (débloque submasters + A5 + unifie le modèle) → **B1** (cohérence ergo immédiate) → **A3/A4** (show driver) → reste selon roadmap.

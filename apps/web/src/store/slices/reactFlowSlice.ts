@@ -1,6 +1,7 @@
 import { StateCreator } from 'zustand';
 import { Connection, Edge, EdgeChange, Node, NodeChange, addEdge, OnNodesChange, OnEdgesChange, OnConnect, applyNodeChanges, applyEdgeChanges } from 'reactflow';
 import { dmxEngine } from '../../lib/dmxEngine';
+import { isReplayingHistory, pushHistory } from '../history';
 
 export interface ReactFlowSlice {
     nodes: Node[];
@@ -44,8 +45,16 @@ export const createReactFlowSlice: StateCreator<ReactFlowSlice, [], [], ReactFlo
 
     addNode: (node: Node) => {
         const { nodes, edges, past } = get();
+        const afterNodes = [...nodes, node];
+        if (!isReplayingHistory()) {
+            pushHistory({
+                label: `Noeud ajoute: ${String(node.data?.label || node.id)}`,
+                undo: () => set({ nodes, edges }),
+                redo: () => set({ nodes: afterNodes, edges }),
+            });
+        }
         set({
-            nodes: [...nodes, node],
+            nodes: afterNodes,
             past: [...past.slice(-49), { nodes: [...nodes], edges: [...edges] }],
             future: [],
         });
@@ -55,6 +64,15 @@ export const createReactFlowSlice: StateCreator<ReactFlowSlice, [], [], ReactFlo
         const hasRemove = changes.some(c => c.type === 'remove');
         if (hasRemove) {
             const { nodes, edges, past } = get();
+            const afterNodes = applyNodeChanges(changes, nodes);
+            const removedCount = nodes.length - afterNodes.length;
+            if (!isReplayingHistory()) {
+                pushHistory({
+                    label: removedCount > 1 ? `${removedCount} noeuds supprimes` : 'Noeud supprime',
+                    undo: () => set({ nodes, edges }),
+                    redo: () => set({ nodes: afterNodes, edges }),
+                });
+            }
             set({ past: [...past.slice(-49), { nodes: [...nodes], edges: [...edges] }], future: [] });
         }
         set({ nodes: applyNodeChanges(changes, get().nodes) });
@@ -64,6 +82,15 @@ export const createReactFlowSlice: StateCreator<ReactFlowSlice, [], [], ReactFlo
         const hasRemove = changes.some(c => c.type === 'remove');
         if (hasRemove) {
             const { nodes, edges, past } = get();
+            const afterEdges = applyEdgeChanges(changes, edges);
+            const removedCount = edges.length - afterEdges.length;
+            if (!isReplayingHistory()) {
+                pushHistory({
+                    label: removedCount > 1 ? `${removedCount} liens supprimes` : 'Lien supprime',
+                    undo: () => set({ nodes, edges }),
+                    redo: () => set({ nodes, edges: afterEdges }),
+                });
+            }
             set({ past: [...past.slice(-49), { nodes: [...nodes], edges: [...edges] }], future: [] });
         }
         set({ edges: applyEdgeChanges(changes, get().edges) });
@@ -79,12 +106,20 @@ export const createReactFlowSlice: StateCreator<ReactFlowSlice, [], [], ReactFlo
             audioIn: '#a855f7',
         };
         const stroke = colorMap[sourceNode?.type ?? ''] ?? '#6366f1';
+        const nextEdges = addEdge({
+            ...connection,
+            animated: true,
+            style: { stroke, strokeWidth: 2.5, filter: `drop-shadow(0 0 5px ${stroke}80)` },
+        }, edges);
+        if (!isReplayingHistory()) {
+            pushHistory({
+                label: 'Lien ajoute',
+                undo: () => set({ nodes, edges }),
+                redo: () => set({ nodes, edges: nextEdges }),
+            });
+        }
         set({
-            edges: addEdge({
-                ...connection,
-                animated: true,
-                style: { stroke, strokeWidth: 2.5, filter: `drop-shadow(0 0 5px ${stroke}80)` },
-            }, edges),
+            edges: nextEdges,
             past: [...past.slice(-49), { nodes: [...nodes], edges: [...edges] }],
             future: [],
         });
@@ -169,9 +204,6 @@ export const createReactFlowSlice: StateCreator<ReactFlowSlice, [], [], ReactFlo
                     position: { x: pos.x, y: pos.y },
                     data: {
                         ...node.data,
-                        x3d: pos.x,
-                        y3d: pos.y,
-                        z3d: pos.z,
                         gridPosition: pos,
                     },
                 };

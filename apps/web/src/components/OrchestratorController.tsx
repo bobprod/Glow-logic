@@ -307,7 +307,41 @@ Ne mets AUCUN texte en dehors du JSON.`;
         }),
       });
 
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      if (!res.ok) {
+        const errorText = await res.text().catch(() => "");
+        let serverDetail = errorText.slice(0, 180);
+        try {
+          const parsedError = JSON.parse(errorText) as { error?: unknown; message?: unknown; detail?: unknown };
+          const detail = parsedError.error ?? parsedError.message ?? parsedError.detail;
+          if (typeof detail === "string") serverDetail = detail;
+        } catch {
+          // Keep the plain response text when the backend did not return JSON.
+        }
+
+        const rateLimited = res.status === 429;
+        const response = rateLimited
+          ? "Limite IA atteinte: attends quelques secondes puis relance la demande, ou verifie le quota/cle LLM dans les reglages."
+          : `Erreur IA: le serveur LLM a repondu HTTP ${res.status}.`;
+        const detail = serverDetail ? `${response} (${serverDetail})` : response;
+
+        setHistory(prev => [...prev, {
+          prompt: userPrompt,
+          response: detail,
+          commands: [],
+          actions: [],
+        }]);
+        socket.emit("timeline_log", {
+          type: "warn",
+          text: `[IA Lumiere] ${detail}`,
+        });
+        addToast({
+          type: "warning",
+          message: rateLimited ? "Limite IA atteinte" : "IA Lumiere indisponible",
+          detail: rateLimited ? "Reessaie dans quelques secondes." : `HTTP ${res.status}`,
+          duration: 4000,
+        });
+        return;
+      }
       const data = await res.json();
 
       const content = data.choices?.[0]?.message?.content || data.content || data.text || "";
@@ -361,14 +395,14 @@ Ne mets AUCUN texte en dehors du JSON.`;
       }
 
     } catch (err) {
-      console.error("[AI Lumière] LLM error:", err);
+      console.warn("[AI Lumiere] LLM unavailable:", err);
       setHistory(prev => [...prev, {
         prompt: userPrompt,
-        response: `Erreur: ${err instanceof Error ? err.message : "LLM inaccessible"}`,
+        response: "Connexion IA impossible. Verifie le backend et la configuration LLM.",
         commands: [],
         actions: [],
       }]);
-      addToast({ type: "error", message: "IA Lumière", detail: "Erreur de connexion LLM" });
+      addToast({ type: "error", message: "IA Lumiere", detail: "Connexion LLM impossible" });
     } finally {
       setIsLoading(false);
     }

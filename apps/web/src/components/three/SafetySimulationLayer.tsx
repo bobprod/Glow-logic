@@ -224,7 +224,7 @@ function LaserSimulation({ armed }: { armed: boolean }) {
   );
 }
 
-function DroneModel({ position }: { position: Point3 }) {
+function DroneModel({ position, path = [] }: { position: Point3; path?: Point3[] }) {
   const droneRef = useRef<THREE.Group>(null);
   const propellerRefs = useRef<THREE.Mesh[]>([]);
 
@@ -239,8 +239,19 @@ function DroneModel({ position }: { position: Point3 }) {
       }
     });
     
-    // Hover effect
-    droneRef.current.position.y = position[1] + Math.sin(t * 2) * 0.1;
+    if (path.length > 1) {
+      const elapsed = t * 0.35;
+      const index = Math.floor(elapsed) % path.length;
+      const nextIndex = (index + 1) % path.length;
+      const mix = elapsed - Math.floor(elapsed);
+      const from = new THREE.Vector3(...path[index]);
+      const to = new THREE.Vector3(...path[nextIndex]);
+      droneRef.current.position.copy(from.lerp(to, mix));
+      droneRef.current.rotation.y += 0.04;
+      return;
+    }
+
+    droneRef.current.position.set(position[0], position[1] + Math.sin(t * 2) * 0.1, position[2]);
   });
 
   return (
@@ -285,7 +296,6 @@ function DroneModel({ position }: { position: Point3 }) {
 }
 
 function DroneSimulation() {
-  const droneRef = useRef<THREE.Mesh>(null);
   const path: Point3[] = useMemo(
     () => [
       [-8, 3, -4],
@@ -298,20 +308,6 @@ function DroneSimulation() {
   );
   const safePath = path.filter(isInsideGeofence);
   const blockedPoint = path.find((point) => !isInsideGeofence(point));
-  const dronePosition = useRef<Point3>(safePath[0] || [0, 0, 0]);
-
-  useFrame(({ clock }) => {
-    if (!droneRef.current || safePath.length === 0) return;
-    const elapsed = clock.getElapsedTime() * 0.35;
-    const index = Math.floor(elapsed) % safePath.length;
-    const nextIndex = (index + 1) % safePath.length;
-    const mix = elapsed - Math.floor(elapsed);
-    const from = new THREE.Vector3(...safePath[index]);
-    const to = new THREE.Vector3(...safePath[nextIndex]);
-    droneRef.current.position.copy(from.lerp(to, mix));
-    droneRef.current.rotation.y += 0.04;
-    dronePosition.current = [droneRef.current.position.x, droneRef.current.position.y, droneRef.current.position.z];
-  });
 
   return (
     <group>
@@ -334,7 +330,7 @@ function DroneSimulation() {
           </Text>
         </>
       )}
-      <DroneModel position={dronePosition.current} />
+      <DroneModel position={safePath[0] || [0, 0, 0]} path={safePath} />
     </group>
   );
 }
@@ -412,6 +408,8 @@ function PyroExplosion({ position, armed }: { position: Point3; armed: boolean }
 }
 
 function PyroSimulation({ armed }: { armed: boolean }) {
+  const launcherPosition: Point3 = [-6.5, 0.08, 5.8];
+  const inSafeZone = isInsidePyroSafeZone(launcherPosition);
   const particles = useMemo<Point3[]>(
     () =>
       Array.from({ length: 18 }, (_, index) => {
@@ -423,19 +421,19 @@ function PyroSimulation({ armed }: { armed: boolean }) {
   );
 
   return (
-    <group position={[-6.5, 0.08, 5.8]}>
+    <group position={launcherPosition}>
       <mesh>
         <cylinderGeometry args={[0.22, 0.28, 0.45, 16]} />
-        <meshStandardMaterial color="#1f2937" emissive={armed ? "#f97316" : "#111827"} emissiveIntensity={armed ? 0.6 : 0.1} />
+        <meshStandardMaterial color="#1f2937" emissive={armed && inSafeZone ? "#f97316" : "#111827"} emissiveIntensity={armed && inSafeZone ? 0.6 : 0.1} />
       </mesh>
       {particles.map((position, index) => (
         <mesh key={`pyro-${index}`} position={position}>
           <sphereGeometry args={[armed ? 0.07 : 0.035, 8, 8]} />
-          <meshBasicMaterial color={armed ? (index % 2 === 0 ? "#facc15" : "#fb7185") : "#475569"} transparent opacity={armed ? 0.85 : 0.25} />
+          <meshBasicMaterial color={armed && inSafeZone ? (index % 2 === 0 ? "#facc15" : "#fb7185") : "#475569"} transparent opacity={armed && inSafeZone ? 0.85 : 0.25} />
         </mesh>
       ))}
       {/* Warning label */}
-      {armed && (
+      {armed && inSafeZone && (
         <Text
           position={[0, 1.5, 0]}
           fontSize={0.15}
@@ -446,7 +444,7 @@ function PyroSimulation({ armed }: { armed: boolean }) {
           PYRO ARMED
         </Text>
       )}
-      <PyroExplosion position={[-6.5, 1.5, 5.8]} armed={armed} />
+      <PyroExplosion position={[0, 1.5, 0]} armed={armed && inSafeZone} />
     </group>
   );
 }

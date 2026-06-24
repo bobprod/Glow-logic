@@ -2,25 +2,13 @@
 
 import React, { useState, useCallback, useRef, useEffect, useMemo } from "react";
 import {
-  Activity,
-  Flame,
-  Zap,
-  Droplets,
-  Plus,
   X,
   Check,
-  Sparkles,
-  AudioLines,
-  Wifi,
-  WifiOff,
   Settings,
-  SlidersHorizontal,
   ChevronUp,
   ChevronDown,
   Eye,
   EyeOff,
-  Edit2,
-  Trash2,
   Volume2,
   Sliders,
   Film,
@@ -28,25 +16,38 @@ import {
   Pause,
   SkipForward,
   SkipBack,
-  Grid,
   MonitorUp,
-  RotateCcw,
   Send,
-  ShieldCheck,
+  GripVertical,
+  LayoutGrid,
 } from "lucide-react";
+import { Reorder, useDragControls } from "framer-motion";
+import type { SmartWidget, SmartWidgetType } from "../store/slices/smartModeSlice";
 import { socket } from "../lib/socket";
-import useStore, { type SmartPad } from "../store/useStore";
+import useStore, { type VjShaderMode } from "../store/useStore";
 import MiniOverlay from "./three/MiniOverlay";
 import VisualizerView from "./VisualizerView";
 import PatchPanel from "./PatchPanel";
-import OrchestratorController from "./OrchestratorController";
 import MediaGeneratorPanel from "./MediaGeneratorPanel";
-import ProceduralVjCanvas, { type VjShaderMode } from "./ui/ProceduralVjCanvas";
+import SmartSidebar from "./smart/SmartSidebar";
+import SmartToolsModals from "./smart/SmartToolsModals";
+import GroupStrips from "./smart/GroupStrips";
+import SceneController from "./smart/SceneController";
+import StagePlan from "./smart/StagePlan";
+import ProceduralVjCanvas from "./ui/ProceduralVjCanvas";
 import VideoProjectionWindow from "./ui/VideoProjectionWindow";
 import { dmxEngine } from "../lib/dmxEngine";
+import { oscillatorDriver } from "../lib/oscillatorDriver";
+import OscillatorPanel from "./smart/OscillatorPanel";
 import { API_BASE } from "../lib/config";
 import { showAudioEngine } from "../lib/ShowAudioEngine";
 import { useOfflineReadiness } from "../hooks/useOfflineReadiness";
+import { useSmartHotkeys } from "../hooks/useSmartHotkeys";
+import OutputHealthWidget from "./smart/OutputHealthWidget";
+import { readOfflineProjectBackup } from "../lib/offlineProjectBackup";
+import { normalizeProjectState } from "../lib/projectMigration";
+import { DEFAULT_WIDGETS } from "../store/slices/smartModeSlice";
+import { clearHistory } from "../store/history";
 
 const ZONE_MAP: Record<string, { pageId: number; widgetId: number }> = {
   Master: { pageId: 1, widgetId: 1 },
@@ -96,6 +97,47 @@ const LIVE_GROUP_ZONE_IDS: Record<string, number> = {
   Dancefloor: 4,
 };
 
+type LayoutPresetId = "live" | "prepa" | "vj";
+type WidgetPartial = { visible: boolean; collapsed: boolean };
+const LAYOUT_PRESETS: Record<LayoutPresetId, Record<string, WidgetPartial>> = {
+  live: {
+    scenePads:   { visible: true, collapsed: false },
+    groupStrips: { visible: true, collapsed: false },
+    stagePlan:   { visible: true, collapsed: false },
+    zoneControls:{ visible: true, collapsed: true },
+    vjDeck:      { visible: false, collapsed: true },
+    miniPlaylist:{ visible: false, collapsed: true },
+    spectro:     { visible: false, collapsed: true },
+    outputHealth:{ visible: true, collapsed: true },
+  },
+  prepa: {
+    scenePads:   { visible: true, collapsed: false },
+    groupStrips: { visible: true, collapsed: false },
+    stagePlan:   { visible: true, collapsed: false },
+    zoneControls:{ visible: true, collapsed: false },
+    vjDeck:      { visible: true, collapsed: false },
+    miniPlaylist:{ visible: true, collapsed: false },
+    spectro:     { visible: true, collapsed: false },
+    outputHealth:{ visible: true, collapsed: false },
+  },
+  vj: {
+    scenePads:   { visible: true, collapsed: false },
+    groupStrips: { visible: true, collapsed: false },
+    stagePlan:   { visible: true, collapsed: true },
+    zoneControls:{ visible: false, collapsed: true },
+    vjDeck:      { visible: true, collapsed: false },
+    miniPlaylist:{ visible: false, collapsed: true },
+    spectro:     { visible: true, collapsed: false },
+    outputHealth:{ visible: false, collapsed: true },
+  },
+};
+
+const SMART_WIDGET_IDS = new Set<SmartWidgetType>(DEFAULT_WIDGETS.map((widget) => widget.id));
+
+function isSmartWidgetType(value: string): value is SmartWidgetType {
+  return SMART_WIDGET_IDS.has(value as SmartWidgetType);
+}
+
 const CRASH_SNAPSHOT_KEY = "glow-logic-crash-snapshot";
 const MAX_RECOVERY_AGE_MS = 48 * 60 * 60 * 1000;
 
@@ -131,89 +173,6 @@ function readCrashSnapshotMeta() {
   }
 }
 
-const SCENE_COLORS = [
-  { label: "Cyan", bg: "bg-cyan-500", text: "text-cyan-400" },
-  { label: "Rouge", bg: "bg-red-500", text: "text-red-400" },
-  { label: "Violet", bg: "bg-purple-500", text: "text-purple-400" },
-  { label: "Vert", bg: "bg-green-500", text: "text-green-400" },
-  { label: "Orange", bg: "bg-orange-500", text: "text-orange-400" },
-  { label: "Rose", bg: "bg-pink-500", text: "text-pink-400" },
-  { label: "Blanc", bg: "bg-white", text: "text-slate-100" },
-  { label: "Bleu", bg: "bg-blue-500", text: "text-blue-400" },
-];
-
-const ICONS: Record<string, React.ReactNode> = {
-  Droplets: <Droplets className="w-6 h-6" />,
-  Flame: <Flame className="w-6 h-6" />,
-  Zap: <Zap className="w-6 h-6" />,
-  Activity: <Activity className="w-6 h-6" />,
-  Sparkles: <Sparkles className="w-6 h-6" />,
-  AudioLines: <AudioLines className="w-6 h-6" />,
-};
-
-const STARTER_SHOWS = {
-  wedding: {
-    label: "Mariage",
-    detail: "Entrée, dîner, ouverture, dancefloor, final.",
-    pads: [
-      { name: "Accueil doux", color: "bg-cyan-500", textColor: "text-cyan-400", iconName: "Droplets", values: { 1: 95, 3: 120, 6: 180, 7: 0, 8: 40 } },
-      { name: "Diner chaud", color: "bg-orange-500", textColor: "text-orange-400", iconName: "Sparkles", values: { 1: 70, 3: 90, 6: 150, 7: 30, 8: 15 } },
-      { name: "Ouverture bal", color: "bg-white", textColor: "text-slate-100", iconName: "Activity", values: { 1: 150, 3: 150, 6: 255, 7: 0, 8: 0 } },
-      { name: "Dancefloor", color: "bg-purple-500", textColor: "text-purple-400", iconName: "Zap", values: { 1: 170, 3: 170, 6: 255, 7: 80, 8: 120 } },
-      { name: "Slow", color: "bg-pink-500", textColor: "text-pink-400", iconName: "Droplets", values: { 1: 90, 3: 110, 6: 180, 7: 20, 8: 70 } },
-      { name: "Final blanc", color: "bg-white", textColor: "text-slate-100", iconName: "Sparkles", values: { 1: 220, 3: 220, 6: 255, 7: 0, 8: 0 } },
-    ],
-  },
-  club: {
-    label: "Club / DJ",
-    detail: "Warmup, build, drop, strobe, blackout contrôlé.",
-    pads: [
-      { name: "Warmup blue", color: "bg-blue-500", textColor: "text-blue-400", iconName: "Droplets", values: { 1: 80, 3: 100, 6: 180, 7: 0, 8: 140 } },
-      { name: "Build amber", color: "bg-amber-500", textColor: "text-amber-400", iconName: "Activity", values: { 1: 130, 3: 130, 6: 220, 7: 40, 8: 60 } },
-      { name: "Drop neon", color: "bg-purple-500", textColor: "text-purple-400", iconName: "Zap", values: { 1: 210, 3: 210, 6: 255, 7: 120, 8: 90, 9: 90 } },
-      { name: "Bass pulse", color: "bg-red-500", textColor: "text-red-400", iconName: "Flame", values: { 1: 190, 3: 160, 6: 255, 7: 70, 8: 30 } },
-      { name: "Strobe safe", color: "bg-white", textColor: "text-slate-100", iconName: "Activity", values: { 1: 180, 3: 180, 6: 255, 7: 180, 8: 0 } },
-      { name: "Reset look", color: "bg-cyan-500", textColor: "text-cyan-400", iconName: "Sparkles", values: { 1: 120, 3: 120, 6: 180, 7: 0, 8: 0 } },
-    ],
-  },
-  live_vj: {
-    label: "Live / VJ",
-    detail: "Lumière basse pour garder la vidéo lisible.",
-    pads: [
-      { name: "Video readable", color: "bg-blue-500", textColor: "text-blue-400", iconName: "AudioLines", values: { 1: 55, 3: 70, 6: 120, 7: 0, 8: 100 } },
-      { name: "Face propre", color: "bg-white", textColor: "text-slate-100", iconName: "Sparkles", values: { 1: 110, 3: 80, 6: 170, 7: 0, 8: 0 } },
-      { name: "Silhouette", color: "bg-purple-500", textColor: "text-purple-400", iconName: "Droplets", values: { 1: 75, 3: 90, 6: 150, 7: 10, 8: 130 } },
-      { name: "Chorus lift", color: "bg-cyan-500", textColor: "text-cyan-400", iconName: "Activity", values: { 1: 145, 3: 145, 6: 210, 7: 0, 8: 70 } },
-      { name: "Solo focus", color: "bg-amber-500", textColor: "text-amber-400", iconName: "Zap", values: { 1: 130, 3: 110, 6: 180, 7: 20, 8: 20 } },
-      { name: "Interlude dark", color: "bg-slate-500", textColor: "text-slate-300", iconName: "Droplets", values: { 1: 30, 3: 45, 6: 90, 7: 0, 8: 160 } },
-    ],
-  },
-};
-
-const CONTROL_SURFACE_PRESETS = {
-  apc_mini: {
-    label: "APC Mini",
-    detail: "Rangée basse 56-63",
-    midiChannel: 1,
-    notes: [56, 57, 58, 59, 60, 61, 62, 63],
-    columns: 4,
-  },
-  launchpad: {
-    label: "Launchpad",
-    detail: "User mode 36-43",
-    midiChannel: 1,
-    notes: [36, 37, 38, 39, 40, 41, 42, 43],
-    columns: 4,
-  },
-  keyboard: {
-    label: "Clavier MIDI",
-    detail: "C3 a B3",
-    midiChannel: 1,
-    notes: [60, 61, 62, 63, 64, 65, 66, 67],
-    columns: 4,
-  },
-};
-
 export default function SmartDashboard() {
   // Persistance via Zustand
   const {
@@ -223,11 +182,6 @@ export default function SmartDashboard() {
     smartZoneMappings,
     setSmartZoneMapping,
     smartPads: pads,
-    setSmartPads,
-    addSmartPad,
-    updateSmartPad,
-    deleteSmartPad,
-    reorderSmartPads,
     bpm,
     addToast,
     createShowSnapshot,
@@ -239,29 +193,37 @@ export default function SmartDashboard() {
     nodes,
     fixtures,
     fetchFixtures,
-    triggerSmartPad,
-    
+
     // New Smart Mode Slices
     smartEditMode,
     setSmartEditMode,
-    smartPadColumns,
-    setSmartPadColumns,
     smartWidgets,
     updateSmartWidget,
-    reorderSmartWidgets,
     setSmartWidgets,
     showLock,
     setShowLock,
+    openTool,
+    setOpenTool,
     masterDimmer,
-    setMasterDimmer,
-    
+    vjShaderMode,
+    setVjShaderMode,
+    vjShaderIntensity,
+    setVjShaderIntensity,
+    projectionActive,
+    setProjectionActive,
+    resolumeHost,
+    setResolumeHost,
+    resolumePort,
+    setResolumePort,
+    resolumeLayer,
+    setResolumeLayer,
+    resolumeClip,
+    setResolumeClip,
+    resolumeOpacity,
+    setResolumeOpacity,
     // showPlayerSlice
     groupLevels,
-    groupMutes,
-    groupColors,
-    setGroupLevel,
-    setGroupMute,
-    setGroupColor,
+    dmxGroups,
     masterVolume,
     setMasterVolume,
     playlist,
@@ -274,66 +236,71 @@ export default function SmartDashboard() {
     proView,
     midiLearnMode,
     setMidiLearnMode,
-    midiLearnActiveControl,
-    setMidiLearnActiveControl,
     midiMappings,
-    setMidiMapping,
-    removeMidiMapping,
   } = useStore();
   const offlineReadiness = useOfflineReadiness();
+  useSmartHotkeys();
 
   // Load fixtures globally
   useEffect(() => {
     fetchFixtures();
   }, [fetchFixtures]);
 
+  // Pilote des oscillateurs -> sorties DMX (~40Hz).
+  // Le driver lit l'etat global (oscillateurs + bpm) et n'ecrit sur le DMX que
+  // s'il existe au moins un oscillateur 'enabled'. On (re)evalue son etat a
+  // chaque changement du store via subscribe.
   useEffect(() => {
-    const vjWidget = smartWidgets.find((widget) => widget.id === "vjDeck");
-    if (vjWidget) {
-      if (!vjWidget.visible || vjWidget.collapsed) {
-        setSmartWidgets(smartWidgets.map((widget) => (
-          widget.id === "vjDeck" ? { ...widget, visible: true, collapsed: false } : widget
-        )));
-      }
-      return;
-    }
+    oscillatorDriver.configure(() => {
+      const state = useStore.getState();
+      return { oscillators: state.oscillators, bpm: state.bpm };
+    });
+    oscillatorDriver.sync();
+    const unsubscribe = useStore.subscribe(() => oscillatorDriver.sync());
+    return () => {
+      unsubscribe();
+      oscillatorDriver.dispose();
+    };
+  }, []);
+
+  // Migration one-shot au montage : ajoute uniquement les sections manquantes
+  // (ex: apres une mise a jour qui introduit un nouveau widget) SANS jamais
+  // ecraser les choix visible/collapsed/order de l'utilisateur. C'est ce qui
+  // rend la personnalisation des sections reellement persistante.
+  useEffect(() => {
+    const existing = new Set(smartWidgets.map((widget) => widget.id));
+    const missing = DEFAULT_WIDGETS.filter((widget) => !existing.has(widget.id));
+    if (missing.length === 0) return;
+    const maxOrder = smartWidgets.reduce((max, widget) => Math.max(max, widget.order), -1);
     setSmartWidgets([
       ...smartWidgets,
-      {
-        id: "vjDeck",
-        label: "VJ / Mapping / Resolume",
-        order: smartWidgets.length,
-        collapsed: false,
-        visible: true,
-      },
+      ...missing.map((widget, index) => ({ ...widget, order: maxOrder + 1 + index })),
     ]);
-  }, [setSmartWidgets, smartWidgets]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [setResolumeHost, setResolumePort]);
 
-  // Tab State
-  const [activeTab, setActiveTab] = useState<'controls' | 'ai' | 'automations'>('controls');
-
-  useEffect(() => {
-    const openAiPanel = () => setActiveTab('ai');
-    window.addEventListener("glowlogic:show-ai-panel", openAiPanel);
-    return () => window.removeEventListener("glowlogic:show-ai-panel", openAiPanel);
+  const handleWidgetCanvasDragOver = useCallback((event: React.DragEvent) => {
+    if (!Array.from(event.dataTransfer.types).includes("application/glow-widget-id")) return;
+    event.preventDefault();
+    event.dataTransfer.dropEffect = "move";
   }, []);
+
+  const handleWidgetCanvasDrop = useCallback((event: React.DragEvent) => {
+    const widgetId = event.dataTransfer.getData("application/glow-widget-id");
+    if (!isSmartWidgetType(widgetId)) return;
+    event.preventDefault();
+    const sorted = [...smartWidgets].sort((a, b) => a.order - b.order);
+    const fromIndex = sorted.findIndex((widget) => widget.id === widgetId);
+    if (fromIndex === -1) return;
+    const [moved] = sorted.splice(fromIndex, 1);
+    sorted.push({ ...moved, visible: true, collapsed: false });
+    setSmartWidgets(sorted);
+  }, [setSmartWidgets, smartWidgets]);
 
   // Zone Config Modal State
   const [showZoneConfig, setShowZoneConfig] = useState(false);
   const [editingZoneKey, setEditingZoneKey] = useState<string>("Master");
 
-  // Pad Config Modal State
-  const [showPadConfigModal, setShowPadConfigModal] = useState(false);
-  const [editingPad, setEditingPad] = useState<(typeof pads)[0] | null>(null);
-  const [editingPadName, setEditingPadName] = useState("");
-  const [editingPadColor, setEditingPadColor] = useState(SCENE_COLORS[0]);
-  const [editingPadIcon, setEditingPadIcon] = useState("Zap");
-  const [editingPadMidiNote, setEditingPadMidiNote] = useState(-1);
-  const [editingPadMidiChannel, setEditingPadMidiChannel] = useState(1);
-  const [isListeningMidi, setIsListeningMidi] = useState(false);
-
-  // Selected group inside interactive stage plan
-  const [selectedStageGroup, setSelectedStageGroup] = useState<string | null>(null);
   const [fixtureGroups, setFixtureGroups] = useState<FixtureGroup[]>([]);
   const [libraryCount, setLibraryCount] = useState<number | null>(null);
   const [safetySummary, setSafetySummary] = useState<{
@@ -341,23 +308,12 @@ export default function SmartDashboard() {
     dangerousPhysicalOutputsEnabled: boolean;
     armed: Record<string, boolean>;
   } | null>(null);
-  const [projectionActive, setProjectionActive] = useState(false);
-  const [vjShaderMode, setVjShaderMode] = useState<VjShaderMode>("gradient");
-  const [vjShaderIntensity, setVjShaderIntensity] = useState(0.72);
   const vjAudioBandsRef = useRef<[number, number, number]>([0, 0, 0]);
   const [resolumeStatus, setResolumeStatus] = useState<ResolumeStatus | null>(null);
-  const [resolumeHost, setResolumeHost] = useState("127.0.0.1");
-  const [resolumePort, setResolumePort] = useState(7000);
-  const [resolumeLayer, setResolumeLayer] = useState(1);
-  const [resolumeClip, setResolumeClip] = useState(1);
-  const [resolumeOpacity, setResolumeOpacity] = useState(1);
   const [isResolumeBusy, setIsResolumeBusy] = useState(false);
 
   // Diagnostics State
   const [isDiagnosing, setIsDiagnosing] = useState(false);
-  const [showDiagnosisModal, setShowDiagnosisModal] = useState(false);
-  const [showE2eGuide, setShowE2eGuide] = useState(false);
-  const [showRecoveryGuide, setShowRecoveryGuide] = useState(false);
   const [crashSnapshotMeta, setCrashSnapshotMeta] = useState<ReturnType<typeof readCrashSnapshotMeta>>(null);
   const [diagnosisResult, setDiagnosisResult] = useState<{
     hasAnomalies: boolean;
@@ -395,7 +351,7 @@ export default function SmartDashboard() {
     } catch {
       setResolumeStatus(null);
     }
-  }, []);
+  }, [setResolumeHost, setResolumePort]);
 
   const saveResolumeConfig = useCallback(async (enabled: boolean) => {
     setIsResolumeBusy(true);
@@ -479,8 +435,18 @@ export default function SmartDashboard() {
     setCrashSnapshotMeta(readCrashSnapshotMeta());
   }, [refreshShowSnapshots]);
 
-  const emitLiveGroupIntensity = useCallback((groupName: string, level: number) => {
-    const backendGroup = resolveBackendGroupName(groupName);
+  useEffect(() => {
+    if (openTool === "preflight") {
+      void refreshPreflightData();
+    }
+    if (openTool === "recovery") {
+      refreshShowSnapshots();
+      setCrashSnapshotMeta(readCrashSnapshotMeta());
+      void refreshPreflightData();
+    }
+  }, [openTool, refreshPreflightData, refreshShowSnapshots]);
+
+  const emitLiveGroupIntensity = useCallback((backendGroup: string, level: number) => {
     const zoneId = LIVE_GROUP_ZONE_IDS[backendGroup] || undefined;
     socket.emit("smart:zone_intensity", {
       zoneId,
@@ -490,38 +456,10 @@ export default function SmartDashboard() {
   }, [masterDimmer]);
 
   useEffect(() => {
-    Object.entries(groupLevels).forEach(([groupName, level]) => {
-      emitLiveGroupIntensity(groupName, level);
+    dmxGroups.forEach((group) => {
+      if (group.backendZone) emitLiveGroupIntensity(group.backendZone, groupLevels[group.id] ?? 80);
     });
-  }, [emitLiveGroupIntensity, groupLevels]);
-
-  // Ensure core widgets are always visible and expanded (fix stale persisted state)
-  useEffect(() => {
-    const CORE_VISIBLE = ['groupStrips', 'stagePlan', 'pads', 'zoneControls'];
-    const ALWAYS_VISIBLE_COLLAPSED = ['miniPlaylist', 'spectro', 'apcVirtual'];
-    let needsUpdate = false;
-    const updated = smartWidgets.map(w => {
-      const changes: Partial<typeof w> = {};
-      if (CORE_VISIBLE.includes(w.id)) {
-        if (!w.visible) { changes.visible = true; needsUpdate = true; }
-        if (w.collapsed) { changes.collapsed = false; needsUpdate = true; }
-      }
-      if (ALWAYS_VISIBLE_COLLAPSED.includes(w.id) && !w.visible) {
-        changes.visible = true; needsUpdate = true;
-      }
-      return { ...w, ...changes };
-    });
-    // Add stagePlan if missing
-    if (!updated.some(w => w.id === 'stagePlan')) {
-      updated.push({ id: 'stagePlan' as any, label: 'Plan de Scène Interactif', order: 1, collapsed: false, visible: true });
-      needsUpdate = true;
-    }
-    if (needsUpdate) {
-      const sorted = updated.sort((a, b) => a.order - b.order);
-      setSmartWidgets(sorted.map((w, i) => ({ ...w, order: i })));
-    }
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []); // Run only once on mount
+  }, [dmxGroups, emitLiveGroupIntensity, groupLevels]);
 
   const runDiagnostics = useCallback(async () => {
     setIsDiagnosing(true);
@@ -530,7 +468,7 @@ export default function SmartDashboard() {
       if (response.ok) {
         const data = await response.json();
         setDiagnosisResult(data);
-        setShowDiagnosisModal(true);
+        setOpenTool("diagnostic");
       } else {
         const err = await response.json();
         addToast({
@@ -548,7 +486,7 @@ export default function SmartDashboard() {
     } finally {
       setIsDiagnosing(false);
     }
-  }, [addToast]);
+  }, [addToast, setOpenTool]);
 
   const downloadSupportReport = useCallback(async () => {
     try {
@@ -656,17 +594,6 @@ export default function SmartDashboard() {
     }
   }, [socketConnected, fixtures, zoneValues, smartZoneMappings, activeScene, pads, masterDimmer]);
 
-  // Modal "New Scene"
-  const [showModal, setShowModal] = useState(false);
-  const [newName, setNewName] = useState("");
-  const [newColor, setNewColor] = useState(SCENE_COLORS[0]);
-  const [newWidget, setNewWidget] = useState(20);
-  const nameInputRef = useRef<HTMLInputElement>(null);
-
-  useEffect(() => {
-    if (showModal) setTimeout(() => nameInputRef.current?.focus(), 50);
-  }, [showModal]);
-
   // Dynamic DMX dispatching based on configured Zone Mappings
   const handleZoneChange = useCallback(
     (zoneKey: string, rawValue: number) => {
@@ -771,834 +698,7 @@ export default function SmartDashboard() {
     };
   }, [smartZoneMappings, fixtures, setSmartZoneValue]);
 
-  const handlePadClick = useCallback(
-    (pad: (typeof pads)[0]) => {
-      triggerSmartPad(pad);
-    },
-    [triggerSmartPad],
-  );
-
-  const handleCreateScene = useCallback(() => {
-    if (!newName.trim()) return;
-    const newId = Date.now();
-    addSmartPad({
-      id: newId,
-      name: newName.trim(),
-      color: newColor.bg,
-      textColor: newColor.text,
-      iconName: "Zap",
-      qlcPage: 1,
-      qlcWidget: newWidget,
-      midiNote: -1,
-      midiChannel: 1,
-      gridCol: 0, gridRow: 0, gridW: 1, gridH: 1,
-    });
-    addToast({
-      type: "success",
-      message: "Nouvelle scène créée",
-      detail: newName.trim(),
-    });
-    setShowModal(false);
-    setNewName("");
-    setNewColor(SCENE_COLORS[0]);
-    setNewWidget((prev) => prev + 1);
-  }, [newName, newColor, newWidget, addSmartPad, addToast]);
-
-  const handleSavePadConfig = useCallback(() => {
-    if (!editingPad) return;
-    if (showLock) {
-      addToast({
-        type: "error",
-        message: "Show Lock actif",
-        detail: "Désactivez le verrou pour supprimer une scène.",
-      });
-      return;
-    }
-    updateSmartPad(editingPad.id, {
-      name: editingPadName.trim(),
-      color: editingPadColor.bg,
-      textColor: editingPadColor.text,
-      iconName: editingPadIcon,
-      midiNote: editingPadMidiNote,
-      midiChannel: editingPadMidiChannel,
-    });
-    addToast({
-      type: "success",
-      message: "Configuration pad enregistrée",
-      detail: editingPadName.trim(),
-    });
-    setShowPadConfigModal(false);
-    setEditingPad(null);
-  }, [editingPad, editingPadName, editingPadColor, editingPadIcon, editingPadMidiNote, editingPadMidiChannel, showLock, updateSmartPad, addToast]);
-
-  const handleDeletePad = useCallback(() => {
-    if (!editingPad) return;
-    if (!window.confirm(`Supprimer la scène "${editingPad.name}" ?`)) return;
-    deleteSmartPad(editingPad.id);
-    addToast({
-      type: "info",
-      message: "Scène supprimée",
-      detail: editingPad.name,
-    });
-    setShowPadConfigModal(false);
-    setEditingPad(null);
-  }, [editingPad, deleteSmartPad, addToast]);
-
-  const startMidiLearnForPad = useCallback(() => {
-    if (typeof navigator === "undefined" || !("requestMIDIAccess" in navigator)) {
-      addToast({
-        type: "error",
-        message: "Web MIDI API non disponible",
-      });
-      return;
-    }
-
-    setIsListeningMidi(true);
-     
-    (navigator as any).requestMIDIAccess({ sysex: false }).then((access: any) => {
-      const inputs = Array.from(access.inputs.values());
-      if (inputs.length === 0) {
-        setIsListeningMidi(false);
-        addToast({
-          type: "warning",
-          message: "Aucun périphérique MIDI connecté",
-        });
-        return;
-      }
-
-      let mapped = false;
-
-      inputs.forEach((input: any) => {
-        const originalOnMessage = input.onmidimessage;
-        input.onmidimessage = (msg: any) => {
-          if (mapped) return;
-          const data = msg.data;
-          if (!data || data.length === 0) return;
-          const command = data[0];
-          const type = command & 0xf0;
-          const channel = (command & 0x0f) + 1; // 1-indexed for display
-
-          if (type === 144 || type === 176) {
-            const note = data[1];
-            setEditingPadMidiNote(note);
-            setEditingPadMidiChannel(channel);
-            mapped = true;
-            setIsListeningMidi(false);
-
-            addToast({
-              type: "success",
-              message: "Note MIDI détectée",
-              detail: `Note: ${note}, Canal: ${channel}`,
-            });
-
-            inputs.forEach((inp: any) => {
-              inp.onmidimessage = originalOnMessage;
-            });
-          }
-        };
-      });
-    }).catch(() => {
-      setIsListeningMidi(false);
-    });
-  }, [addToast]);
-
-  // Pad drag and drop local state
-  const [, setDraggedPadId] = useState<number | null>(null);
-
-  const handlePadDragStart = (e: React.DragEvent, id: number) => {
-    e.dataTransfer.setData("text/plain", id.toString());
-    setDraggedPadId(id);
-  };
-
-  const handlePadDragOver = (e: React.DragEvent) => {
-    e.preventDefault();
-  };
-
-  const handlePadDrop = (e: React.DragEvent, targetId: number) => {
-    e.preventDefault();
-    const sourceId = Number(e.dataTransfer.getData("text/plain"));
-    if (sourceId && sourceId !== targetId) {
-      reorderSmartPads(sourceId, targetId);
-    }
-    setDraggedPadId(null);
-  };
-
-  const applyStarterShow = useCallback((templateId: keyof typeof STARTER_SHOWS) => {
-    if (showLock) {
-      addToast({
-        type: "error",
-        message: "Show Lock actif",
-        detail: "Desactivez le verrou pour remplacer les pads.",
-      });
-      return;
-    }
-
-    const template = STARTER_SHOWS[templateId];
-    if (pads.length > 0 && !window.confirm(`Remplacer les pads actuels par le show "${template.label}" ?`)) {
-      return;
-    }
-
-    const starterPads: SmartPad[] = template.pads.map((pad, index) => ({
-      id: Date.now() + index,
-      name: pad.name,
-      color: pad.color,
-      textColor: pad.textColor,
-      iconName: pad.iconName,
-      qlcPage: 1,
-      qlcWidget: 80 + index,
-      dmxValues: { ...pad.values } as Record<number, number>,
-      midiNote: 56 + index,
-      midiChannel: 1,
-      gridCol: index % 4,
-      gridRow: Math.floor(index / 4),
-      gridW: 1,
-      gridH: 1,
-    }));
-
-    setSmartPads(starterPads);
-    setSmartPadColumns(4);
-    addToast({
-      type: "success",
-      message: "Show starter cree",
-      detail: `${template.label} - ${template.pads.length} pads prets a jouer.`,
-    });
-  }, [addToast, pads.length, setSmartPadColumns, setSmartPads, showLock]);
-
-  const applyControlSurfacePreset = useCallback((presetId: keyof typeof CONTROL_SURFACE_PRESETS) => {
-    const preset = CONTROL_SURFACE_PRESETS[presetId];
-    if (!pads.length) {
-      addToast({
-        type: "warning",
-        message: "Aucun pad a mapper",
-        detail: "Genere ou ajoute des pads avant d'appliquer un controleur.",
-      });
-      return;
-    }
-
-    if (showLock) {
-      addToast({
-        type: "warning",
-        message: "Show Lock actif",
-        detail: "Desactive Show Lock pour modifier les mappings MIDI des pads.",
-      });
-      return;
-    }
-
-    const existingPadMappings = Object.keys(midiMappings).filter((key) => key.startsWith("pad_"));
-    const hasExistingPadMidi = pads.some((pad) => pad.midiNote >= 0) || existingPadMappings.length > 0;
-    if (hasExistingPadMidi && !window.confirm(`Remplacer les mappings MIDI des pads par ${preset.label} ?`)) {
-      return;
-    }
-
-    existingPadMappings.forEach(removeMidiMapping);
-
-    setSmartPads(pads.map((pad, index) => {
-      const midiNote = preset.notes[index] ?? -1;
-      if (midiNote >= 0) {
-        setMidiMapping(`pad_${pad.id}`, {
-          type: 144,
-          channel: preset.midiChannel - 1,
-          data1: midiNote,
-        });
-      }
-      return {
-        ...pad,
-        midiNote,
-        midiChannel: preset.midiChannel,
-      };
-    }));
-    setSmartPadColumns(preset.columns);
-
-    addToast({
-      type: "success",
-      message: "Controleur mappe",
-      detail: `${preset.label}: ${Math.min(pads.length, preset.notes.length)} pad(s) assignes.`,
-    });
-  }, [
-    addToast,
-    midiMappings,
-    pads,
-    removeMidiMapping,
-    setMidiMapping,
-    setSmartPadColumns,
-    setSmartPads,
-    showLock,
-  ]);
-
   // Render sub-widgets
-  const renderGroupStrips = () => {
-    const groups = ['Face', 'Douche 1', 'Douche 2', 'Douche 3', 'Latéral', 'Contre'];
-    const masterPercent = Math.round((masterDimmer / 255) * 100);
-    return (
-      <div className="space-y-4">
-        <div className="flex flex-col sm:flex-row sm:items-center gap-3 bg-black/25 rounded-xl p-3.5 border border-white/5">
-          <div className="min-w-[130px]">
-            <p className="text-[10px] font-black uppercase tracking-widest text-cyan-400">Master dimmer</p>
-            <p className="text-[10px] text-slate-500">Scale global DMX</p>
-          </div>
-          <input
-            type="range"
-            min="0"
-            max="255"
-            value={masterDimmer}
-            onChange={(event) => setMasterDimmer(Number(event.target.value))}
-            className="flex-1 min-w-[180px] accent-cyan-400"
-          />
-          <span className="w-14 text-right text-cyan-300 text-xs font-mono font-black">
-            {masterPercent}%
-          </span>
-        </div>
-
-        <div className="dmx-groups-mixer grid grid-cols-2 sm:grid-cols-3 md:grid-cols-6 gap-4 items-end">
-        {groups.map((groupName) => {
-          const val = groupLevels[groupName] ?? 80;
-          const isMuted = groupMutes[groupName] === true;
-          const hexColor = groupColors[groupName] || '#ffffff';
-          const backendGroup = resolveBackendGroupName(groupName);
-          const savedGroup = fixtureGroups.find((group) => group.name.toLowerCase() === backendGroup.toLowerCase());
-          const assignmentLabel = savedGroup ? `${savedGroup.fixtureIds.length} fx` : 'A assigner';
-          
-          return (
-            <div key={groupName} className="flex flex-col items-center bg-black/25 rounded-xl p-3.5 border border-white/5 gap-3 shadow-inner">
-              {/* Color circle input */}
-              <div className="relative w-8 h-8 rounded-full border border-white/20 hover:scale-105 transition-transform shadow-[0_0_10px_rgba(255,255,255,0.05)] cursor-pointer" style={{ backgroundColor: hexColor }}>
-                <input 
-                  type="color" 
-                  value={hexColor} 
-                  onChange={(e) => setGroupColor(groupName, e.target.value)}
-                  className="absolute inset-0 opacity-0 cursor-pointer w-full h-full"
-                  title="Modifier la couleur du groupe"
-                />
-              </div>
-
-              {/* Slider vertical */}
-              <div className="h-32 flex items-center justify-center py-2">
-                <input
-                  type="range"
-                  min="0"
-                  max="100"
-                  value={val}
-                  style={{
-                    writingMode: 'vertical-lr' as any,
-                    direction: 'rtl' as any,
-                    height: '7.5rem',
-                    width: '1.25rem',
-                  }}
-                  onChange={(e) => {
-                    const level = Number(e.target.value);
-                    setGroupLevel(groupName, level);
-                    emitLiveGroupIntensity(groupName, level);
-                  }}
-                  className="w-1.25 h-28 bg-slate-950 border border-slate-800 rounded-lg appearance-none cursor-pointer accent-cyan-400"
-                />
-              </div>
-
-              {/* Mute and labels */}
-              <div className="flex flex-col items-center gap-1.5 w-full">
-                <button
-                  onClick={() => setGroupMute(groupName, !isMuted)}
-                  className={`w-full py-1.5 rounded-lg text-[9px] font-bold border transition-colors ${
-                    isMuted 
-                      ? 'bg-red-500/20 border-red-500/30 text-red-400 hover:bg-red-500/30' 
-                      : 'bg-green-500/10 border-green-500/20 text-green-400 hover:bg-green-500/20'
-                  }`}
-                >
-                  {isMuted ? 'MUTÉ' : 'MUTE'}
-                </button>
-                <span className="text-[10px] font-bold text-slate-400 truncate max-w-full text-center">{groupName}</span>
-                <span className="text-[10px] font-mono font-bold text-slate-300">{val}%</span>
-                <span className="text-[9px] font-bold text-cyan-400/80 truncate max-w-full text-center">{backendGroup} - {assignmentLabel}</span>
-              </div>
-            </div>
-          );
-        })}
-        </div>
-      </div>
-    );
-  };
-
-  const renderStagePlan = () => {
-    const isSelected = (group: string) => selectedStageGroup === group;
-    
-    const getGroupStyle = (groupName: string) => {
-      const isMuted = groupMutes[groupName] === true;
-      const level = groupLevels[groupName] ?? 80;
-      const hexColor = groupColors[groupName] || '#ffffff';
-      
-      return {
-        borderColor: isMuted || level === 0 ? '#475569' : hexColor,
-        backgroundColor: isMuted || level === 0 ? '#1e293b' : `${hexColor}22`,
-        boxShadow: isMuted || level === 0 ? 'none' : `0 0 15px ${hexColor}88`,
-        color: isMuted || level === 0 ? '#64748b' : hexColor,
-        opacity: isMuted ? 0.4 : 1
-      };
-    };
-
-    return (
-      <div className="flex flex-col lg:flex-row gap-6 items-stretch w-full">
-        {/* Visual Stage Plan */}
-        <div className="flex-1 bg-[#050608] border border-white/5 rounded-2xl relative overflow-hidden py-10 px-8 min-h-[380px] flex flex-col justify-between items-center shadow-inner">
-          <div className="absolute top-4 left-5 text-[10px] text-slate-500 font-bold uppercase tracking-widest">Plan de Scène Interactif</div>
-          
-          {/* Lyres row (Top) */}
-          <div className="flex flex-col items-center w-full mt-4">
-            <span className="text-[10px] text-slate-500 font-black tracking-widest mb-3 uppercase">Lyre</span>
-            <div className="flex gap-12 justify-center w-full">
-              {[1, 2, 3, 4].map((id) => {
-                const group = 'Contre';
-                const style = getGroupStyle(group);
-                const active = isSelected(group);
-                return (
-                  <div 
-                    key={id} 
-                    onClick={() => setSelectedStageGroup(group)}
-                    className="flex flex-col items-center relative cursor-pointer"
-                  >
-                    {/* Fixture Circle */}
-                    <div 
-                      className={`w-8 h-8 rounded-full border-2 flex items-center justify-center transition-all duration-300 ${
-                        active ? 'ring-2 ring-white ring-offset-2 ring-offset-black scale-110' : 'hover:scale-105'
-                      }`}
-                      style={{
-                        borderColor: style.borderColor,
-                        backgroundColor: style.backgroundColor,
-                        boxShadow: style.boxShadow,
-                      }}
-                    >
-                      <span className="text-[9px] font-bold" style={{ color: style.color }}>LY{id}</span>
-                    </div>
-
-                    {/* Beam Cone */}
-                    {!groupMutes[group] && (groupLevels[group] ?? 0) > 0 && (
-                      <div 
-                        className="absolute top-8 w-10 h-24 blur-[4px] rounded-b-full origin-top pointer-events-none transition-all duration-300"
-                        style={{
-                          background: `linear-gradient(to bottom, ${groupColors[group] || '#ffffff'}ee, transparent)`,
-                          opacity: ((groupLevels[group] ?? 80) / 100) * 0.45,
-                          height: `${40 + (((groupLevels[group] ?? 80) / 100) * 80)}px`
-                        }}
-                      />
-                    )}
-                  </div>
-                );
-              })}
-            </div>
-          </div>
-
-          {/* Middle row: Latéraux & Douches */}
-          <div className="flex justify-between items-center w-full px-4 py-8">
-            {/* Lateral Left */}
-            <div className="flex flex-col items-center gap-1">
-              <span className="text-[9px] text-purple-400 font-black tracking-wider uppercase mb-1">Lat</span>
-              <div 
-                onClick={() => setSelectedStageGroup('Latéral')}
-                className={`w-8 h-8 rounded-full border-2 flex items-center justify-center cursor-pointer transition-all duration-300 ${
-                  isSelected('Latéral') ? 'ring-2 ring-white ring-offset-2 ring-offset-black scale-110' : 'hover:scale-105'
-                }`}
-                style={getGroupStyle('Latéral')}
-              >
-                <span className="text-[9px] font-bold">LAT1</span>
-              </div>
-            </div>
-
-            {/* Douches 1, 2, 3 grid */}
-            <div className="flex gap-10">
-              {['Douche 1', 'Douche 2', 'Douche 3'].map((name, idx) => {
-                const style = getGroupStyle(name);
-                const active = isSelected(name);
-                const colors = ['text-green-400', 'text-yellow-400', 'text-pink-400'];
-                return (
-                  <div key={name} className="flex flex-col items-center gap-1.5">
-                    <span className={`text-[9px] font-black tracking-wider uppercase ${colors[idx]}`}>{`Dch ${idx+1}`}</span>
-                    <div className="flex gap-2">
-                      {[1, 2].map((subId) => (
-                        <div 
-                          key={subId}
-                          onClick={() => setSelectedStageGroup(name)}
-                          className={`w-7 h-7 rounded-full border-2 flex items-center justify-center cursor-pointer transition-all duration-300 ${
-                            active ? 'ring-2 ring-white ring-offset-2 ring-offset-black scale-110' : 'hover:scale-105'
-                          }`}
-                          style={style}
-                        >
-                          <span className="text-[8px] font-bold">D{idx+1}</span>
-                        </div>
-                      ))}
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-
-            {/* Lateral Right */}
-            <div className="flex flex-col items-center gap-1">
-              <span className="text-[9px] text-purple-400 font-black tracking-wider uppercase mb-1">Lat</span>
-              <div 
-                onClick={() => setSelectedStageGroup('Latéral')}
-                className={`w-8 h-8 rounded-full border-2 flex items-center justify-center cursor-pointer transition-all duration-300 ${
-                  isSelected('Latéral') ? 'ring-2 ring-white ring-offset-2 ring-offset-black scale-110' : 'hover:scale-105'
-                }`}
-                style={getGroupStyle('Latéral')}
-              >
-                <span className="text-[9px] font-bold">LAT2</span>
-              </div>
-            </div>
-          </div>
-
-          {/* Face row (Bottom) */}
-          <div className="flex flex-col items-center w-full mb-4">
-            <span className="text-[10px] text-slate-500 font-black tracking-widest mb-2 uppercase">Face</span>
-            <div className="flex gap-12 justify-center w-full">
-              {[1, 2, 3, 4].map((id) => {
-                const group = 'Face';
-                const style = getGroupStyle(group);
-                const active = isSelected(group);
-                return (
-                  <div 
-                    key={id}
-                    onClick={() => setSelectedStageGroup(group)}
-                    className={`w-8 h-8 rounded-full border-2 flex items-center justify-center cursor-pointer transition-all duration-300 ${
-                      active ? 'ring-2 ring-white ring-offset-2 ring-offset-black scale-110' : 'hover:scale-105'
-                    }`}
-                    style={style}
-                  >
-                    <span className="text-[9px] font-bold" style={{ color: style.color }}>FC{id}</span>
-                  </div>
-                );
-              })}
-            </div>
-          </div>
-        </div>
-
-        {/* Selected Group Quick Controls */}
-        <div className="w-full lg:w-[260px] bg-[#0c0d12] border border-white/5 rounded-2xl p-5 flex flex-col justify-between shadow-xl">
-          {selectedStageGroup ? (
-            <div className="flex flex-col h-full justify-between gap-4">
-              {/* Header Info */}
-              <div>
-                <div className="flex items-center justify-between">
-                  <h4 className="text-white font-bold text-xs uppercase tracking-wider">{selectedStageGroup}</h4>
-                  <button 
-                    onClick={() => setSelectedStageGroup(null)}
-                    className="p-1 text-slate-500 hover:text-white rounded hover:bg-white/5 transition-colors"
-                  >
-                    <X className="w-4 h-4" />
-                  </button>
-                </div>
-                <p className="text-[10px] text-slate-500 mt-0.5">Ajustement rapide du groupe</p>
-              </div>
-
-              {/* Slider Horizontal */}
-              <div className="space-y-1.5">
-                <div className="flex justify-between text-xs font-semibold">
-                  <span className="text-slate-400">Intensité</span>
-                  <span className="text-cyan-400 font-bold">{groupLevels[selectedStageGroup] ?? 0}%</span>
-                </div>
-                <input 
-                  type="range"
-                  min="0"
-                  max="100"
-                  value={groupLevels[selectedStageGroup] ?? 80}
-                  onChange={(e) => {
-                    const level = Number(e.target.value);
-                    setGroupLevel(selectedStageGroup, level);
-                    emitLiveGroupIntensity(selectedStageGroup, level);
-                  }}
-                  className="w-full h-1.5 bg-slate-900 rounded-full cursor-pointer accent-cyan-400"
-                />
-              </div>
-
-              {/* Color Grid Selector */}
-              <div className="space-y-2">
-                <div className="flex items-center justify-between">
-                  <span className="text-[10px] text-slate-400 font-bold uppercase tracking-wider">Couleur</span>
-                  {/* Hex Picker Trigger */}
-                  <div className="relative w-6 h-6 rounded-full border border-white/20 cursor-pointer" style={{ backgroundColor: groupColors[selectedStageGroup] || '#ffffff' }}>
-                    <input 
-                      type="color" 
-                      value={groupColors[selectedStageGroup] || '#ffffff'} 
-                      onChange={(e) => setGroupColor(selectedStageGroup, e.target.value)}
-                      className="absolute inset-0 opacity-0 cursor-pointer w-full h-full"
-                    />
-                  </div>
-                </div>
-                
-                <div className="grid grid-cols-4 gap-1.5">
-                  {[
-                    { label: "Cyan", hex: "#22d3ee" },
-                    { label: "Rouge", hex: "#ef4444" },
-                    { label: "Violet", hex: "#a855f7" },
-                    { label: "Vert", hex: "#22c55e" },
-                    { label: "Orange", hex: "#f97316" },
-                    { label: "Rose", hex: "#ec4899" },
-                    { label: "Blanc", hex: "#ffffff" },
-                    { label: "Bleu", hex: "#3b82f6" }
-                  ].map((colorObj) => {
-                    const isColSelected = groupColors[selectedStageGroup!] === colorObj.hex;
-                    return (
-                      <button
-                        key={colorObj.hex}
-                        onClick={() => setGroupColor(selectedStageGroup, colorObj.hex)}
-                        style={{ backgroundColor: colorObj.hex }}
-                        className={`h-6 rounded border transition-all ${
-                          isColSelected 
-                            ? 'border-white scale-110 shadow-lg ring-1 ring-white/30' 
-                            : 'border-transparent opacity-75 hover:opacity-100'
-                        }`}
-                        title={colorObj.label}
-                      />
-                    );
-                  })}
-                </div>
-              </div>
-
-              {/* Mute and Level Actions */}
-              <div className="flex gap-2">
-                <button
-                  onClick={() => setGroupMute(selectedStageGroup, !groupMutes[selectedStageGroup!])}
-                  className={`flex-1 py-2 rounded-xl text-xs font-bold border transition-colors ${
-                    groupMutes[selectedStageGroup!]
-                      ? 'bg-red-500/20 border-red-500/30 text-red-400 hover:bg-red-500/30'
-                      : 'bg-green-500/10 border-green-500/20 text-green-400 hover:bg-green-500/20'
-                  }`}
-                >
-                  {groupMutes[selectedStageGroup!] ? 'Activer (Muted)' : 'Muter'}
-                </button>
-              </div>
-            </div>
-          ) : (
-            <div className="h-full flex flex-col justify-center items-center text-center p-4">
-              <Sparkles className="w-8 h-8 text-slate-700 animate-pulse mb-3" />
-              <p className="text-slate-400 font-bold text-xs uppercase tracking-wider">Sélectionner un Groupe</p>
-              <p className="text-[10px] text-slate-600 mt-1.5 leading-relaxed font-semibold">
-                Cliquez sur un des groupes du plan de scène (Lyres, Face, Douches, Latéraux) pour ouvrir ses contrôles rapides de couleur et d'intensité.
-              </p>
-            </div>
-          )}
-        </div>
-      </div>
-    );
-  };
-
-  const renderPadsGrid = () => {
-    return (
-      <div className="flex flex-col gap-4">
-        <div className="rounded-xl border border-cyan-500/15 bg-cyan-500/[0.04] p-3">
-          <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
-            <div>
-              <p className="text-white text-xs font-black uppercase tracking-widest flex items-center gap-2">
-                <Sparkles className="w-4 h-4 text-cyan-400" />
-                Assistant debutant
-              </p>
-              <p className="text-[11px] text-slate-500 mt-1 font-semibold">
-                Genere une grille de looks prets a jouer selon le type d'evenement.
-              </p>
-            </div>
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 lg:w-[560px]">
-              {(Object.entries(STARTER_SHOWS) as Array<[keyof typeof STARTER_SHOWS, typeof STARTER_SHOWS[keyof typeof STARTER_SHOWS]]>).map(([id, template]) => (
-                <button
-                  key={id}
-                  onClick={() => applyStarterShow(id)}
-                  className="min-h-[48px] rounded-xl bg-black/35 border border-white/10 hover:border-cyan-500/30 hover:bg-cyan-500/10 transition-all px-3 py-2 text-left"
-                >
-                  <span className="block text-xs text-white font-black">{template.label}</span>
-                  <span className="block text-[10px] text-slate-500 font-semibold truncate">{template.detail}</span>
-                </button>
-              ))}
-            </div>
-          </div>
-          <div className="mt-3 pt-3 border-t border-white/5 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
-            <div>
-              <p className="text-[10px] text-slate-400 font-black uppercase tracking-widest flex items-center gap-2">
-                <Grid className="w-3.5 h-3.5 text-cyan-400" />
-                Mapping tactile / MIDI rapide
-              </p>
-              <p className="text-[10px] text-slate-600 mt-1 font-semibold">
-                Assigne les pads courants a une surface sans refaire MIDI Learn un par un.
-              </p>
-            </div>
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 lg:w-[560px]">
-              {(Object.entries(CONTROL_SURFACE_PRESETS) as Array<[keyof typeof CONTROL_SURFACE_PRESETS, typeof CONTROL_SURFACE_PRESETS[keyof typeof CONTROL_SURFACE_PRESETS]]>).map(([id, preset]) => (
-                <button
-                  key={id}
-                  onClick={() => applyControlSurfacePreset(id)}
-                  className="min-h-[44px] rounded-lg bg-black/30 border border-white/10 hover:border-cyan-500/30 hover:bg-cyan-500/10 transition-all px-3 py-2 text-left"
-                >
-                  <span className="block text-[11px] text-white font-black">{preset.label}</span>
-                  <span className="block text-[9px] text-slate-500 font-semibold truncate">{preset.detail}</span>
-                </button>
-              ))}
-            </div>
-          </div>
-        </div>
-
-        {/* Grille Options (Columns selection in edit mode) */}
-        {smartEditMode && (
-          <div className="flex items-center gap-3 bg-black/20 p-2.5 rounded-xl border border-white/5 text-xs">
-            <span className="text-slate-400 font-bold">Colonnes de la grille :</span>
-            <div className="flex gap-1.5 bg-slate-900 p-0.5 rounded-lg border border-white/5">
-              {[2, 3, 4, 5, 6, 8].map((c) => (
-                <button
-                  key={c}
-                  onClick={() => setSmartPadColumns(c)}
-                  className={`px-2.5 py-1 rounded-md text-[10px] font-bold transition-all ${
-                    smartPadColumns === c 
-                      ? 'bg-cyan-500 text-black shadow-lg shadow-cyan-500/20' 
-                      : 'text-slate-400 hover:text-white'
-                  }`}
-                >
-                  {c}
-                </button>
-              ))}
-            </div>
-          </div>
-        )}
-
-        {/* Grille responsive */}
-        <div 
-          className="scene-pads-grid grid gap-4"
-          style={{ gridTemplateColumns: `repeat(${smartPadColumns}, minmax(0, 1fr))` }}
-        >
-          {pads.map((pad) => {
-            const isActive = activeScene === pad.qlcWidget;
-            const controlId = `pad_${pad.id}`;
-            const isLearning = midiLearnMode && midiLearnActiveControl === controlId;
-            const hasMapping = !!midiMappings[controlId];
-            
-            const handleSaveCurrentDmx = (e: React.MouseEvent) => {
-              e.stopPropagation();
-              const activeDmx: Record<number, number> = {};
-              for (let ch = 1; ch <= 512; ch++) {
-                const val = dmxEngine.getChannel(1, ch);
-                if (val > 0) {
-                  activeDmx[ch] = val;
-                }
-              }
-              updateSmartPad(pad.id, { dmxValues: activeDmx });
-              addToast({
-                type: "success",
-                message: "Configuration DMX enregistrée",
-                detail: `Pad "${pad.name}" mis à jour (${Object.keys(activeDmx).length} canaux DMX)`,
-              });
-            };
-
-            const handleEditClick = (e: React.MouseEvent) => {
-              e.stopPropagation();
-              setEditingPad(pad);
-              setEditingPadName(pad.name);
-              setEditingPadColor(SCENE_COLORS.find(c => c.bg === pad.color) || SCENE_COLORS[0]);
-              setEditingPadIcon(pad.iconName);
-              setEditingPadMidiNote(pad.midiNote);
-              setEditingPadMidiChannel(pad.midiChannel);
-              setShowPadConfigModal(true);
-            };
-
-            return (
-              <div
-                key={pad.id}
-                draggable={smartEditMode}
-                onDragStart={(e) => handlePadDragStart(e, pad.id)}
-                onDragOver={handlePadDragOver}
-                onDrop={(e) => handlePadDrop(e, pad.id)}
-                onClick={() => {
-                  if (midiLearnMode) {
-                    setMidiLearnActiveControl(isLearning ? null : controlId);
-                  } else if (smartEditMode) {
-                    setEditingPad(pad);
-                    setEditingPadName(pad.name);
-                    setEditingPadColor(SCENE_COLORS.find(c => c.bg === pad.color) || SCENE_COLORS[0]);
-                    setEditingPadIcon(pad.iconName);
-                    setEditingPadMidiNote(pad.midiNote);
-                    setEditingPadMidiChannel(pad.midiChannel);
-                    setShowPadConfigModal(true);
-                  } else {
-                    handlePadClick(pad);
-                  }
-                }}
-                className={`rounded-2xl relative overflow-hidden cursor-pointer transition-all duration-200 hover:scale-[1.02] border-2 min-h-[140px] group/pad ${
-                  isLearning
-                    ? "border-blue-500 bg-blue-500/20 shadow-[0_0_30px_rgba(59,130,246,0.6)] animate-pulse"
-                    : isActive
-                      ? `border-current ${pad.textColor} shadow-[0_0_30px_rgba(6,182,212,0.25)]`
-                      : "border-transparent hover:border-white/10"
-                } ${smartEditMode ? "ring-1 ring-cyan-500/20" : ""}`}
-              >
-                <div
-                  className={`absolute inset-0 ${pad.color} ${isActive ? "opacity-30" : "opacity-10"} transition-opacity`}
-                />
-                <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-black/20 to-transparent" />
-                
-                {/* Save Current DMX Button */}
-                {!smartEditMode && !midiLearnMode && (
-                  <button
-                    onClick={handleSaveCurrentDmx}
-                    className="absolute top-3 right-3 z-20 px-2 py-1 rounded bg-black/60 hover:bg-black/90 text-slate-400 hover:text-cyan-400 text-[9px] font-bold uppercase tracking-wider border border-white/10 opacity-0 group-hover/pad:opacity-100 transition-all duration-150"
-                    title="Enregistrer les valeurs DMX actuelles sur ce pad"
-                  >
-                    Sauver DMX
-                  </button>
-                )}
-
-                {/* MIDI Mapped Indicator */}
-                {hasMapping && midiLearnMode && (
-                  <div className="absolute top-3 right-3 w-2.5 h-2.5 rounded-full bg-blue-400 z-30 shadow-[0_0_8px_rgba(96,165,250,0.8)]" />
-                )}
-
-                {/* Edit indicators when Edit Mode is active */}
-                {smartEditMode && !midiLearnMode && (
-                  <div className="absolute top-3 right-3 z-20 flex gap-1">
-                    <button
-                      onClick={handleEditClick}
-                      className="p-1.5 rounded-lg bg-slate-800/90 text-slate-300 hover:text-cyan-400 border border-white/10 transition-colors shadow-md"
-                      title="Modifier le pad"
-                    >
-                      <Edit2 className="w-3.5 h-3.5" />
-                    </button>
-                  </div>
-                )}
-
-                {isActive && !showModal && !smartEditMode && (
-                  <div className="absolute top-3 right-3 w-2 h-2 rounded-full bg-current animate-ping" />
-                )}
-                
-                <div className="relative h-full flex flex-col justify-end p-4">
-                  <div className={`mb-3 p-2.5 rounded-xl bg-white/10 w-fit ${pad.textColor}`}>
-                    {ICONS[pad.iconName] || <Zap className="w-6 h-6" />}
-                  </div>
-                  <h3 className="text-white font-black text-base truncate max-w-full">
-                    {pad.name}
-                  </h3>
-                  <div className="flex items-center justify-between mt-1 w-full">
-                    <p className={`text-xs font-medium ${isActive ? pad.textColor : "text-gray-500"}`}>
-                      {smartEditMode ? "Paramétrer" : isActive ? "● ACTIVE" : "Click to Trigger"}
-                    </p>
-                    
-                    {/* MIDI note display badge */}
-                    <span className="text-[10px] text-slate-500 font-mono flex items-center gap-0.5 bg-black/40 px-1.5 py-0.5 rounded border border-white/5">
-                      {pad.midiNote >= 0 ? `🎹 ${pad.midiNote}` : "🎹 NC"}
-                    </span>
-                  </div>
-                </div>
-              </div>
-            );
-          })}
-
-          {/* Add New Scene Card */}
-          <div
-            onClick={() => setShowModal(true)}
-            className="rounded-2xl border-2 border-dashed border-slate-700 bg-slate-900/20 flex flex-col items-center justify-center cursor-pointer hover:border-cyan-500/50 hover:bg-cyan-500/5 transition-all min-h-[140px] group"
-          >
-            <div className="w-10 h-10 rounded-xl bg-slate-800 group-hover:bg-cyan-500/20 flex items-center justify-center mb-2 transition-all">
-              <Plus className="w-5 h-5 text-slate-600 group-hover:text-cyan-400 transition-colors" />
-            </div>
-            <span className="text-xs font-bold text-slate-600 group-hover:text-cyan-400 transition-colors">
-              New Scene
-            </span>
-          </div>
-        </div>
-      </div>
-    );
-  };
-
   const renderZoneControls = () => {
     return (
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
@@ -1640,7 +740,7 @@ export default function SmartDashboard() {
         {/* Mini Controls */}
         <div className="flex items-center justify-between bg-black/20 p-2.5 rounded-xl border border-white/5">
           <div className="flex items-center gap-1.5">
-            <button 
+            <button
               onClick={() => {
                 if (currentTrackIndex > 0) setCurrentTrackIndex(currentTrackIndex - 1);
               }}
@@ -1648,7 +748,7 @@ export default function SmartDashboard() {
             >
               <SkipBack className="w-3.5 h-3.5" />
             </button>
-            <button 
+            <button
               onClick={() => {
                 if (isPlaying) {
                   showAudioEngine.pause();
@@ -1662,7 +762,7 @@ export default function SmartDashboard() {
             >
               {isPlaying ? <Pause className="w-3.5 h-3.5 fill-black" /> : <Play className="w-3.5 h-3.5 fill-black ml-0.5" />}
             </button>
-            <button 
+            <button
               onClick={() => {
                 if (currentTrackIndex < playlist.length - 1) setCurrentTrackIndex(currentTrackIndex + 1);
               }}
@@ -1808,7 +908,7 @@ export default function SmartDashboard() {
                 </p>
               </div>
               <button
-                onClick={() => setProjectionActive((value) => !value)}
+                onClick={() => setProjectionActive(!projectionActive)}
                 disabled={!hasVideoTrack}
                 className={`shrink-0 min-h-[44px] px-4 rounded-xl text-xs font-black border transition-all flex items-center gap-2 disabled:opacity-40 ${
                   projectionActive
@@ -1850,6 +950,11 @@ export default function SmartDashboard() {
           </div>
 
           <MediaGeneratorPanel />
+
+          {/* Panneau Oscillateurs (LFO -> modulation DMX temps reel) */}
+          <div className="overflow-hidden rounded-xl border border-white/5 bg-black/25">
+            <OscillatorPanel />
+          </div>
         </div>
 
         <div className="rounded-xl border border-white/5 bg-black/25 p-4 space-y-4">
@@ -1961,13 +1066,13 @@ export default function SmartDashboard() {
   };
 
   const spectroCanvasRef = useRef<HTMLCanvasElement | null>(null);
-  
+
   useEffect(() => {
     const canvas = spectroCanvasRef.current;
     if (!canvas) return;
     const ctx = canvas.getContext("2d");
     if (!ctx) return;
-    
+
     const freqHandler = (freqs: number[]) => {
       vjAudioBandsRef.current = [
         Math.max(0, Math.min(255, freqs[0] ?? 0)),
@@ -1993,78 +1098,6 @@ export default function SmartDashboard() {
       showAudioEngine.setOnFrequencyData(() => {});
     };
   }, [smartWidgets]);
-
-  const renderSpectro = () => {
-    return (
-      <div className="flex items-center gap-5">
-        <canvas ref={spectroCanvasRef} width="200" height="95" className="bg-black/40 border border-white/5 rounded-xl shrink-0 shadow-inner" />
-        <div>
-          <p className="text-white text-xs font-bold uppercase tracking-wider">Visualiseur de Spectre</p>
-          <p className="text-[10px] text-slate-500 mt-1 font-semibold leading-relaxed">
-            Affiche en temps réel l'intensité des 3 bandes de fréquences audio (Graves, Médiums, Aigus) qui synchronisent automatiquement les canaux DMX en mode Sound-to-Light.
-          </p>
-        </div>
-      </div>
-    );
-  };
-
-  const renderApcVirtual = () => {
-    const rows = [7, 6, 5, 4, 3, 2, 1, 0];
-    const cols = [0, 1, 2, 3, 4, 5, 6, 7];
-
-    return (
-      <div className="virtual-apc-mini flex flex-col items-center gap-4">
-        <div className="bg-[#0e1017] p-4 rounded-2xl border border-white/5 shadow-inner">
-          <div className="grid grid-cols-8 gap-2">
-            {rows.map((row) =>
-              cols.map((col) => {
-                const note = row * 8 + col;
-                const mappedPad = pads.find(p => p.midiNote === note);
-                
-                const handleVirtualApcClick = () => {
-                  if (mappedPad) {
-                    triggerSmartPad(mappedPad);
-                  } else if (editingPad) {
-                    updateSmartPad(editingPad.id, { midiNote: note });
-                    setEditingPadMidiNote(note);
-                    addToast({
-                      type: "success",
-                      message: "Mappage MIDI affecté",
-                      detail: `Pad "${editingPad.name}" lié au bouton APC Note ${note}`,
-                    });
-                  }
-                };
-
-                return (
-                  <button
-                    key={note}
-                    onClick={handleVirtualApcClick}
-                    style={{
-                      backgroundColor: mappedPad 
-                        ? (activeScene === mappedPad.qlcWidget ? '#06b6d4' : '#1e293b') 
-                        : '#0a0c10',
-                      borderColor: mappedPad 
-                        ? (activeScene === mappedPad.qlcWidget ? '#22d3ee' : '#334155') 
-                        : '#1e293b',
-                    }}
-                    className={`w-8 h-8 rounded-lg border transition-all text-[9px] font-mono text-slate-500 font-bold hover:scale-105 active:scale-95 flex items-center justify-center ${
-                      mappedPad ? 'shadow-[0_0_8px_rgba(6,182,212,0.2)] text-cyan-400' : ''
-                    }`}
-                    title={mappedPad ? `${mappedPad.name} (Note: ${note})` : `Note: ${note}`}
-                  >
-                    {mappedPad ? mappedPad.name.slice(0, 2).toUpperCase() : note}
-                  </button>
-                );
-              })
-            )}
-          </div>
-        </div>
-        <p className="text-[10px] text-slate-500 text-center max-w-md font-semibold leading-relaxed">
-          Cliquez sur un bouton pour déclencher sa scène associée. En mode édition, cliquez sur un bouton de la grille pour y affecter directement la note MIDI du pad en cours d'édition.
-        </p>
-      </div>
-    );
-  };
 
   const midiMappingCount = Object.keys(midiMappings || {}).length;
   const dmxOutputReady = Boolean(
@@ -2116,7 +1149,9 @@ export default function SmartDashboard() {
     {
       label: "Offline/PWA",
       ok: offlineReadiness.ready,
-      detail: offlineReadiness.ready ? "App, bibliotheque et show disponibles localement." : "Ouvrir le badge Offline dans la barre haute et corriger les points manquants.",
+      detail: offlineReadiness.ready
+        ? `App, bibliotheque et snapshot local prets (${offlineReadiness.offlineProjectBackup?.pads ?? 0} pads).`
+        : "Ouvrir le badge Offline dans la barre haute et corriger les points manquants.",
     },
     {
       label: "Bibliotheque locale",
@@ -2170,6 +1205,7 @@ export default function SmartDashboard() {
     libraryCount,
     midiMappingCount,
     offlineReadiness.ready,
+    offlineReadiness.offlineProjectBackup?.pads,
     pads.length,
     playlist.length,
     safetySummary,
@@ -2205,6 +1241,13 @@ export default function SmartDashboard() {
         : "Creer un snapshot avant le show ou apres chaque gros changement.",
     },
     {
+      label: "Snapshot offline",
+      ok: Boolean(offlineReadiness.offlineProjectBackup),
+      detail: offlineReadiness.offlineProjectBackup
+        ? `${offlineReadiness.offlineProjectBackup.projectName || "Projet local"} - ${offlineReadiness.offlineProjectBackup.pads} pad(s), age ${formatRecoveryAge(offlineReadiness.offlineProjectBackup.updatedAt)}.`
+        : "Aucun backup offline local detecte dans ce navigateur.",
+    },
+    {
       label: "Projet / pack",
       ok: Boolean(currentProjectName),
       detail: currentProjectName ? currentProjectName : "Sauvegarder le projet ou exporter un .glowpack.",
@@ -2212,7 +1255,9 @@ export default function SmartDashboard() {
     {
       label: "Offline",
       ok: offlineReadiness.ready,
-      detail: offlineReadiness.ready ? "App et donnees critiques pretes hors ligne." : "Verifier le badge Offline dans la barre haute.",
+      detail: offlineReadiness.ready
+        ? `App et donnees critiques pretes hors ligne. Queue DMX: ${offlineReadiness.dmxQueue.pending}.`
+        : "Verifier le badge Offline dans la barre haute.",
     },
     {
       label: "Show Lock",
@@ -2220,13 +1265,6 @@ export default function SmartDashboard() {
       detail: showLock ? "Actions dangereuses limitees pendant le show." : "Activer pour eviter les suppressions en live.",
     },
   ];
-
-  const openRecoveryGuide = useCallback(() => {
-    refreshShowSnapshots();
-    setCrashSnapshotMeta(readCrashSnapshotMeta());
-    refreshPreflightData();
-    setShowRecoveryGuide(true);
-  }, [refreshPreflightData, refreshShowSnapshots]);
 
   const handleRecoverySnapshot = useCallback(() => {
     createShowSnapshot(`Recovery point - ${currentProjectName || "Glow Logic"}`);
@@ -2258,6 +1296,29 @@ export default function SmartDashboard() {
     restoreShowSnapshot(latestShowSnapshot.id);
     refreshShowSnapshots();
   }, [latestShowSnapshot, refreshShowSnapshots, restoreShowSnapshot]);
+
+  const handleRestoreOfflineBackup = useCallback(() => {
+    const backup = readOfflineProjectBackup();
+    if (!backup) {
+      addToast({
+        type: "warning",
+        message: "Backup offline absent",
+        detail: "Aucun snapshot local restaurable sur ce navigateur.",
+      });
+      return;
+    }
+    const label = backup.projectName || "Projet offline";
+    if (!confirm(`Restaurer le snapshot offline "${label}" ? L'etat actuel sera remplace.`)) return;
+
+    const normalized = normalizeProjectState(backup.state, useStore.getState(), { projectName: backup.projectName });
+    clearHistory();
+    useStore.setState(normalized.state as Partial<ReturnType<typeof useStore.getState>>);
+    addToast({
+      type: "success",
+      message: "Snapshot offline restaure",
+      detail: normalized.migrations[0] || `${backup.pads} pad(s), ${backup.clips} clip(s)`,
+    });
+  }, [addToast]);
 
   const handlePreflightSnapshot = useCallback(() => {
     createShowSnapshot(`Preflight show - ${currentProjectName || "Glow Logic"}`);
@@ -2333,647 +1394,26 @@ export default function SmartDashboard() {
   return (
     <div className="w-full h-full bg-[#0a0c10] overflow-y-auto p-6 flex gap-6 relative">
       {projectionActive && <VideoProjectionWindow onClose={() => setProjectionActive(false)} />}
-
-      {/* ====== MODAL CONFIGURATION INDIVIDUELLE PAD ====== */}
-      {showPadConfigModal && editingPad && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-md">
-          <div
-            className="bg-[#12141A] border border-white/10 rounded-2xl shadow-2xl w-full max-w-md p-6 relative animate-in fade-in zoom-in-95 duration-200"
-            onClick={(e) => e.stopPropagation()}
-          >
-            {/* Header */}
-            <div className="flex items-center justify-between mb-6">
-              <h2 className="text-white font-black text-lg tracking-tight flex items-center gap-2">
-                <Settings className="w-5 h-5 text-cyan-400" />
-                Configuration du Pad
-              </h2>
-              <button
-                onClick={() => {
-                  setShowPadConfigModal(false);
-                  setEditingPad(null);
-                }}
-                className="text-slate-500 hover:text-white transition-colors p-1 rounded-lg hover:bg-white/10"
-              >
-                <X className="w-5 h-5" />
-              </button>
-            </div>
-
-            {/* Form Name */}
-            <div className="mb-4">
-              <label className="text-[10px] text-slate-400 font-bold uppercase tracking-wider mb-2 block">
-                Nom de la scène
-              </label>
-              <input
-                type="text"
-                value={editingPadName}
-                onChange={(e) => setEditingPadName(e.target.value)}
-                className="w-full bg-[#0a0c10] border border-white/10 rounded-xl px-4 py-2.5 text-white placeholder-slate-600 focus:outline-none focus:border-cyan-500/50 transition-all text-sm font-bold"
-              />
-            </div>
-
-            {/* Form Colors */}
-            <div className="mb-4">
-              <label className="text-[10px] text-slate-400 font-bold uppercase tracking-wider mb-2 block">
-                Thème de couleur
-              </label>
-              <div className="grid grid-cols-8 gap-2">
-                {SCENE_COLORS.map((c) => (
-                  <button
-                    key={c.label}
-                    onClick={() => setEditingPadColor(c)}
-                    className={`w-8 h-8 rounded-lg ${c.bg} transition-all ${
-                      editingPadColor.label === c.label
-                        ? "ring-2 ring-white ring-offset-2 ring-offset-[#12141A] scale-110"
-                        : "opacity-60 hover:opacity-100"
-                    }`}
-                  >
-                    {editingPadColor.label === c.label && (
-                      <Check className="w-4 h-4 text-black mx-auto" />
-                    )}
-                  </button>
-                ))}
-              </div>
-            </div>
-
-            {/* Form Icons */}
-            <div className="mb-4">
-              <label className="text-[10px] text-slate-400 font-bold uppercase tracking-wider mb-2 block">
-                Icône
-              </label>
-              <div className="grid grid-cols-4 gap-2">
-                {Object.keys(ICONS).map((iconKey) => (
-                  <button
-                    key={iconKey}
-                    onClick={() => setEditingPadIcon(iconKey)}
-                    className={`p-2 rounded-xl border flex items-center justify-center transition-all ${
-                      editingPadIcon === iconKey
-                        ? "bg-cyan-500/10 border-cyan-500/40 text-cyan-400"
-                        : "bg-[#0a0c10] border-white/5 text-slate-500 hover:text-white"
-                    }`}
-                  >
-                    {ICONS[iconKey]}
-                  </button>
-                ))}
-              </div>
-            </div>
-
-            {/* MIDI Mappings */}
-            <div className="grid grid-cols-2 gap-4 mb-6">
-              <div>
-                <div className="flex items-center justify-between mb-2">
-                  <label className="text-[10px] text-slate-400 font-bold uppercase tracking-wider block">
-                    Note MIDI (0-127)
-                  </label>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      if (isListeningMidi) {
-                        setIsListeningMidi(false);
-                      } else {
-                        startMidiLearnForPad();
-                      }
-                    }}
-                    className={`px-2 py-0.5 rounded text-[9px] font-bold border transition-all flex items-center gap-1 ${
-                      isListeningMidi
-                        ? "bg-blue-500/20 border-blue-500 text-blue-400 animate-pulse font-black"
-                        : "bg-slate-800 border-white/5 text-slate-400 hover:text-white"
-                    }`}
-                  >
-                    🎹 Learn
-                  </button>
-                </div>
-                <input
-                  type="number"
-                  min={-1}
-                  max={127}
-                  value={editingPadMidiNote}
-                  onChange={(e) => setEditingPadMidiNote(Number(e.target.value))}
-                  className="w-full bg-[#0a0c10] border border-white/10 rounded-xl px-4 py-2.5 text-white font-mono text-sm focus:outline-none"
-                  placeholder="-1 = Aucun"
-                />
-              </div>
-              <div>
-                <div className="h-6 flex items-center mb-2">
-                  <label className="text-[10px] text-slate-400 font-bold uppercase tracking-wider block">
-                    Canal MIDI (1-16)
-                  </label>
-                </div>
-                <input
-                  type="number"
-                  min={1}
-                  max={16}
-                  value={editingPadMidiChannel}
-                  onChange={(e) => setEditingPadMidiChannel(Number(e.target.value))}
-                  className="w-full bg-[#0a0c10] border border-white/10 rounded-xl px-4 py-2.5 text-white font-mono text-sm focus:outline-none"
-                />
-              </div>
-            </div>
-
-            {/* Actions */}
-            <div className="flex gap-2">
-              <button
-                onClick={handleDeletePad}
-                className="px-3.5 py-3 rounded-xl border border-red-500/30 text-red-400 hover:bg-red-500/10 transition-colors flex items-center justify-center"
-                title="Supprimer la scène"
-              >
-                <Trash2 className="w-4 h-4" />
-              </button>
-              <button
-                onClick={() => {
-                  setShowPadConfigModal(false);
-                  setEditingPad(null);
-                }}
-                className="flex-1 py-3 rounded-xl border border-white/10 text-slate-400 hover:bg-white/5 font-bold transition-all text-xs"
-              >
-                Annuler
-              </button>
-              <button
-                onClick={handleSavePadConfig}
-                disabled={!editingPadName.trim()}
-                className="flex-1 py-3 rounded-xl bg-cyan-500 hover:bg-cyan-400 text-black font-black text-xs transition-all shadow-[0_0_20px_rgba(6,182,212,0.2)]"
-              >
-                Sauvegarder
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* ====== MODAL DIAGNOSTICS IA ====== */}
-      {showDiagnosisModal && diagnosisResult && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-md">
-          <div
-            className="bg-[#12141A] border border-cyan-500/20 rounded-2xl shadow-2xl shadow-cyan-500/5 w-full max-w-2xl p-6 relative animate-in fade-in zoom-in-95 duration-200"
-            onClick={(e) => e.stopPropagation()}
-          >
-            {/* Header */}
-            <div className="flex items-center justify-between mb-6">
-              <h2 className="text-white font-black text-lg tracking-tight flex items-center gap-2">
-                <Sparkles className="w-5 h-5 text-cyan-400 animate-pulse" />
-                Rapport de Diagnostic IA
-              </h2>
-              <button
-                onClick={() => setShowDiagnosisModal(false)}
-                className="text-slate-500 hover:text-white transition-colors p-1 rounded-lg hover:bg-white/10"
-              >
-                <X className="w-5 h-5" />
-              </button>
-            </div>
-
-            {/* Hardware Status Summary */}
-            <div className="grid grid-cols-2 gap-4 mb-6">
-              <div className="bg-black/40 rounded-xl p-4 border border-white/5">
-                <h4 className="text-xs text-slate-500 font-bold uppercase tracking-widest mb-3">Statut Connexions</h4>
-                <div className="space-y-2 text-xs">
-                  <div className="flex justify-between">
-                    <span className="text-slate-400">Pont DMX Python (COM5) :</span>
-                    <span className={`font-mono font-bold ${diagnosisResult.status.pythonDmx.active ? 'text-green-400' : 'text-red-400'}`}>
-                      {diagnosisResult.status.pythonDmx.active ? 'ACTIF' : 'INACTIF'}
-                    </span>
-                  </div>
-                  <div className="flex justify-between">
-                    <span className="text-slate-400">Sortie Native USB-DMX :</span>
-                    <span className={`font-mono font-bold ${diagnosisResult.status.usbDmx.connected ? 'text-green-400' : 'text-red-400'}`}>
-                      {diagnosisResult.status.usbDmx.connected ? 'CONNECTÉ' : 'DÉCONNECTÉ'}
-                    </span>
-                  </div>
-                  <div className="flex justify-between">
-                    <span className="text-slate-400">WebSocket QLC+ (9999) :</span>
-                    <span className={`font-mono font-bold ${diagnosisResult.status.qlcWs.connected ? 'text-green-400' : 'text-red-400'}`}>
-                      {diagnosisResult.status.qlcWs.connected ? 'CONNECTÉ' : 'DÉCONNECTÉ'}
-                    </span>
-                  </div>
-                </div>
-              </div>
-
-              <div className="bg-black/40 rounded-xl p-4 border border-white/5">
-                <h4 className="text-xs text-slate-500 font-bold uppercase tracking-widest mb-3">Ports COM Détectés</h4>
-                <div className="space-y-1.5 max-h-[80px] overflow-y-auto custom-scrollbar text-xs">
-                  {diagnosisResult.status.serialPorts.length === 0 ? (
-                    <span className="text-red-400 font-bold">Aucun port COM trouvé</span>
-                  ) : (
-                    diagnosisResult.status.serialPorts.map(p => (
-                      <div key={p.path} className="flex justify-between font-mono text-[11px] text-slate-300">
-                        <span>{p.path}</span>
-                        <span className="text-slate-500 truncate max-w-[150px]">{p.friendlyName || p.manufacturer}</span>
-                      </div>
-                    ))
-                  )}
-                </div>
-              </div>
-            </div>
-
-            {/* AI Diagnosis Output */}
-            <div className="mb-6">
-              <h4 className="text-xs text-slate-400 font-bold uppercase tracking-widest mb-2 flex items-center gap-1.5">
-                <Sparkles className="w-4 h-4 text-purple-400 animate-pulse" />
-                Analyse & Solutions Recommandées
-              </h4>
-              <div className="bg-[#0a0c10] border border-purple-500/10 rounded-xl p-4 text-sm text-slate-300 leading-relaxed font-medium overflow-y-auto max-h-[220px] custom-scrollbar whitespace-pre-line">
-                {diagnosisResult.diagnosis}
-              </div>
-            </div>
-
-            <div className="mb-6">
-              <h4 className="text-xs text-slate-400 font-bold uppercase tracking-widest mb-2">
-                Journal Support
-              </h4>
-              <div className="bg-black/40 border border-white/5 rounded-xl p-3 text-[11px] font-mono max-h-[120px] overflow-y-auto custom-scrollbar space-y-1.5">
-                {(diagnosisResult.status.supportLogs || []).length === 0 ? (
-                  <div className="text-slate-500">Aucun log support récent.</div>
-                ) : (
-                  (diagnosisResult.status.supportLogs || []).slice(0, 8).map((log, idx) => (
-                    <div key={`${log.timestamp}-${idx}`} className="grid grid-cols-[72px_70px_1fr] gap-2 text-slate-300">
-                      <span className="text-slate-500">{new Date(log.timestamp).toLocaleTimeString("fr-FR")}</span>
-                      <span className={log.severity === "error" ? "text-red-400" : log.severity === "warning" ? "text-amber-400" : "text-cyan-400"}>
-                        {log.source}
-                      </span>
-                      <span className="truncate">{log.message}</span>
-                    </div>
-                  ))
-                )}
-              </div>
-              {diagnosisResult.status.supportLogPath && (
-                <p className="text-[10px] text-slate-500 mt-2 font-mono truncate">
-                  {diagnosisResult.status.supportLogPath}
-                </p>
-              )}
-            </div>
-
-            {/* Footer */}
-            <div className="flex gap-3">
-              <button
-                onClick={downloadSupportReport}
-                className="flex-1 py-3 rounded-xl bg-black/40 hover:bg-white/5 border border-white/10 text-white font-black text-sm transition-all text-center"
-              >
-                Export support
-              </button>
-              <button
-                onClick={() => setShowDiagnosisModal(false)}
-                className="flex-1 py-3 rounded-xl bg-gradient-to-r from-cyan-500 to-cyan-600 hover:from-cyan-400 hover:to-cyan-500 text-black font-black text-sm transition-all shadow-[0_0_20px_rgba(6,182,212,0.2)] text-center"
-              >
-                Fermer
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* ====== MODAL GUIDE TEST END-TO-END ====== */}
-      {showE2eGuide && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-md p-4">
-          <div
-            className="bg-[#12141A] border border-cyan-500/20 rounded-2xl shadow-2xl shadow-cyan-500/5 w-full max-w-3xl max-h-[calc(100vh-2rem)] overflow-y-auto custom-scrollbar p-6 relative animate-in fade-in zoom-in-95 duration-200"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="flex items-center justify-between mb-5">
-              <div>
-                <h2 className="text-white font-black text-lg tracking-tight flex items-center gap-2">
-                  <Activity className="w-5 h-5 text-cyan-400" />
-                  Preflight show end-to-end
-                </h2>
-                <p className="text-xs text-slate-500 mt-1 font-semibold">
-                  Validez le chemin complet avant evenement: DMX, offline, safety, bibliotheque, backup et controle.
-                </p>
-              </div>
-              <button
-                onClick={() => setShowE2eGuide(false)}
-                title="Fermer"
-                aria-label="Fermer"
-                className="text-slate-500 hover:text-white transition-colors p-1 rounded-lg hover:bg-white/10"
-              >
-                <X className="w-5 h-5" />
-              </button>
-            </div>
-
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-3 mb-5">
-              {e2eSteps.map((step) => (
-                <div
-                  key={step.label}
-                  className={`rounded-xl border p-4 bg-black/30 ${
-                    step.ok
-                      ? "border-green-500/20"
-                      : step.optional
-                        ? "border-amber-500/20"
-                        : "border-red-500/20"
-                  }`}
-                >
-                  <div className="flex items-center justify-between gap-3 mb-2">
-                    <span className="text-white text-xs font-black uppercase tracking-wider">{step.label}</span>
-                    <span
-                      className={`text-[10px] font-black uppercase tracking-widest ${
-                        step.ok ? "text-green-400" : step.optional ? "text-amber-400" : "text-red-400"
-                      }`}
-                    >
-                      {step.ok ? "OK" : step.optional ? "Optionnel" : "A faire"}
-                    </span>
-                  </div>
-                  <p className="text-[11px] text-slate-400 leading-relaxed font-semibold">{step.detail}</p>
-                </div>
-              ))}
-            </div>
-
-            <div className="bg-[#0a0c10] border border-white/5 rounded-xl p-4 mb-5">
-              <div className="flex items-center justify-between gap-3 mb-3">
-                <h3 className="text-xs text-slate-300 font-black uppercase tracking-widest">Verdict preflight</h3>
-                <span className={`text-[10px] font-black uppercase tracking-widest ${e2eRequiredOk ? "text-green-400" : "text-amber-400"}`}>
-                  {e2eRequiredOk ? "Pret pour test reel" : "Points a verifier"}
-                </span>
-              </div>
-              <div className="grid grid-cols-1 md:grid-cols-3 gap-3 text-[11px] text-slate-400 font-semibold leading-relaxed">
-                <div>
-                  <span className="block text-cyan-400 font-black mb-1">1. Preparation</span>
-                  Ouvrir Patch, choisir un profil de lieu, creer les fixtures et verifier les groupes.
-                </div>
-                <div>
-                  <span className="block text-cyan-400 font-black mb-1">2. Commande live</span>
-                  Lancer un pad, bouger Master/Piste/Bar/Dancefloor, puis tester tactile et MIDI.
-                </div>
-                <div>
-                  <span className="block text-cyan-400 font-black mb-1">3. Securite</span>
-                  Lancer le diagnostic, creer un snapshot, exporter un pack show et activer Show Lock.
-                </div>
-              </div>
-            </div>
-
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
-              <button
-                onClick={runDiagnostics}
-                disabled={isDiagnosing}
-                className="min-h-[48px] py-3 px-3 rounded-xl bg-black/40 hover:bg-white/5 border border-white/10 text-white font-black text-sm transition-all flex items-center justify-center gap-2 disabled:opacity-50"
-              >
-                <Sparkles className={`w-4 h-4 text-cyan-400 ${isDiagnosing ? "animate-spin" : ""}`} />
-                {isDiagnosing ? "Diagnostic..." : "Lancer diagnostic DMX"}
-              </button>
-              <button
-                onClick={handlePreflightSnapshot}
-                className="min-h-[48px] py-3 px-3 rounded-xl bg-black/40 hover:bg-white/5 border border-white/10 text-white font-black text-sm transition-all flex items-center justify-center gap-2"
-              >
-                Snapshot preflight
-              </button>
-              <button
-                onClick={exportPreflightReport}
-                className="min-h-[48px] py-3 px-3 rounded-xl bg-black/40 hover:bg-white/5 border border-white/10 text-white font-black text-sm transition-all flex items-center justify-center gap-2"
-              >
-                Export rapport
-              </button>
-              <button
-                onClick={() => setShowE2eGuide(false)}
-                className="min-h-[48px] py-3 px-3 rounded-xl bg-gradient-to-r from-cyan-500 to-cyan-600 hover:from-cyan-400 hover:to-cyan-500 text-black font-black text-sm transition-all shadow-[0_0_20px_rgba(6,182,212,0.2)] text-center"
-              >
-                Fermer
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* ====== MODAL SHOW HEALTH / RECOVERY ====== */}
-      {showRecoveryGuide && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-md p-4">
-          <div
-            className="bg-[#12141A] border border-amber-500/20 rounded-2xl shadow-2xl shadow-amber-500/5 w-full max-w-3xl max-h-[calc(100vh-2rem)] overflow-y-auto custom-scrollbar p-6 relative animate-in fade-in zoom-in-95 duration-200"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="flex items-center justify-between mb-5">
-              <div>
-                <h2 className="text-white font-black text-lg tracking-tight flex items-center gap-2">
-                  <ShieldCheck className="w-5 h-5 text-amber-400" />
-                  Sante show & recovery
-                </h2>
-                <p className="text-xs text-slate-500 mt-1 font-semibold">
-                  Reprendre vite apres crash, coupure backend ou mauvaise manipulation.
-                </p>
-              </div>
-              <button
-                onClick={() => setShowRecoveryGuide(false)}
-                title="Fermer"
-                aria-label="Fermer"
-                className="text-slate-500 hover:text-white transition-colors p-1 rounded-lg hover:bg-white/10"
-              >
-                <X className="w-5 h-5" />
-              </button>
-            </div>
-
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-3 mb-5">
-              <div className="rounded-xl border border-white/5 bg-black/30 p-4">
-                <p className="text-[10px] text-slate-500 font-black uppercase tracking-widest mb-2">Verdict</p>
-                <p className={`text-sm font-black ${recoveryRequiredOk ? "text-green-400" : "text-amber-400"}`}>
-                  {recoveryRequiredOk ? "Reprise prete" : "A securiser"}
-                </p>
-              </div>
-              <div className="rounded-xl border border-white/5 bg-black/30 p-4">
-                <p className="text-[10px] text-slate-500 font-black uppercase tracking-widest mb-2">Dernier autosnapshot</p>
-                <p className="text-sm text-white font-black">
-                  {crashSnapshotMeta ? formatRecoveryAge(crashSnapshotMeta.updatedAt) : "Aucun"}
-                </p>
-              </div>
-              <div className="rounded-xl border border-white/5 bg-black/30 p-4">
-                <p className="text-[10px] text-slate-500 font-black uppercase tracking-widest mb-2">Snapshot manuel</p>
-                <p className="text-sm text-white font-black truncate">
-                  {latestShowSnapshot ? latestShowSnapshot.label : "Aucun"}
-                </p>
-              </div>
-            </div>
-
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-3 mb-5">
-              {recoverySteps.map((step) => (
-                <div
-                  key={step.label}
-                  className={`rounded-xl border p-4 bg-black/30 ${step.ok ? "border-green-500/20" : "border-amber-500/20"}`}
-                >
-                  <div className="flex items-center justify-between gap-3 mb-2">
-                    <span className="text-white text-xs font-black uppercase tracking-wider">{step.label}</span>
-                    <span className={`text-[10px] font-black uppercase tracking-widest ${step.ok ? "text-green-400" : "text-amber-400"}`}>
-                      {step.ok ? "OK" : "A verifier"}
-                    </span>
-                  </div>
-                  <p className="text-[11px] text-slate-400 leading-relaxed font-semibold">{step.detail}</p>
-                </div>
-              ))}
-            </div>
-
-            <div className="bg-[#0a0c10] border border-white/5 rounded-xl p-4 mb-5">
-              <h3 className="text-xs text-slate-300 font-black uppercase tracking-widest mb-3">Procedure en cas de souci</h3>
-              <div className="grid grid-cols-1 md:grid-cols-3 gap-3 text-[11px] text-slate-400 font-semibold leading-relaxed">
-                <div>
-                  <span className="block text-amber-400 font-black mb-1">1. Garder la sortie stable</span>
-                  Ne pas supprimer le patch. Baisser Master ou Blackout seulement si necessaire.
-                </div>
-                <div>
-                  <span className="block text-amber-400 font-black mb-1">2. Restaurer</span>
-                  Recharger le dernier snapshot manuel si l'interface est incoherente.
-                </div>
-                <div>
-                  <span className="block text-amber-400 font-black mb-1">3. Tracer</span>
-                  Lancer diagnostic puis exporter support si le probleme revient.
-                </div>
-              </div>
-            </div>
-
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
-              <button
-                onClick={handleRecoverySnapshot}
-                className="min-h-[48px] py-3 px-3 rounded-xl bg-black/40 hover:bg-white/5 border border-white/10 text-white font-black text-sm transition-all flex items-center justify-center gap-2"
-              >
-                Snapshot maintenant
-              </button>
-              <button
-                onClick={handleRecoverySave}
-                className="min-h-[48px] py-3 px-3 rounded-xl bg-black/40 hover:bg-white/5 border border-white/10 text-white font-black text-sm transition-all flex items-center justify-center gap-2"
-              >
-                Sauvegarder projet
-              </button>
-              <button
-                onClick={handleRestoreLatestSnapshot}
-                disabled={!latestShowSnapshot}
-                className="min-h-[48px] py-3 px-3 rounded-xl bg-black/40 hover:bg-white/5 border border-white/10 text-white font-black text-sm transition-all flex items-center justify-center gap-2 disabled:opacity-40"
-              >
-                <RotateCcw className="w-4 h-4 text-amber-400" />
-                Restaurer dernier
-              </button>
-              <button
-                onClick={runDiagnostics}
-                disabled={isDiagnosing}
-                className="min-h-[48px] py-3 px-3 rounded-xl bg-gradient-to-r from-amber-500 to-cyan-500 hover:from-amber-400 hover:to-cyan-400 text-black font-black text-sm transition-all shadow-[0_0_20px_rgba(245,158,11,0.2)] text-center disabled:opacity-50"
-              >
-                {isDiagnosing ? "Diagnostic..." : "Diagnostic"}
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* ====== MODAL NEW SCENE ====== */}
-      {showModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-sm">
-          <div
-            className="bg-[#12141A] border border-white/10 rounded-2xl shadow-2xl w-full max-w-md p-6 relative animate-in fade-in zoom-in-95 duration-200"
-            onClick={(e) => e.stopPropagation()}
-          >
-            {/* Header modal */}
-            <div className="flex items-center justify-between mb-6">
-              <h2 className="text-white font-black text-lg tracking-tight flex items-center gap-2">
-                <Plus className="w-5 h-5 text-cyan-400" />
-                Nouvelle Scène
-              </h2>
-              <button
-                onClick={() => setShowModal(false)}
-                className="text-slate-500 hover:text-white transition-colors p-1 rounded-lg hover:bg-white/10"
-              >
-                <X className="w-5 h-5" />
-              </button>
-            </div>
-
-            {/* Nom */}
-            <div className="mb-5">
-              <label className="text-xs text-slate-400 font-bold uppercase tracking-widest mb-2 block">
-                Nom de la scène
-              </label>
-              <input
-                ref={nameInputRef}
-                type="text"
-                value={newName}
-                onChange={(e) => setNewName(e.target.value)}
-                onKeyDown={(e) => e.key === "Enter" && handleCreateScene()}
-                placeholder="Ex: Golden Hour, Acid Drop…"
-                className="w-full bg-[#0a0c10] border border-white/10 rounded-xl px-4 py-3 text-white placeholder-slate-600 focus:outline-none focus:border-cyan-500/50 focus:ring-1 focus:ring-cyan-500/30 transition-all text-sm font-bold"
-              />
-            </div>
-
-            {/* Couleur */}
-            <div className="mb-5">
-              <label className="text-xs text-slate-400 font-bold uppercase tracking-widest mb-3 block">
-                Couleur
-              </label>
-              <div className="grid grid-cols-8 gap-2">
-                {SCENE_COLORS.map((c) => (
-                  <button
-                    key={c.label}
-                    title={c.label}
-                    onClick={() => setNewColor(c)}
-                    className={`w-8 h-8 rounded-lg ${c.bg} transition-all ${
-                      newColor.label === c.label
-                        ? "ring-2 ring-white ring-offset-2 ring-offset-[#12141A] scale-110"
-                        : "opacity-60 hover:opacity-100 hover:scale-105"
-                    }`}
-                  >
-                    {newColor.label === c.label && (
-                      <Check className="w-4 h-4 text-black mx-auto" />
-                    )}
-                  </button>
-                ))}
-              </div>
-            </div>
-
-            {/* Widget QLC+ */}
-            <div className="mb-6">
-              <label className="text-xs text-slate-400 font-bold uppercase tracking-widest mb-2 block">
-                QLC+ Widget ID
-                <span className="ml-2 text-slate-600 normal-case font-normal">
-                  (Virtual Console)
-                </span>
-              </label>
-              <input
-                type="number"
-                min={1}
-                max={512}
-                value={newWidget}
-                onChange={(e) => setNewWidget(Number(e.target.value))}
-                className="w-full bg-[#0a0c10] border border-white/10 rounded-xl px-4 py-3 text-white focus:outline-none focus:border-cyan-500/50 focus:ring-1 focus:ring-cyan-500/30 transition-all text-sm font-mono"
-              />
-            </div>
-
-            {/* Preview */}
-            <div className="mb-6">
-              <label className="text-xs text-slate-400 font-bold uppercase tracking-widest mb-3 block">
-                Aperçu
-              </label>
-              <div
-                className={`rounded-2xl relative overflow-hidden border-2 min-h-[100px] ${newColor.text} border-current`}
-              >
-                <div className={`absolute inset-0 ${newColor.bg} opacity-30`} />
-                <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-black/20 to-transparent" />
-                <div className="relative h-full flex flex-col justify-end p-4">
-                  <div
-                    className={`mb-2 p-2 rounded-xl bg-white/10 w-fit ${newColor.text}`}
-                  >
-                    <Sparkles className="w-5 h-5" />
-                  </div>
-                  <h3 className="text-white font-black text-sm">
-                    {newName || "Ma Scène"}
-                  </h3>
-                  <p className={`text-xs mt-0.5 ${newColor.text}`}>
-                    Click to Trigger
-                  </p>
-                </div>
-              </div>
-            </div>
-
-            {/* Actions */}
-            <div className="flex gap-3">
-              <button
-                onClick={() => setShowModal(false)}
-                className="flex-1 py-3 rounded-xl border border-white/10 text-slate-400 hover:bg-white/5 font-bold transition-all text-sm"
-              >
-                Annuler
-              </button>
-              <button
-                onClick={handleCreateScene}
-                disabled={!newName.trim()}
-                className={`flex-1 py-3 rounded-xl font-black text-sm transition-all flex items-center justify-center gap-2 ${
-                  newName.trim()
-                    ? "bg-cyan-500 hover:bg-cyan-400 text-black shadow-[0_0_20px_rgba(6,182,212,0.3)]"
-                    : "bg-slate-800 text-slate-600 cursor-not-allowed"
-                }`}
-              >
-                <Plus className="w-4 h-4" />
-                Créer la scène
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
+      <SmartToolsModals
+        diagnosisResult={diagnosisResult}
+        isDiagnosing={isDiagnosing}
+        e2eSteps={e2eSteps}
+        e2eRequiredOk={e2eRequiredOk}
+        recoverySteps={recoverySteps}
+        recoveryRequiredOk={recoveryRequiredOk}
+        crashSnapshotMeta={crashSnapshotMeta}
+        latestShowSnapshot={latestShowSnapshot}
+        offlineProjectBackup={offlineReadiness.offlineProjectBackup}
+        runDiagnostics={runDiagnostics}
+        downloadSupportReport={downloadSupportReport}
+        handlePreflightSnapshot={handlePreflightSnapshot}
+        exportPreflightReport={exportPreflightReport}
+        handleRecoverySnapshot={handleRecoverySnapshot}
+        handleRecoverySave={handleRecoverySave}
+        handleRestoreLatestSnapshot={handleRestoreLatestSnapshot}
+        handleRestoreOfflineBackup={handleRestoreOfflineBackup}
+        formatRecoveryAge={formatRecoveryAge}
+      />
 
       {/* ====== MODAL CONFIGURATION DES ZONES ====== */}
       {showZoneConfig && (
@@ -3107,154 +1547,7 @@ export default function SmartDashboard() {
       )}
 
       {/* ====== COLONNE GAUCHE (SIDEBAR) ====== */}
-      {isSidebarVisible && (
-        <div className="w-[280px] flex flex-col gap-3 shrink-0 h-full border-r border-white/5 pr-3">
-          {/* Navigation par onglets */}
-          <div className="bg-[#12141A] rounded-xl border border-white/5 p-1 flex gap-1 shadow-md shrink-0">
-            <button
-              onClick={() => setActiveTab('controls')}
-              className={`flex-1 flex items-center justify-center gap-2 py-2 rounded-lg text-xs font-bold transition-all ${
-                activeTab === 'controls'
-                  ? "bg-cyan-500/10 text-cyan-400 border border-cyan-500/20"
-                  : "text-slate-400 hover:text-white hover:bg-white/5 border border-transparent"
-              }`}
-            >
-              <SlidersHorizontal className="w-4 h-4" />
-              Contrôles
-            </button>
-            <button
-              onClick={() => setActiveTab('ai')}
-              className={`flex-1 flex items-center justify-center gap-2 py-2 rounded-lg text-xs font-bold transition-all ${
-                activeTab === 'ai'
-                  ? "bg-purple-500/10 text-purple-400 border border-purple-500/20"
-                  : "text-slate-400 hover:text-white hover:bg-white/5 border border-transparent"
-              }`}
-            >
-              <Sparkles className="w-4 h-4" />
-              IA
-            </button>
-            <button
-              onClick={() => setActiveTab('automations')}
-              className={`flex-1 flex items-center justify-center gap-2 py-2 rounded-lg text-xs font-bold transition-all ${
-                activeTab === 'automations'
-                  ? "bg-amber-500/10 text-amber-400 border border-amber-500/20"
-                  : "text-slate-400 hover:text-white hover:bg-white/5 border border-transparent"
-              }`}
-            >
-              <Flame className="w-4 h-4" />
-              Automations
-            </button>
-          </div>
-
-          {/* Contenu de la sidebar selon l'onglet actif */}
-          <div className="flex-1 flex flex-col gap-4 overflow-y-auto max-h-[calc(100vh-420px)] custom-scrollbar pr-1 min-h-0">
-            {activeTab === 'controls' && (
-              <div className="rounded-xl border border-cyan-500/15 bg-cyan-500/[0.04] p-4">
-                <p className="text-white text-xs font-black uppercase tracking-widest mb-2">
-                  Capture scenes
-                </p>
-                <p className="text-[11px] text-slate-400 font-semibold leading-relaxed">
-                  Les scenes, cues et chenillards sont maintenant regroupes dans la MacroTimeline en bas d'ecran. Ouvrez les onglets Scenes, Cues ou Chasers dans la timeline pour programmer l'arrangement du show.
-                </p>
-              </div>
-            )}
-
-            {activeTab === 'ai' && (
-              <OrchestratorController />
-            )}
-
-            {activeTab === 'automations' && (
-              <div className="rounded-xl border border-amber-500/15 bg-amber-500/[0.04] p-4">
-                <p className="text-white text-xs font-black uppercase tracking-widest mb-2">
-                  Automations timeline
-                </p>
-                <p className="text-[11px] text-slate-400 font-semibold leading-relaxed">
-                  Les cues et chenillards ont ete deplaces dans la MacroTimeline pour que l'arrangement reste la source unique pendant le show.
-                </p>
-              </div>
-            )}
-          </div>
-
-          {/* Fixed Bottom: Live Status Card & Diagnostics */}
-          <div className="bg-[#12141A] rounded-xl border border-white/5 p-4 shadow-2xl relative overflow-hidden shrink-0 mt-auto">
-            <div
-              className={`absolute inset-0 bg-gradient-to-b ${socketConnected ? "from-green-500/10" : "from-red-500/10"} to-transparent opacity-50 pointer-events-none`}
-            />
-            <h2 className="text-white font-bold mb-3 flex items-center gap-2 text-xs relative z-10">
-              {socketConnected ? (
-                <Wifi className="w-4 h-4 text-green-400" />
-              ) : (
-                <WifiOff className="w-4 h-4 text-red-400" />
-              )}
-              Live Status
-            </h2>
-            <div className="relative z-10 space-y-2.5">
-              <div className="flex items-center justify-between text-[11px]">
-                <span className="text-slate-500 uppercase tracking-widest font-bold">
-                  Backend
-                </span>
-                <span
-                  className={`font-mono font-bold ${socketConnected ? "text-green-400" : "text-red-400"}`}
-                >
-                  {socketConnected ? "CONNECTED" : "OFFLINE"}
-                </span>
-              </div>
-              <div className="flex items-center justify-between text-[11px]">
-                <span className="text-slate-500 uppercase tracking-widest font-bold">
-                  BPM
-                </span>
-                <span className="text-cyan-400 font-mono font-bold">
-                  {bpm.toFixed(1)}
-                </span>
-              </div>
-              <div className="flex items-center justify-between text-[11px]">
-                <span className="text-slate-500 uppercase tracking-widest font-bold">
-                  Scènes
-                </span>
-                <span className="text-white font-mono font-bold">
-                  {pads.length}
-                </span>
-              </div>
-              <div className="flex items-center justify-between text-[11px]">
-                <span className="text-slate-500 uppercase tracking-widest font-bold">
-                  Scène active
-                </span>
-                <span className="text-white font-mono font-bold truncate max-w-[120px]">
-                  {activeScene !== null
-                    ? (pads.find((p) => p.qlcWidget === activeScene)?.name ?? "—")
-                    : "—"}
-                </span>
-              </div>
-              
-              <button
-                onClick={runDiagnostics}
-                disabled={isDiagnosing}
-                className="w-full mt-2 py-2 px-3 rounded-xl bg-gradient-to-r from-cyan-500/20 to-purple-500/20 border border-cyan-500/30 hover:from-cyan-500/30 hover:to-purple-500/30 text-white font-black text-[10px] transition-all flex items-center justify-center gap-1.5 shadow-lg hover:shadow-cyan-500/10 active:scale-95 disabled:opacity-50"
-              >
-                <Sparkles className={`w-3 h-3 text-cyan-400 ${isDiagnosing ? 'animate-spin' : 'animate-pulse'}`} />
-                {isDiagnosing ? "Diagnostic..." : "Diagnostic IA du DMX"}
-              </button>
-              <button
-                onClick={() => {
-                  refreshPreflightData();
-                  setShowE2eGuide(true);
-                }}
-                className="w-full py-2 px-3 rounded-xl bg-black/40 border border-white/10 hover:bg-white/5 text-white font-black text-[10px] transition-all flex items-center justify-center gap-1.5 active:scale-95"
-              >
-                <Activity className="w-3 h-3 text-amber-400" />
-                Preflight show
-              </button>
-              <button
-                onClick={openRecoveryGuide}
-                className="w-full py-2 px-3 rounded-xl bg-amber-500/10 border border-amber-500/20 hover:bg-amber-500/20 text-amber-100 font-black text-[10px] transition-all flex items-center justify-center gap-1.5 active:scale-95"
-              >
-                <ShieldCheck className="w-3 h-3 text-amber-400" />
-                Recovery show
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
+      {isSidebarVisible && <SmartSidebar />}
 
       {/* ====== COLONNE CENTRALE MODULAIRE (WIDGETS) ====== */}
       <div className="flex-1 flex flex-col min-w-0 relative h-full overflow-hidden">
@@ -3271,11 +1564,6 @@ export default function SmartDashboard() {
                   <Sliders className="w-5 h-5 text-cyan-400" />
                   SMART DASHBOARD
                 </h1>
-                <div className="flex items-center gap-3 bg-black/40 border border-white/5 rounded-xl px-3 py-1.5 text-xs text-slate-400 font-bold">
-                  <span className="flex items-center gap-1">
-                    BPM: <span className="text-cyan-400 font-black">{bpm.toFixed(1)}</span>
-                  </span>
-                </div>
               </div>
               
               <div className="flex items-center gap-4">
@@ -3324,93 +1612,87 @@ export default function SmartDashboard() {
                     />
                   </button>
                 </div>
+
+                {/* Layout Presets */}
+                <div className="flex items-center gap-1 bg-black/20 border border-white/5 px-2 py-1 rounded-xl">
+                  <LayoutGrid className="h-3.5 w-3.5 text-slate-500 mr-1" />
+                  {(["live", "prepa", "vj"] as LayoutPresetId[]).map((key) => (
+                    <button
+                      key={key}
+                      onClick={() => {
+                        const preset = LAYOUT_PRESETS[key];
+                        setSmartWidgets(
+                          smartWidgets.map((w) => ({ ...w, ...(preset[w.id] || {}) }))
+                        );
+                      }}
+                      className="rounded-lg border border-white/10 bg-black/30 px-2.5 py-1 text-[10px] font-black uppercase tracking-widest text-slate-400 hover:border-cyan-500/30 hover:text-cyan-300 transition-colors"
+                    >
+                      {key === "prepa" ? "Prépa" : key.toUpperCase()}
+                    </button>
+                  ))}
+                </div>
               </div>
             </div>
 
-            {/* Render widgets in sorted order */}
-            <div className="space-y-6 flex-1">
-              {smartWidgets
-                .slice() // copy to avoid modifying original array order
-                .sort((a, b) => a.order - b.order)
-                .map((widget) => {
-                  if (!widget.visible && !smartEditMode) return null;
-                  
-                  const isCollapsed = widget.collapsed;
-                  
-                  const toggleCollapse = () => {
-                    updateSmartWidget(widget.id, { collapsed: !isCollapsed });
-                  };
-                  
-                  const moveUp = () => {
-                    if (widget.order > 0) reorderSmartWidgets(widget.order, widget.order - 1);
-                  };
-                  
-                  const moveDown = () => {
-                    if (widget.order < smartWidgets.length - 1) reorderSmartWidgets(widget.order, widget.order + 1);
-                  };
-                  
-                  const toggleVisibility = () => {
-                    updateSmartWidget(widget.id, { visible: !widget.visible });
-                  };
-
-                  return (
-                    <div 
+            {/* Render widgets — drag & drop via framer-motion Reorder */}
+            {(() => {
+              const sorted = [...smartWidgets].sort((a, b) => a.order - b.order);
+              const displayed = sorted.filter((w) => w.visible);
+              return (
+                <Reorder.Group
+                  axis="y"
+                  values={displayed}
+                  onDragOver={handleWidgetCanvasDragOver}
+                  onDrop={handleWidgetCanvasDrop}
+                  onReorder={(newOrder) => {
+                    // Rebuild full list: update order for displayed items, keep hidden items at their relative positions
+                    const hiddenItems = sorted.filter((w) => !w.visible && !smartEditMode);
+                    const reindexed = newOrder.map((w, i) => ({ ...w, order: i }));
+                    const hiddenReindexed = hiddenItems.map((w, i) => ({ ...w, order: newOrder.length + i }));
+                    setSmartWidgets([...reindexed, ...hiddenReindexed]);
+                  }}
+                  className="flex-1 space-y-6"
+                  style={{ listStyle: "none" }}
+                >
+                  {displayed.length === 0 && (
+                    <div className="flex min-h-56 items-center justify-center rounded-2xl border border-dashed border-cyan-500/20 bg-cyan-500/[0.03] px-6 text-center">
+                      <p className="text-xs font-black uppercase tracking-widest text-slate-400">
+                        Aucun widget actif
+                      </p>
+                    </div>
+                  )}
+                  {displayed.map((widget) => (
+                    <WidgetCard
                       key={widget.id}
-                      className={`bg-[#12141A]/95 border rounded-2xl shadow-xl transition-all duration-200 ${
-                        !widget.visible 
-                          ? 'border-dashed border-red-500/20 opacity-60 bg-red-500/[0.01]' 
-                          : 'border-white/5'
-                      }`}
+                      widget={widget}
+                      smartEditMode={smartEditMode}
+                      onToggleCollapse={() => updateSmartWidget(widget.id, { collapsed: !widget.collapsed })}
+                      onToggleVisibility={() => updateSmartWidget(widget.id, { visible: !widget.visible })}
+                      onRemove={() => updateSmartWidget(widget.id, { visible: false, collapsed: true })}
                     >
-                      {/* Widget Header */}
-                      <div className="p-4 border-b border-white/5 flex items-center justify-between bg-black/20 rounded-t-2xl">
-                        <div className="flex items-center gap-2">
-                          <span className="text-white font-bold text-xs uppercase tracking-wider">{widget.label}</span>
-                          {!widget.visible && (
-                            <span className="text-[9px] bg-red-500/10 text-red-400 border border-red-500/20 px-1.5 py-0.5 rounded font-black uppercase tracking-wider">Masqué</span>
-                          )}
-                        </div>
-                        
-                        <div className="flex items-center gap-2">
-                          {/* Edit actions (visible only in Edit Mode) */}
-                          {smartEditMode && (
-                            <div className="flex items-center gap-1 border-r border-white/10 pr-2 mr-1">
-                              <button onClick={moveUp} className="p-1 text-slate-500 hover:text-white rounded hover:bg-white/5 transition-colors" title="Monter">
-                                <ChevronUp className="w-3.5 h-3.5" />
-                              </button>
-                              <button onClick={moveDown} className="p-1 text-slate-500 hover:text-white rounded hover:bg-white/5 transition-colors" title="Descendre">
-                                <ChevronDown className="w-3.5 h-3.5" />
-                              </button>
-                              <button onClick={toggleVisibility} className="p-1 text-slate-500 hover:text-white rounded hover:bg-white/5 transition-colors" title={widget.visible ? "Masquer" : "Afficher"}>
-                                {widget.visible ? <Eye className="w-3.5 h-3.5 text-cyan-400" /> : <EyeOff className="w-3.5 h-3.5 text-red-400" />}
-                              </button>
-                            </div>
-                          )}
-                          
-                          {/* Collapse/Expand Toggle */}
-                          <button onClick={toggleCollapse} className="p-1 text-slate-500 hover:text-white rounded hover:bg-white/5 transition-colors">
-                            {isCollapsed ? <ChevronDown className="w-4 h-4" /> : <ChevronUp className="w-4 h-4" />}
-                          </button>
-                        </div>
-                      </div>
-                      
-                      {/* Widget Content */}
-                      {!isCollapsed && (
-                        <div className="p-5">
-                          {widget.id === 'groupStrips' && renderGroupStrips()}
-                          {widget.id === 'stagePlan' && renderStagePlan()}
-                          {widget.id === 'pads' && renderPadsGrid()}
-                          {widget.id === 'zoneControls' && renderZoneControls()}
-                          {widget.id === 'vjDeck' && renderVjDeck()}
-                          {widget.id === 'miniPlaylist' && renderMiniPlaylist()}
-                          {widget.id === 'spectro' && renderSpectro()}
-                          {widget.id === 'apcVirtual' && renderApcVirtual()}
+                      {widget.id === "scenePads" && <SceneController variant="widget" />}
+                      {widget.id === "groupStrips" && <GroupStrips />}
+                      {widget.id === "stagePlan" && <StagePlan />}
+                      {widget.id === "zoneControls" && renderZoneControls()}
+                      {widget.id === "vjDeck" && renderVjDeck()}
+                      {widget.id === "miniPlaylist" && renderMiniPlaylist()}
+                      {widget.id === "spectro" && (
+                        <div className="flex items-center gap-5">
+                          <canvas ref={spectroCanvasRef} width="200" height="95" className="bg-black/40 border border-white/5 rounded-xl shrink-0 shadow-inner" />
+                          <div>
+                            <p className="text-white text-xs font-bold uppercase tracking-wider">Visualiseur de Spectre</p>
+                            <p className="text-[10px] text-slate-500 mt-1 font-semibold leading-relaxed">
+                              Affiche en temps réel l'intensité des 3 bandes de fréquences audio (Graves, Médiums, Aigus) qui synchronisent automatiquement les canaux DMX en mode Sound-to-Light.
+                            </p>
+                          </div>
                         </div>
                       )}
-                    </div>
-                  );
-                })}
-            </div>
+                      {widget.id === "outputHealth" && <OutputHealthWidget />}
+                    </WidgetCard>
+                  ))}
+                </Reorder.Group>
+              );
+            })()}
           </div>
         )}
 
@@ -3422,5 +1704,100 @@ export default function SmartDashboard() {
         )}
       </div>
     </div>
+  );
+}
+
+function WidgetCard({
+  widget,
+  smartEditMode,
+  onToggleCollapse,
+  onToggleVisibility,
+  onRemove,
+  children,
+}: {
+  widget: SmartWidget;
+  smartEditMode: boolean;
+  onToggleCollapse: () => void;
+  onToggleVisibility: () => void;
+  onRemove: () => void;
+  children: React.ReactNode;
+}) {
+  const controls = useDragControls();
+  return (
+    <Reorder.Item
+      value={widget}
+      dragListener={false}
+      dragControls={controls}
+      className={`bg-[#12141A]/95 border rounded-2xl shadow-xl transition-all duration-200 ${
+        !widget.visible
+          ? "border-dashed border-red-500/20 opacity-60 bg-red-500/[0.01]"
+          : "border-white/5"
+      }`}
+    >
+      {/* Widget Header */}
+      <div className="p-4 border-b border-white/5 flex items-center gap-2 bg-black/20 rounded-t-2xl">
+        {/* Drag handle — only in edit mode */}
+        {smartEditMode && (
+          <span
+            className="cursor-grab touch-none text-slate-600 hover:text-slate-300 transition-colors shrink-0"
+            onPointerDown={(e) => controls.start(e)}
+            title="Glisser pour réordonner"
+          >
+            <GripVertical className="w-4 h-4" />
+          </span>
+        )}
+
+        <div className="flex min-w-0 flex-1 items-center gap-2">
+          <span className="truncate text-xs font-bold uppercase tracking-wider text-white">{widget.label}</span>
+          {!widget.visible && (
+            <span className="shrink-0 rounded border border-red-500/20 bg-red-500/10 px-1.5 py-0.5 text-[9px] font-black uppercase tracking-wider text-red-400">
+              Masqué
+            </span>
+          )}
+        </div>
+
+        <div className="flex shrink-0 items-center gap-2">
+          {/* Visibility toggle — only in edit mode */}
+          {smartEditMode && (
+            <button
+              onClick={onToggleVisibility}
+              className="rounded p-1 text-slate-500 transition-colors hover:bg-white/5 hover:text-white"
+              title={widget.visible ? "Masquer" : "Afficher"}
+            >
+              {widget.visible ? (
+                <Eye className="h-3.5 w-3.5 text-cyan-400" />
+              ) : (
+                <EyeOff className="h-3.5 w-3.5 text-red-400" />
+              )}
+            </button>
+          )}
+
+          {smartEditMode && (
+            <button
+              onClick={onRemove}
+              className="rounded p-1 text-slate-500 transition-colors hover:bg-red-500/10 hover:text-red-300"
+              title="Retirer du dashboard"
+            >
+              <X className="h-3.5 w-3.5" />
+            </button>
+          )}
+
+          {/* Collapse / Expand */}
+          <button
+            onClick={onToggleCollapse}
+            className="rounded p-1 text-slate-500 transition-colors hover:bg-white/5 hover:text-white"
+          >
+            {widget.collapsed ? (
+              <ChevronDown className="h-4 w-4" />
+            ) : (
+              <ChevronUp className="h-4 w-4" />
+            )}
+          </button>
+        </div>
+      </div>
+
+      {/* Widget Content */}
+      {!widget.collapsed && <div className="p-5">{children}</div>}
+    </Reorder.Item>
   );
 }

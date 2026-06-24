@@ -1,6 +1,7 @@
 import { socket } from './socket';
 import { dmxForFader, EasingType } from './DmxFader';
 import { effectEngine, EffectConfig } from './EffectEngine';
+import { DmxOfflineQueue, type DmxOfflineQueueStatus } from './dmxOfflineQueue';
 
 type ChannelMap = Map<number, number>;
 type DmxSource = 'manual' | 'timeline' | 'background';
@@ -10,6 +11,8 @@ type DmxOutputGate = {
     artNet: boolean;
     usbDmx: boolean;
 };
+
+export type { DmxOfflineQueueStatus };
 
 interface DmxWriteOptions {
     source?: DmxSource;
@@ -30,6 +33,8 @@ const SOURCE_LOCK_MS: Record<DmxSource, number> = {
     manual: 1200,
 };
 
+const DMX_QUEUE_STORAGE_KEY = 'glow-logic-dmx-offline-queue';
+
 class DmxEngine {
     private frames = new Map<number, ChannelMap>();
     private prev   = new Map<number, ChannelMap>();
@@ -39,11 +44,15 @@ class DmxEngine {
     readonly FPS = 44;
     private started = false;
     private outputGate: DmxOutputGate = { qlcOsc: true, qlcWs: false, artNet: true, usbDmx: false };
+    private offlineQueue = new DmxOfflineQueue();
+    private lastQueuePersistAt = 0;
 
     constructor() {
         if (typeof window !== 'undefined') {
+            this.restoreOfflineQueue();
             socket.on('connect', () => {
-                console.log('[DmxEngine] Socket connected, forcing full resync');
+                console.log('[DmxEngine] Socket connected, flushing offline queue and forcing full resync');
+                this.flushOfflineQueue();
                 this.forceAll();
             });
 
@@ -63,6 +72,10 @@ class DmxEngine {
         return `${universe}:${channel}`;
     }
 
+    private get now() {
+        return typeof performance !== 'undefined' ? performance.now() : Date.now();
+    }
+
     private resolvePriority(options?: DmxWriteOptions) {
         const source = options?.source ?? 'manual';
         return {
@@ -73,7 +86,7 @@ class DmxEngine {
     }
 
     setChannel(universe: number, channel: number, value: number, options?: DmxWriteOptions) {
-        const now = performance.now();
+        const now = this.now;
         const key = this.channelKey(universe, channel);
         const { source, priority, lockMs } = this.resolvePriority(options);
         const activeLock = this.locks.get(key);
@@ -261,6 +274,60 @@ class DmxEngine {
         return { ...this.outputGate };
     }
 
+    getOfflineQueueStatus(): DmxOfflineQueueStatus {
+        return this.offlineQueue.status();
+    }
+
+    private dispatchQueueStatus() {
+        if (typeof window === 'undefined') return;
+        window.dispatchEvent(new CustomEvent('glowlogic:dmx-queue', { detail: this.getOfflineQueueStatus() }));
+    }
+
+    private persistOfflineQueue(force = false) {
+        if (typeof window === 'undefined') return;
+        const now = Date.now();
+        if (!force && now - this.lastQueuePersistAt < 1000) return;
+        this.lastQueuePersistAt = now;
+        try {
+            window.localStorage.setItem(DMX_QUEUE_STORAGE_KEY, JSON.stringify(this.offlineQueue.toSerialized()));
+        } catch {
+            // DMX live must not be interrupted by localStorage quota errors.
+        }
+    }
+
+    private restoreOfflineQueue() {
+        try {
+            const raw = window.localStorage.getItem(DMX_QUEUE_STORAGE_KEY);
+            if (!raw) return;
+            this.offlineQueue.replaceFromSerialized(JSON.parse(raw));
+            this.dispatchQueueStatus();
+        } catch {
+            // Ignore corrupt queue state.
+        }
+    }
+
+    private queueOfflineWrite(universe: number, channel: number, value: number) {
+        this.offlineQueue.queue(universe, channel, value);
+        this.persistOfflineQueue();
+        this.dispatchQueueStatus();
+    }
+
+    private flushOfflineQueue() {
+        if (!socket.connected || this.offlineQueue.status().pending === 0) return;
+        const writes = this.offlineQueue.drain();
+        writes.forEach((write) => {
+            socket.emit('dmx_update', {
+                universe: write.universe,
+                channel: write.channel,
+                value: write.value,
+            });
+            if (!this.prev.has(write.universe)) this.prev.set(write.universe, new Map());
+            this.prev.get(write.universe)!.set(write.channel, write.value);
+        });
+        this.persistOfflineQueue(true);
+        this.dispatchQueueStatus();
+    }
+
     private flush() {
         if (!this.outputGate.qlcOsc && !this.outputGate.qlcWs && !this.outputGate.artNet && !this.outputGate.usbDmx) {
             return;
@@ -274,6 +341,8 @@ class DmxEngine {
                 if (forced?.has(channel) || prevMap.get(channel) !== value) {
                     if (socket.connected) {
                         socket.emit('dmx_update', { universe, channel, value });
+                    } else {
+                        this.queueOfflineWrite(universe, channel, value);
                     }
                     prevMap.set(channel, value);
                 }
