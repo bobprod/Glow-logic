@@ -59,7 +59,8 @@ Presse = preset activé, relâche = retour à l'état précédent. **Recette = p
 Menus : **Fan**, **Shapes** (cercles/figure-8 sur pan/tilt via oscillateurs), **Select** (auto-sélection pan/tilt), **Repeat last fixture**, **Global edits** (set front light pour tout le show), **Color set** (RGB → couleur nommée).
 - Accélère patch + programmation. SBA les stocke en `.py` (scriptable) — on peut commencer par un menu d'actions câblées.
 
-### A7 — Table de re-patch (show générique)
+### A7 — ✅ LIVRÉ (2026-06-24, équipe d'agents) — Table de re-patch (show générique)
+> `services/patchTable.ts` (parse/resolve/serialize, syntaxe `F:C` · `S/E:C` · `F:C1,C2`, testé). `dmxRouter` : helper `applyPhysical` (sécurité sur canal **physique**), résolution patch pour univers 1 si table non vide, sinon 1:1. `setPatch/getPatchSpec`, chargé depuis settings dans `loadConfig`. API `GET/POST /api/patch`. **Invariant table vide = 1:1** prouvé, test:dmx vert. Vérif : serveur tsc 0, test:patch + test:dmx OK. Reste : UI d'édition du patch (StagePlan).
 Patch 1:1 par défaut, override : `FADER:CH`, ranges `START/END:CH`, 1 fader→N canaux, plusieurs fixtures sur un fader. Permet un show qui marche quel que soit l'adressage du club/théâtre.
 - Feature touring. **Branche** : StagePlan/patch (`proView === 'patch'`).
 

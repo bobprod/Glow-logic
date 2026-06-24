@@ -1317,6 +1317,25 @@ app.post("/api/dmx/usb-config", (req, res) => {
   }
 });
 
+// ── Patch table (re-patch logique→physique, univers 1) ────────
+app.get("/api/patch", (_req, res) => {
+  try {
+    res.json({ spec: dmxRouter.getPatchSpec() });
+  } catch (err) {
+    res.status(500).json({ error: String(err) });
+  }
+});
+
+app.post("/api/patch", (req, res) => {
+  try {
+    const spec = typeof req.body?.spec === "string" ? req.body.spec : "";
+    dmxRouter.setPatch(spec);
+    res.json({ spec: dmxRouter.getPatchSpec() });
+  } catch (err) {
+    res.status(500).json({ error: String(err) });
+  }
+});
+
 // ── Network & Hardware Wizard Routes ──────────────────────────
 app.get("/api/network/adapters", async (_req, res) => {
   try {
