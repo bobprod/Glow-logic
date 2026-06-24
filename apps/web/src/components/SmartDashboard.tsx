@@ -39,6 +39,7 @@ import VideoProjectionWindow from "./ui/VideoProjectionWindow";
 import { dmxEngine } from "../lib/dmxEngine";
 import { oscillatorDriver } from "../lib/oscillatorDriver";
 import OscillatorPanel from "./smart/OscillatorPanel";
+import MacrosPanel from "./smart/MacrosPanel";
 import { API_BASE } from "../lib/config";
 import { showAudioEngine } from "../lib/ShowAudioEngine";
 import { useOfflineReadiness } from "../hooks/useOfflineReadiness";
@@ -954,6 +955,11 @@ export default function SmartDashboard() {
           {/* Panneau Oscillateurs (LFO -> modulation DMX temps reel) */}
           <div className="overflow-hidden rounded-xl border border-white/5 bg-black/25">
             <OscillatorPanel />
+          </div>
+
+          {/* Panneau Macros (actions sur selection de fixtures) */}
+          <div className="overflow-hidden rounded-xl border border-white/5 bg-black/25">
+            <MacrosPanel />
           </div>
         </div>
 
