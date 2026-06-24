@@ -6,6 +6,8 @@
         "dev": "ts-node index.ts",
         "start": "ts-node index.ts",
         "test:api": "node -r ts-node/register/transpile-only tests/api-smoke.ts",
+        "test:field": "node -r ts-node/register/transpile-only tests/field-smoke.ts",
+        "test:dmx": "node -r ts-node/register/transpile-only tests/dmxRouter-smoke.ts",
         "typecheck": "tsc --noEmit"
     },
     "dependencies": {

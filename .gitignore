@@ -10,7 +10,10 @@ dist
 build
 .claude
 *.db
+*.db-shm
+*.db-wal
 apps/web/test-results
+reports/field/
 
 # Logs & temp files
 *.log

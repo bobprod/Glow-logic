@@ -135,7 +135,7 @@ export async function executeShowActions(actions: ShowActionInput[]): Promise<Sh
       payload,
     });
 
-    if (!safety.allowed) {
+    if (!safety.allowed && type !== "safety.validate") {
       results.push({
         type,
         success: false,
@@ -143,7 +143,7 @@ export async function executeShowActions(actions: ShowActionInput[]): Promise<Sh
         reason: safety.reason,
         dmxUpdates: [],
       });
-      continue;
+      break;
     }
 
     try {

@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useEffect } from "react";
+import React, { useCallback, useEffect, useState } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import { API_BASE } from "../../lib/config";
 import useStore from "../../store/useStore";
@@ -89,21 +89,7 @@ export default function DmxSetupWizard({ onClose, onSuccess }: DmxSetupWizardPro
   // Custom manual IP input fallback
   const [manualIpInput, setManualIpInput] = useState("2.0.0.10");
 
-  // Load adapters when reaching step 2
-  useEffect(() => {
-    if (step === 2) {
-      loadAdapters();
-    }
-  }, [step]);
-
-  // Load COM ports and nodes when reaching step 5
-  useEffect(() => {
-    if (step === 5) {
-      loadComPorts();
-    }
-  }, [step]);
-
-  const loadAdapters = async () => {
+  const loadAdapters = useCallback(async () => {
     setLoadingAdapters(true);
     try {
       const res = await fetch(`${API_BASE}/api/network/adapters`);
@@ -121,7 +107,7 @@ export default function DmxSetupWizard({ onClose, onSuccess }: DmxSetupWizardPro
     } finally {
       setLoadingAdapters(false);
     }
-  };
+  }, [setNetworkState]);
 
   const handleAutoConfigureIp = async () => {
     if (!selectedAdapter) return;
@@ -162,7 +148,7 @@ export default function DmxSetupWizard({ onClose, onSuccess }: DmxSetupWizardPro
     }
   };
 
-  const handleSearchNodes = async () => {
+  const handleSearchNodes = useCallback(async () => {
     setSearchingNodes(true);
     setSelectedNode(null);
     try {
@@ -180,9 +166,9 @@ export default function DmxSetupWizard({ onClose, onSuccess }: DmxSetupWizardPro
     } finally {
       setSearchingNodes(false);
     }
-  };
+  }, [setNetworkState]);
 
-  const loadComPorts = async () => {
+  const loadComPorts = useCallback(async () => {
     setLoadingComPorts(true);
     try {
       const res = await fetch(`${API_BASE}/api/dmx/ports`);
@@ -198,7 +184,21 @@ export default function DmxSetupWizard({ onClose, onSuccess }: DmxSetupWizardPro
     } finally {
       setLoadingComPorts(false);
     }
-  };
+  }, []);
+
+  // Load adapters when reaching step 2
+  useEffect(() => {
+    if (step === 2) {
+      loadAdapters();
+    }
+  }, [loadAdapters, step]);
+
+  // Load COM ports and nodes when reaching step 5
+  useEffect(() => {
+    if (step === 5) {
+      loadComPorts();
+    }
+  }, [loadComPorts, step]);
 
   const handleDiagnoseUsb = async () => {
     if (!selectedComPort) return;
@@ -223,7 +223,7 @@ export default function DmxSetupWizard({ onClose, onSuccess }: DmxSetupWizardPro
     if (step === 4) {
       handleSearchNodes();
     }
-  }, [step]);
+  }, [handleSearchNodes, step]);
 
   const handleFinalApply = async () => {
     try {

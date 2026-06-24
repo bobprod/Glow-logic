@@ -29,6 +29,7 @@ class UsbDmxService {
   private config: UsbDmxConfig = { enabled: false, portPath: "", universe: 1 };
   private isConnecting = false;
   private isFlushing = false; // guard against overlapping async flushes
+  private externalFlush = false;
   private connectionError: string | null = null;
 
   // -- Configuration ------------------------------------------------
@@ -64,6 +65,17 @@ class UsbDmxService {
       portPath: this.config.portPath,
       error: this.connectionError,
     };
+  }
+
+  setExternalFlush(enabled: boolean) {
+    this.externalFlush = enabled;
+    if (enabled) {
+      this.stopFlushLoop();
+    } else if (this.port?.isOpen) {
+      if (!this.externalFlush) {
+        this.startFlushLoop();
+      }
+    }
   }
 
   // -- Connection ---------------------------------------------------
@@ -196,6 +208,16 @@ class UsbDmxService {
   }
 
   // ── BREAK + MAB + Frame (required for FT232R / Enttec Open DMX) ─
+  async flushNow() {
+    if (this.isFlushing) return;
+    this.isFlushing = true;
+    try {
+      await this.flush();
+    } finally {
+      this.isFlushing = false;
+    }
+  }
+
   private async flush() {
     if (!this.port?.isOpen) return;
 

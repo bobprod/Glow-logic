@@ -329,7 +329,7 @@ export default function MiniOverlay({ nodes, className = "" }: MiniOverlayProps)
         <div className="flex items-center gap-1.5 min-w-0">
           <Move className="w-3.5 h-3.5 text-cyan-400/70" />
           <span className="text-[10px] font-black text-cyan-400 tracking-wider uppercase truncate">
-            {isMinimized ? "Live (Réduit)" : activeView === '3d' ? "3D Live Visualizer" : "2D Stage Plan"}
+            {isMinimized ? "Mini 3D" : activeView === '3d' ? "3D Live Visualizer" : "2D Stage Plan"}
           </span>
         </div>
         

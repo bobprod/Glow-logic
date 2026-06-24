@@ -1,6 +1,7 @@
 import { StateCreator } from 'zustand';
 import { API_BASE } from '../../lib/config';
 import { CURRENT_PROJECT_SCHEMA_VERSION, normalizeProjectState } from '../../lib/projectMigration';
+import { clearHistory } from '../history';
 
 export interface ProjectListing {
     id: number;
@@ -51,6 +52,7 @@ async function restoreFixtureGroupsSnapshot(groups: FixtureGroupSnapshot[] | und
 }
 
 function buildProjectStateSnapshot(state: any) {
+    const blackoutActive = Boolean(state.blackout || state.smartBlackout);
     return {
         version: CURRENT_PROJECT_SCHEMA_VERSION,
         nodes: state.nodes,
@@ -60,7 +62,12 @@ function buildProjectStateSnapshot(state: any) {
         smartZoneMappings: state.smartZoneMappings,
         smartWidgets: state.smartWidgets,
         smartPadColumns: state.smartPadColumns,
+        activePadPage: state.activePadPage,
+        smartPadViewMode: state.smartPadViewMode,
+        stagePlanHidden: state.stagePlanHidden,
         midiMappings: state.midiMappings,
+        dmxOutputs: state.dmxOutputs,
+        networkState: state.networkState,
         appMode: state.appMode,
         proView: state.proView,
         clips: state.clips,
@@ -73,11 +80,18 @@ function buildProjectStateSnapshot(state: any) {
         currentTrackIndex: state.currentTrackIndex,
         isPlaying: state.isPlaying,
         masterVolume: state.masterVolume,
+        masterDimmer: state.masterDimmer,
+        blackout: blackoutActive,
+        smartBlackout: blackoutActive,
         audioSource: state.audioSource,
+        dmxGroups: state.dmxGroups,
+        groupPresets: state.groupPresets,
         groupLevels: state.groupLevels,
         groupMutes: state.groupMutes,
         groupColors: state.groupColors,
         showLock: state.showLock,
+        laserArmed: state.laserArmed,
+        pyroArmed: state.pyroArmed,
         currentProjectName: state.currentProjectName,
     };
 }
@@ -131,6 +145,7 @@ export const createProjectSlice: StateCreator<any, [], [], ProjectSlice> = (set,
         try {
             const state = get();
             const fixtureGroups = await fetchFixtureGroupsSnapshot();
+            const blackoutActive = Boolean(state.blackout || state.smartBlackout);
             const projectData = {
                 version: CURRENT_PROJECT_SCHEMA_VERSION,
                 nodes: state.nodes,
@@ -140,6 +155,9 @@ export const createProjectSlice: StateCreator<any, [], [], ProjectSlice> = (set,
                 smartZoneMappings: state.smartZoneMappings,
                 smartWidgets: state.smartWidgets,
                 smartPadColumns: state.smartPadColumns,
+                activePadPage: state.activePadPage,
+                smartPadViewMode: state.smartPadViewMode,
+                stagePlanHidden: state.stagePlanHidden,
                 midiMappings: state.midiMappings,
                 dmxOutputs: state.dmxOutputs,
                 networkState: state.networkState,
@@ -156,9 +174,11 @@ export const createProjectSlice: StateCreator<any, [], [], ProjectSlice> = (set,
                 isPlaying: state.isPlaying,
                 masterVolume: state.masterVolume,
                 masterDimmer: state.masterDimmer,
-                blackout: state.blackout,
-                smartBlackout: state.smartBlackout,
+                blackout: blackoutActive,
+                smartBlackout: blackoutActive,
                 audioSource: state.audioSource,
+                dmxGroups: state.dmxGroups,
+                groupPresets: state.groupPresets,
                 groupLevels: state.groupLevels,
                 groupMutes: state.groupMutes,
                 groupColors: state.groupColors,
@@ -191,6 +211,7 @@ export const createProjectSlice: StateCreator<any, [], [], ProjectSlice> = (set,
             if (project && project.data) {
                 await restoreFixtureGroupsSnapshot(project.data.fixtureGroups);
                 const normalized = normalizeProjectState(project.data, get(), { projectName: project.name });
+                clearHistory();
                 set(normalized.state as any);
                 if (normalized.migrations.length > 0) {
                     get().addToast?.({
@@ -245,6 +266,7 @@ export const createProjectSlice: StateCreator<any, [], [], ProjectSlice> = (set,
         const snapshot = readShowSnapshots().find(s => s.id === id);
         if (!snapshot) return;
         const normalized = normalizeProjectState(snapshot.state, get());
+        clearHistory();
         set(normalized.state as any);
         get().addToast?.({
             type: 'success',

@@ -88,6 +88,16 @@ import {
 import { executeShowActions, type ShowActionInput } from "./services/showActions";
 import { diagnoseSystem } from "./services/anomalyDetector";
 import { buildProjectPackage, importProjectPackage } from "./services/projectPackage";
+import { outputHealth } from "./services/outputHealth";
+import {
+  ensureApiToken,
+  getAllowedOrigins,
+  isLoopback,
+  maskToken,
+  regenerateApiToken,
+  requireAuth,
+  requireSocketAuth,
+} from "./middleware/auth";
 
 const app = express();
 function getErrorMessage(error: unknown) {
@@ -119,12 +129,19 @@ process.on("unhandledRejection", (reason) => {
 });
 
 app.use(express.json({ limit: "10mb" })); // Essential for parsing project JSON data
-// CORS permissif pour le client Next.js (localhost:3000)
-app.use((_req, res, next) => {
-  res.header("Access-Control-Allow-Origin", "*");
+ensureApiToken();
+
+// CORS local explicite: accès tablette conserve via token, origines navigateur limitees.
+app.use((req, res, next) => {
+  const origin = req.headers.origin;
+  const allowedOrigins = getAllowedOrigins();
+  if (origin && allowedOrigins.includes(origin)) {
+    res.header("Access-Control-Allow-Origin", origin);
+  }
+  res.header("Vary", "Origin");
   res.header("Access-Control-Allow-Methods", "GET,POST,PUT,DELETE,OPTIONS");
   res.header("Access-Control-Allow-Headers", "Content-Type, Authorization");
-  if (_req.method === "OPTIONS") return res.sendStatus(204);
+  if (req.method === "OPTIONS") return res.sendStatus(204);
   next();
 });
 // Multer : upload d'image en memoire (max 10 Mo)
@@ -141,7 +158,55 @@ const upload = multer({
 
 const httpServer = createServer(app);
 const io = new Server(httpServer, {
-  cors: { origin: "*" },
+  cors: {
+    origin: (origin, callback) => {
+      if (!origin || getAllowedOrigins().includes(origin)) return callback(null, true);
+      return callback(new Error("origin_not_allowed"));
+    },
+  },
+});
+io.use(requireSocketAuth);
+
+function getDmxOutputStatus() {
+  return outputHealth.getSnapshot(dmxRouter.getOutputs());
+}
+
+function emitDmxOutputStatus() {
+  io.emit("dmx_output_status", getDmxOutputStatus());
+}
+
+outputHealth.onChange(emitDmxOutputStatus);
+
+app.get("/api/health", (_req, res) => {
+  res.json({ ok: true, service: "glow-logic-api" });
+});
+
+app.post("/api/auth/bootstrap", (req, res) => {
+  if (!isLoopback(req)) {
+    addSupportLog("AUTH", "Bootstrap token refuse hors loopback", "warning", {
+      ip: req.ip || req.socket.remoteAddress,
+    });
+    return res.status(403).json({ error: "loopback_required" });
+  }
+  const token = ensureApiToken();
+  return res.json({ token });
+});
+
+app.use("/api", (req, res, next) => {
+  if (req.method === "GET" && req.path === "/health") return next();
+  if (req.method === "POST" && req.path === "/auth/bootstrap") return next();
+  return requireAuth(req, res, next);
+});
+
+app.get("/api/auth/token", (_req, res) => {
+  const token = ensureApiToken();
+  res.json({ token, masked: maskToken(token), allowedOrigins: getAllowedOrigins() });
+});
+
+app.post("/api/auth/regenerate", (_req, res) => {
+  const token = regenerateApiToken();
+  io.disconnectSockets(true);
+  res.json({ token, masked: maskToken(token), allowedOrigins: getAllowedOrigins() });
 });
 
 // ── REST API — Settings (LLM keys, config) ───────────────────
@@ -275,7 +340,14 @@ app.post("/api/safety/role", (req, res) => {
     if (role !== "beginner" && role !== "expert" && role !== "admin") {
       return res.status(400).json({ error: "Role invalide" });
     }
-    res.json(setOperatorRole(role));
+    const state = setOperatorRole(role);
+    io.emit("safety_status", {
+      laserArmed: state.armed.laser,
+      pyroArmed: state.armed.pyro,
+      operatorRole: state.operatorRole,
+      dangerousPhysicalOutputsEnabled: state.dangerousPhysicalOutputsEnabled,
+    });
+    res.json(state);
   } catch (err: any) {
     addSupportLog("SAFETY", `Role update failed: ${err.message}`, "warning");
     res.status(400).json({ error: "Role safety impossible", details: err.message });
@@ -293,10 +365,17 @@ app.post("/api/safety/arm", (req, res) => {
     };
     const selectedHazard = hazard || type;
     if (!selectedHazard) return res.status(400).json({ error: "Hazard obligatoire" });
-    res.json(setHazardArmed(selectedHazard, Boolean(armed ?? state), confirmation));
+    const safetyState = setHazardArmed(selectedHazard, Boolean(armed ?? state), confirmation);
+    io.emit("safety_status", {
+      laserArmed: safetyState.armed.laser,
+      pyroArmed: safetyState.armed.pyro,
+      operatorRole: safetyState.operatorRole,
+      dangerousPhysicalOutputsEnabled: safetyState.dangerousPhysicalOutputsEnabled,
+    });
+    res.json(safetyState);
   } catch (err: any) {
     addSupportLog("SAFETY", `Arm update failed: ${err.message}`, "warning");
-    res.status(400).json({ error: "Armement impossible", details: err.message });
+    res.status(403).json({ error: "Armement impossible", details: err.message });
   }
 });
 
@@ -326,6 +405,13 @@ async function handleShowActionsRequest(req: express.Request, res: express.Respo
       for (const update of actionResult.dmxUpdates) {
         io.emit("dmx_sync", update);
       }
+    }
+    if (result.results.some((actionResult) => actionResult.blocked)) {
+      addSupportLog("SAFETY", "Show Action bloquee par Safety Gate", "warning", {
+        ip: req.ip || req.socket.remoteAddress,
+        route: req.path,
+      });
+      return res.status(403).json(result);
     }
     return res.status(result.ok ? 200 : 207).json(result);
   } catch (err: any) {
@@ -789,7 +875,7 @@ app.get("/api/fixtures/:id", (req, res) => {
 
 app.post("/api/fixtures", (req, res) => {
   try {
-    const { id, name, manufacturer, channels, notes, startAddress, modes } = req.body;
+    const { id, name, manufacturer, channels, notes, startAddress, modes, gridPosition } = req.body;
     if (!name || !Array.isArray(channels)) {
       return res.status(400).json({ error: "Nom et channels obligatoires" });
     }
@@ -798,6 +884,7 @@ app.post("/api/fixtures", (req, res) => {
       id ? Number(id) : undefined,
       startAddress ? Number(startAddress) : 1,
       Array.isArray(modes) ? modes : undefined,
+      gridPosition && typeof gridPosition === "object" ? gridPosition : undefined,
     );
     res.json({ id: savedId, success: true });
   } catch (error) {
@@ -1218,9 +1305,10 @@ app.post("/api/dmx/usb-config", (req, res) => {
       String(portPath || ""),
       parseInt(universe || "1", 10)
     );
-    // Auto-sync router: enable USB output as soon as dongle is connected
+    // Auto-sync router: enable serial outputs as soon as dongle is connected
     setTimeout(() => {
-      dmxRouter.setOutputs({ usbDmx: usbDmx.getStatus().connected });
+      const connected = usbDmx.getStatus().connected;
+      dmxRouter.setOutputs({ usbDmx: connected, python: connected });
     }, 500);
     res.json({ success: true, status: usbDmx.getStatus() });
   } catch (err) {
@@ -1288,7 +1376,7 @@ app.get("/api/qlc/ws-status", (_req, res) => {
 
 app.post("/api/qlc/ws-enable", (_req, res) => {
   qlcWs.enable();
-  dmxRouter.setOutputs({ qlcWs: true, qlcOsc: false, usbDmx: false });
+  dmxRouter.setOutputs({ qlcWs: true, qlcOsc: false, usbDmx: false, python: false });
   res.json({ success: true, status: qlcWs.getStatus() });
 });
 
@@ -1318,10 +1406,15 @@ app.get("/api/dmx/router", (_req, res) => {
   res.json(dmxRouter.getOutputs());
 });
 
+app.get("/api/dmx/output-status", (_req, res) => {
+  res.json(getDmxOutputStatus());
+});
+
 app.post("/api/dmx/router", (req, res) => {
   try {
     dmxRouter.setOutputs(req.body);
-    res.json({ success: true, outputs: dmxRouter.getOutputs() });
+    const outputs = dmxRouter.getOutputs();
+    res.json({ success: true, outputs, outputStatus: outputHealth.getSnapshot(outputs) });
   } catch (err) {
     res.status(500).json({ error: String(err) });
   }
@@ -1335,12 +1428,8 @@ app.post("/api/dmx/flush", (_req, res) => {
 
 // ── DMX Live State ──────────────────────────────────────────
 app.get("/api/dmx/live", (_req, res) => {
-  const channels: Record<number, number> = {};
-  const universe1 = (dmxRouter as any).channels as Map<number, number> | undefined;
-  if (universe1) {
-    universe1.forEach((v, k) => { channels[k] = v; });
-  }
-  res.json({ universe: 1, channels, timestamp: Date.now() });
+  const universe = 1;
+  res.json({ universe, channels: dmxRouter.getLiveUniverse(universe), timestamp: Date.now() });
 });
 
 // ── Scenes API ───────────────────────────────────────────────
@@ -1435,6 +1524,8 @@ io.on("connection", (socket) => {
 
   // ── PRO MODE: Nodal Canvas ─────────────────────────────
   // Reçoit les commandes DMX brutes depuis les noeuds React Flow
+  socket.emit("dmx_output_status", getDmxOutputStatus());
+
   socket.on(
     "dmx_update",
     (data: { universe: number; channel: number; value: number }) => {
@@ -1474,12 +1565,18 @@ io.on("connection", (socket) => {
 
 const PORT = Number(process.env.GLOW_SERVER_PORT || 3005);
 let serverStarted = false;
+let dmxOutputHeartbeat: ReturnType<typeof setInterval> | null = null;
 
 export function startServer(port = PORT) {
   if (serverStarted) return httpServer;
   serverStarted = true;
 
-  httpServer.listen(port, () => {
+  httpServer.listen(port, "0.0.0.0", () => {
+    if (!dmxOutputHeartbeat) {
+      dmxOutputHeartbeat = setInterval(emitDmxOutputStatus, 5000);
+      dmxOutputHeartbeat.unref?.();
+    }
+
     if (process.env.NODE_ENV === "test") {
       console.log(`Glow Logic API test server running on http://localhost:${port}`);
       return;
@@ -1493,9 +1590,15 @@ export function startServer(port = PORT) {
   const pythonDmxPort = getSetting("python_dmx_port") || getSetting("usb_dmx_port") || DEFAULT_PYTHON_DMX_PORT;
   usbDmx.updateConfig(false, "", 1); // Release the FTDI port for the Python bridge.
   pythonDmx.start(pythonDmxPort);
-  pythonDmx.on("ready", () => io.emit("dmx_bridge_status", { ready: true }));
+  pythonDmx.on("ready", () => {
+    dmxRouter.setOutputs({ python: true, usbDmx: false });
+    outputHealth.reportConfigChange();
+    io.emit("dmx_bridge_status", { ready: true });
+  });
   pythonDmx.on("error", (err) => {
     console.error("⚠️ [Python DMX Bridge Error]", err);
+    dmxRouter.setOutputs({ python: false });
+    outputHealth.reportError("python", err);
     io.emit("dmx_bridge_status", { ready: false, error: String(err) });
   });
 
@@ -1506,7 +1609,7 @@ export function startServer(port = PORT) {
   qlcEngine.on("claiming-device", () => {
     console.log(`[QLC Engine] Libération de ${pythonDmxPort} pour QLC+...`);
     usbDmx.updateConfig(false, "", 1);
-    dmxRouter.setOutputs({ usbDmx: false });
+    dmxRouter.setOutputs({ usbDmx: false, python: false });
   });
   // setImmediate(() => qlcEngine.start().catch(e => console.warn("[QLC Engine]", String(e))));
 

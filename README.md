@@ -48,6 +48,15 @@
 
 ---
 
+## Documentation avancee
+
+- [Guide developpeur](docs/DEVELOPER_GUIDE.md)
+- [Reference API](docs/API_REFERENCE.md)
+- [Guide bridge DMX](DMX_BRIDGE_GUIDE.md)
+- [Launcher Windows](LAUNCHER.md)
+
+---
+
 ## 🚀 Installation
 
 ### Prérequis

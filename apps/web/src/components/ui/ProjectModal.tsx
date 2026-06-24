@@ -177,6 +177,10 @@ function getImportChecks(pack: any) {
     ];
 }
 
+function resolveProjectBlackout(state: any) {
+    return Boolean(state?.blackout || state?.smartBlackout || false);
+}
+
 function normalizeImportedPack(rawPack: any) {
     const format = getPackFormat(rawPack);
     const validKind = rawPack?.kind === PROJECT_PACK_KIND || rawPack?.kind === LEGACY_PACK_KIND;
@@ -216,6 +220,9 @@ function normalizeImportedPack(rawPack: any) {
         currentProjectName: rawPack.name || 'Imported Glow Logic Show',
         ...rawPack.projectState,
     };
+    const blackoutActive = resolveProjectBlackout(projectState);
+    projectState.blackout = blackoutActive;
+    projectState.smartBlackout = blackoutActive;
 
     if (sourceVersion < 2) {
         migrations.push('Pack v1 normalise vers schema v2: manifest, valeurs par defaut et bibliotheque exportable.');
@@ -461,6 +468,7 @@ export const ProjectModal: React.FC<ProjectModalProps> = ({ onClose }) => {
 
     const handleExportPack = async () => {
         const state = useStore.getState();
+        const blackoutActive = resolveProjectBlackout(state);
         const { fixtureGroups, venueProfiles, libraryItems } = await refreshPackStats();
         const snapshots = readLocalSnapshots();
         const readiness = buildPackReadiness(state, {
@@ -527,8 +535,8 @@ export const ProjectModal: React.FC<ProjectModalProps> = ({ onClose }) => {
                 playlist: state.playlist?.map((track: any) => ({ ...track, fileUrl: '' })),
                 masterVolume: state.masterVolume,
                 masterDimmer: state.masterDimmer,
-                blackout: state.blackout,
-                smartBlackout: state.smartBlackout,
+                blackout: blackoutActive,
+                smartBlackout: blackoutActive,
                 groupLevels: state.groupLevels,
                 groupMutes: state.groupMutes,
                 groupColors: state.groupColors,
@@ -648,6 +656,7 @@ export const ProjectModal: React.FC<ProjectModalProps> = ({ onClose }) => {
                         <div className="flex gap-3">
                             <input
                                 type="text"
+                                aria-label="Nom du projet"
                                 value={projectName}
                                 onChange={(e) => setProjectName(e.target.value)}
                                 placeholder="Nom du projet..."
@@ -655,6 +664,7 @@ export const ProjectModal: React.FC<ProjectModalProps> = ({ onClose }) => {
                             />
                             <button
                                 onClick={handleSave}
+                                aria-label="Sauvegarder projet"
                                 disabled={isSaving || !projectName.trim()}
                                 className={`flex items-center gap-2 px-6 py-3 rounded-xl font-bold transition-all cursor-pointer ${saveSuccess
                                     ? 'bg-green-500 text-white'
@@ -988,6 +998,7 @@ export const ProjectModal: React.FC<ProjectModalProps> = ({ onClose }) => {
                                 availableProjects.map((project) => (
                                     <div
                                         key={project.id}
+                                        data-testid={`project-row-${project.id}`}
                                         className="group bg-white/[0.02] hover:bg-white/[0.05] border border-white/5 hover:border-white/10 rounded-2xl p-4 flex items-center justify-between transition-all cursor-pointer"
                                         onClick={() => handleLoad(project.id)}
                                     >

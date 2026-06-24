@@ -89,7 +89,7 @@ class QlcWsService {
       }
     });
 
-    ws.on('error', (err) => {
+    ws.on('error', (err: Error) => {
       // Only log once per reconnect cycle
       if (!this.reconnectTimer) {
         console.error(`⚠️  [QLC+ WS] ${err.message} — nouvelle tentative dans ${this.RECONNECT_MS / 1000}s`);
