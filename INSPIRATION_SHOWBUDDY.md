@@ -91,7 +91,8 @@ Concept du VST (oscillateurs calés sur le tempo/position du DAW). Version web :
 Aujourd'hui éparpillé : Show Lock + Edit Mode + MIDI Learn (header SmartDashboard), BPM/Tap (timeline), Blackout (Live). → **Une seule barre** partagée : Master dimmer · Blackout · BPM/Tap · Fade · Speed · MIDI Learn. Plus gros gain de cohérence.
 - **Branche** : `TopBar.tsx` + `AppShell.tsx`.
 
-### B2 — 🥈 Sélection unifiée visualiseur ↔ contrôles ↔ faders
+### B2 — ✅ LIVRÉ (2026-06-25, équipe d'agents) — Sélection unifiée visualiseur ↔ contrôles ↔ faders
+> Une seule source de vérité (`uiSlice.selectedFixtureIds`). Setters unifiés (`selectFixture`/`toggleFixtureSelection`) ; les writers 3D (`FixtureRenderer`), plan (`StagePlan`) et canvas (`AppShell`) écrivent tous le même état (multi-select Shift/Ctrl) ; tous les readers (Macros/Oscillator/SceneMask/FixtureController + surlignages) lisent ce tableau. Additif (interactions conservées). Comble la dette « 3 îlots ». Vérif : tsc 0, non-régression des 5 moteurs OK.
 Dans SBA, sélectionner dans le visualiseur pilote faders + contrôles context-sensitive. Chez nous, visualizer / canvas / FixtureController = îlots séparés. → **Sélection globale** dans le store, lue par toutes les vues.
 - **Branche** : `reactFlowSlice.ts` / un `selectionSlice`, `FixtureController.tsx`, `VisualizerView.tsx`.
 

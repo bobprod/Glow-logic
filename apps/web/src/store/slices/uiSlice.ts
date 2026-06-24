@@ -31,6 +31,10 @@ export interface UISlice {
     selectedFixtureIds: string[];
     setSelectedFixtureIds: (ids: string[]) => void;
     selectFixture: (id: string | null, options?: { openInspector?: boolean }) => void;
+    // Source de vérité unique pour la sélection : ces helpers évitent que chaque
+    // appelant (3D, plan, canvas, patch) ré-implémente sa propre logique toggle/clear.
+    toggleFixtureSelection: (id: string, additive?: boolean) => void;
+    clearFixtureSelection: () => void;
     selectedStageGroup: string | null;
     setSelectedStageGroup: (group: string | null) => void;
     isBottomPanelVisible: boolean;
@@ -90,6 +94,32 @@ export const createUISlice: StateCreator<UISlice, [], [], UISlice> = (set) => ({
         // qui disparaissait en mode Creator.
         ...(options?.openInspector ? { smartSidebarPanel: 'inspector' as const, isSidebarVisible: true } : {}),
     } : {
+        selectedFixtureId: null,
+        selectedFixtureIds: [],
+        selectedStageGroup: null,
+    }),
+    toggleFixtureSelection: (id, additive = true) => set((state) => {
+        // Mode additif (Shift/Ctrl) : ajoute/retire `id` de la sélection partagée.
+        if (additive) {
+            const exists = state.selectedFixtureIds.includes(id);
+            const nextIds = exists
+                ? state.selectedFixtureIds.filter((existing) => existing !== id)
+                : [...state.selectedFixtureIds, id];
+            return {
+                selectedFixtureIds: nextIds,
+                // Garde selectedFixtureId synchronisé (dernier sélectionné, ou null si vide).
+                selectedFixtureId: nextIds.length ? nextIds[nextIds.length - 1] : null,
+                selectedStageGroup: null,
+            };
+        }
+        // Mode simple : la sélection devient uniquement cette fixture.
+        return {
+            selectedFixtureId: id,
+            selectedFixtureIds: [id],
+            selectedStageGroup: null,
+        };
+    }),
+    clearFixtureSelection: () => set({
         selectedFixtureId: null,
         selectedFixtureIds: [],
         selectedStageGroup: null,
