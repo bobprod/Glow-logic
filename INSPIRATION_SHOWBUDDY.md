@@ -44,7 +44,9 @@ Fade par preset (override master), **selon le type de canal** : RGB/pan-tilt gli
 - **Comble** : timeline « show driver » + cas Setlist mains-libres ; débloque le B6 « waveform audio » différé du `PLAN_EXECUTION_TIMELINE.md`.
 - **Branche** : `apps/web/src/components/MacroTimeline.tsx`, `apps/web/src/lib/ShowAudioEngine.ts`.
 
-### A5 — Boutons Flash (momentané)
+### A5 — ✅ LIVRÉ (2026-06-24, équipe d'agents) — Boutons Flash (momentané)
+> `SmartPad.flash?: boolean`. `flashPadOn` snapshot les valeurs courantes (`dmxEngine.getChannel`) puis applique le pad (respecte le masque A2 + masterDimmer) ; `flashPadOff` restaure + purge (Map transitoire `flashSnapshots`). UI : toggle dans `PadConfigModal` + handlers `onPointerDown/Up/Leave` conditionnés à `pad.flash` dans `ScenePad`. Rétro-compat : flash absent = toggle inchangé. Vérif : tsc 0, test:unit + test:osc OK.
+
 Presse = preset activé, relâche = retour à l'état précédent. **Recette = preset masqué (juste blinder/strobe) + preset "off"**. Mappable MIDI. Blinder de foule, strobe, hazer à la demande.
 - **Dépend de A2 (masking).** Petit effort, fort impact busking.
 - **Branche** : `smartModeSlice.ts` (pads), MIDI learn existant.

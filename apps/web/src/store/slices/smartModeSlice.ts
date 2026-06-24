@@ -19,6 +19,9 @@ export type SmartPad = {
     // Channel masking (A2 contract): liste des canaux DMX 1..512 reellement appliques au chargement.
     // undefined/absent => TOUS les canaux s'appliquent (retro-compat). [] => AUCUN canal.
     enabledChannels?: number[];
+    // Flash (A5 contract): true => pad momentane (active au press, restaure au release).
+    // undefined/false => comportement actuel (toggle) INCHANGE.
+    flash?: boolean;
     // MIDI mapping
     midiNote: number;        // 0-127, -1 = not mapped
     midiChannel: number;     // 1-16
@@ -101,6 +104,11 @@ const LEGACY_SMART_WIDGET_IDS: Record<string, SmartWidgetType> = {
 const VALID_SMART_WIDGET_IDS = new Set<SmartWidgetType>(DEFAULT_WIDGETS.map((widget) => widget.id));
 let previewSavedGate: DmxOutputsConfig | null = null;
 const stagePlanSaveTimers = new Map<string, ReturnType<typeof setTimeout>>();
+
+// Flash (A5 contract): snapshot transitoire des valeurs DMX avant un flash momentane.
+// Vit HORS du state persiste (Map module-level keyee par sceneId).
+// flashPadOn capture { universe, channel, value } courants; flashPadOff restaure puis purge.
+const flashSnapshots = new Map<number, Array<{ universe: number; channel: number; value: number }>>();
 
 function resolveSmartWidgetId(id: unknown): SmartWidgetType | null {
     if (typeof id !== 'string') return null;
@@ -187,6 +195,7 @@ export function normalizeSmartPads(pads: unknown): SmartPad[] {
             dmxValues: pad.dmxValues,
             dmxCommands: pad.dmxCommands,
             enabledChannels: normalizeEnabledChannels(pad.enabledChannels),
+            flash: pad.flash === true ? true : undefined,
             midiNote: Number(pad.midiNote ?? -1),
             midiChannel: Number(pad.midiChannel || 1),
             gridCol: Number(pad.gridCol ?? slot % 4),
@@ -300,6 +309,10 @@ export interface SmartModeSlice {
     setSceneMask: (sceneId: number, channels: number[]) => void;
     clearSceneMask: (sceneId: number) => void;
     toggleSceneChannel: (sceneId: number, channel: number) => void;
+    // Flash (A5 contract): pad momentane
+    setPadFlash: (sceneId: number, flash: boolean) => void;
+    flashPadOn: (sceneId: number) => void;
+    flashPadOff: (sceneId: number) => void;
     // Widget layout
     smartWidgets: SmartWidget[];
     setSmartWidgets: (widgets: SmartWidget[]) => void;
@@ -526,6 +539,67 @@ export const createSmartModeSlice: StateCreator<SmartModeSlice, [], [], SmartMod
             });
         }
         set((state) => ({ smartPads: state.smartPads.map((pad) => pad.id === sceneId ? after : pad) }));
+    },
+    // Flash (A5 contract) — bascule le mode flash du pad. Meme pattern que setSceneMask (pushHistory).
+    setPadFlash: (sceneId, flash) => {
+        const before = get().smartPads.find((pad) => pad.id === sceneId);
+        if (!before) return;
+        const nextFlash = flash === true ? true : undefined;
+        if (before.flash === nextFlash) return;
+        const after = { ...before, flash: nextFlash };
+        if (!isReplayingHistory()) {
+            pushHistory({
+                label: `Mode flash ${nextFlash ? 'active' : 'desactive'}: ${before.name}`,
+                undo: () => set((state) => ({ smartPads: normalizeSmartPads(state.smartPads.map((pad) => pad.id === sceneId ? before : pad)) })),
+                redo: () => set((state) => ({ smartPads: normalizeSmartPads(state.smartPads.map((pad) => pad.id === sceneId ? after : pad)) })),
+            });
+        }
+        set((state) => ({ smartPads: state.smartPads.map((pad) => pad.id === sceneId ? after : pad) }));
+    },
+    // Flash (A5 contract) — PRESS: snapshot des valeurs courantes puis applique les valeurs du pad.
+    // Memes regles d'application que la branche d'activation de triggerSmartPad:
+    // filtre enabledChannels (A2), scaleValue (masterDimmer), dmxValues univers 1 + dmxCommands.
+    // N'altere PAS smartActiveScene.
+    flashPadOn: (sceneId) => {
+        const { smartPads: pads, masterDimmer } = get();
+        const pad = pads.find((p) => p.id === sceneId);
+        if (!pad) return;
+        const scaleValue = (value: number) => Math.round(Math.max(0, Math.min(255, value)) * (masterDimmer / 255));
+        const mask = pad.enabledChannels;
+        const isChannelEnabled = (channel: number) => mask === undefined || mask.includes(channel);
+        const snapshot: Array<{ universe: number; channel: number; value: number }> = [];
+        const applied = new Set<string>();
+        const captureAndApply = (universe: number, channel: number, value: number) => {
+            const key = `${universe}:${channel}`;
+            if (!applied.has(key)) {
+                applied.add(key);
+                snapshot.push({ universe, channel, value: dmxEngine.getChannel(universe, channel) });
+            }
+            dmxEngine.setChannel(universe, channel, value);
+        };
+        if (pad.dmxValues) {
+            Object.entries(pad.dmxValues).forEach(([chStr, val]) => {
+                const channel = Number(chStr);
+                if (!isChannelEnabled(channel)) return;
+                captureAndApply(1, channel, scaleValue(Number(val)));
+            });
+        }
+        if (pad.dmxCommands) {
+            pad.dmxCommands.forEach((command) => {
+                if (!isChannelEnabled(command.channel)) return;
+                captureAndApply(command.universe, command.channel, scaleValue(command.value));
+            });
+        }
+        flashSnapshots.set(sceneId, snapshot);
+    },
+    // Flash (A5 contract) — RELEASE: restaure les valeurs snapshot puis purge l'entree.
+    flashPadOff: (sceneId) => {
+        const snapshot = flashSnapshots.get(sceneId);
+        if (!snapshot) return;
+        snapshot.forEach(({ universe, channel, value }) => {
+            dmxEngine.setChannel(universe, channel, value, { source: 'manual' });
+        });
+        flashSnapshots.delete(sceneId);
     },
     smartWidgets: DEFAULT_WIDGETS,
     setSmartWidgets: (widgets) => set({ smartWidgets: normalizeSmartWidgets(widgets) }),

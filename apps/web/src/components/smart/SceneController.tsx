@@ -97,6 +97,19 @@ export default function SceneController({ variant = "sidebar", readonly = false 
     addToast,
   } = useStore();
 
+  // A5 contract: flash actions read with tolerant cast (provided by logic agent).
+  const flashActions = useStore(
+    (s) =>
+      s as unknown as {
+        setPadFlash?: (sceneId: number, flash: boolean) => void;
+        flashPadOn?: (sceneId: number) => void;
+        flashPadOff?: (sceneId: number) => void;
+      },
+  );
+  const setPadFlash = flashActions.setPadFlash;
+  const flashPadOn = flashActions.flashPadOn;
+  const flashPadOff = flashActions.flashPadOff;
+
   const [editing, setEditing] = useState<EditingState | null>(null);
   const [contextMenu, setContextMenu] = useState<ContextState>(null);
   const [template, setTemplate] = useState<"mariage" | "club" | "livevj">("mariage");
@@ -316,6 +329,9 @@ export default function SceneController({ variant = "sidebar", readonly = false 
                   editMode={effectiveEditMode}
                   readonly={isReadOnly}
                   performance={isPerformance}
+                  flash={pad.flash === true && !midiLearnMode}
+                  onFlashOn={() => flashPadOn?.(pad.id)}
+                  onFlashOff={() => flashPadOff?.(pad.id)}
                   onClick={() => handlePadClick(pad)}
                   onEdit={() => openEditModal(pad)}
                   onContextMenu={(event) => {
@@ -447,6 +463,8 @@ export default function SceneController({ variant = "sidebar", readonly = false 
           onClose={() => setEditing(null)}
           onDelete={editing.pad ? () => deletePad(editing.pad as SmartPad) : undefined}
           sceneId={editing.pad ? String(editing.pad.id) : undefined}
+          flash={editing.pad?.flash === true}
+          onToggleFlash={editing.pad ? (value) => setPadFlash?.(editing.pad!.id, value) : undefined}
         />
       )}
     </div>
@@ -461,6 +479,9 @@ function ScenePad({
   editMode,
   readonly,
   performance,
+  flash,
+  onFlashOn,
+  onFlashOff,
   onClick,
   onEdit,
   onContextMenu,
@@ -474,12 +495,28 @@ function ScenePad({
   editMode: boolean;
   readonly: boolean;
   performance: boolean;
+  flash: boolean;
+  onFlashOn: () => void;
+  onFlashOff: () => void;
   onClick: () => void;
   onEdit: () => void;
   onContextMenu: (event: React.MouseEvent) => void;
   onDragStart: (event: React.DragEvent) => void;
   onDrop: (event: React.DragEvent) => void;
 }) {
+  const [holding, setHolding] = useState(false);
+  const isFlashMode = flash && !readonly;
+  const handleFlashOn = () => {
+    if (!isFlashMode) return;
+    setHolding(true);
+    onFlashOn();
+  };
+  const handleFlashOff = () => {
+    if (!isFlashMode) return;
+    if (!holding) return;
+    setHolding(false);
+    onFlashOff();
+  };
   return (
     <div
       role="button"
@@ -504,16 +541,29 @@ function ScenePad({
         event.preventDefault();
         if (!readonly) onContextMenu(event);
       }}
-      onClick={onClick}
+      onClick={isFlashMode ? undefined : onClick}
+      onPointerDown={isFlashMode ? handleFlashOn : undefined}
+      onPointerUp={isFlashMode ? handleFlashOff : undefined}
+      onPointerLeave={isFlashMode ? handleFlashOff : undefined}
       onKeyDown={(event) => {
-        if (event.key === "Enter" || event.key === " ") onClick();
+        if (event.key !== "Enter" && event.key !== " ") return;
+        if (isFlashMode) {
+          if (!event.repeat) handleFlashOn();
+        } else {
+          onClick();
+        }
       }}
-      className={`group relative flex aspect-square ${performance ? "min-h-[108px] p-3 sm:min-h-[132px] lg:min-h-[150px]" : "min-h-16 p-2"} cursor-pointer flex-col justify-end overflow-hidden rounded-xl border transition-all ${
+      onKeyUp={(event) => {
+        if (isFlashMode && (event.key === "Enter" || event.key === " ")) handleFlashOff();
+      }}
+      className={`group relative flex aspect-square ${performance ? "min-h-[108px] p-3 sm:min-h-[132px] lg:min-h-[150px]" : "min-h-16 p-2"} ${isFlashMode ? "touch-none select-none" : ""} cursor-pointer flex-col justify-end overflow-hidden rounded-xl border transition-all ${
         learning
           ? "border-blue-400 bg-blue-500/20 shadow-[0_0_18px_rgba(59,130,246,0.55)] animate-pulse"
-          : active
-            ? "ring-2 ring-cyan-400 border-cyan-300 shadow-[0_0_20px_rgba(6,182,212,0.4)] animate-[pulse_var(--bpm-pulse-duration)_ease-in-out_infinite]"
-            : "border-white/10 hover:border-cyan-500/35"
+          : holding
+            ? "ring-2 ring-amber-300 border-amber-200 shadow-[0_0_22px_rgba(251,191,36,0.5)] scale-95"
+            : active
+              ? "ring-2 ring-cyan-400 border-cyan-300 shadow-[0_0_20px_rgba(6,182,212,0.4)] animate-[pulse_var(--bpm-pulse-duration)_ease-in-out_infinite]"
+              : "border-white/10 hover:border-cyan-500/35"
       }`}
     >
       <div className={`absolute inset-0 ${pad.color} ${active ? "opacity-35" : "opacity-25"}`} />
@@ -521,6 +571,14 @@ function ScenePad({
       {mapping && (
         <span className="absolute right-1.5 top-1.5 rounded bg-black/60 px-1 py-0.5 text-[8px] font-black text-blue-200">
           MIDI {mapping.data1}
+        </span>
+      )}
+      {pad.flash === true && (
+        <span
+          className={`absolute ${mapping ? "right-1.5 top-6" : "right-1.5 top-1.5"} flex items-center gap-0.5 rounded bg-black/60 px-1 py-0.5 text-[8px] font-black text-amber-300`}
+          title="Flash (momentane)"
+        >
+          <Zap className="h-2.5 w-2.5" />
         </span>
       )}
       {editMode && (
@@ -572,6 +630,8 @@ function PadConfigModal({
   onClose,
   onDelete,
   sceneId,
+  flash,
+  onToggleFlash,
 }: {
   name: string;
   setName: (name: string) => void;
@@ -587,6 +647,8 @@ function PadConfigModal({
   onClose: () => void;
   onDelete?: () => void;
   sceneId?: string;
+  flash?: boolean;
+  onToggleFlash?: (value: boolean) => void;
 }) {
   return (
     <div className="fixed inset-0 z-[150] flex items-center justify-center bg-black/80 p-4 backdrop-blur-md">
@@ -655,6 +717,31 @@ function PadConfigModal({
             />
           </div>
         </div>
+        {onToggleFlash && (
+          <button
+            type="button"
+            onClick={() => onToggleFlash(!flash)}
+            aria-pressed={flash === true}
+            className={`mb-5 flex w-full items-center justify-between gap-3 rounded-xl border px-3 py-3 text-left transition-colors ${
+              flash ? "border-amber-400/40 bg-amber-500/10" : "border-white/5 bg-black/30 hover:border-white/15"
+            }`}
+          >
+            <span className="flex items-center gap-2">
+              <Zap className={`h-4 w-4 ${flash ? "text-amber-300" : "text-slate-500"}`} />
+              <span className="flex flex-col">
+                <span className="text-[10px] font-black uppercase tracking-widest text-slate-300">Flash (momentane)</span>
+                <span className="text-[9px] font-semibold text-slate-500">Actif tant que le pad est maintenu</span>
+              </span>
+            </span>
+            <span
+              className={`relative h-5 w-9 shrink-0 rounded-full transition-colors ${flash ? "bg-amber-400" : "bg-slate-600"}`}
+            >
+              <span
+                className={`absolute top-0.5 h-4 w-4 rounded-full bg-white transition-all ${flash ? "left-4" : "left-0.5"}`}
+              />
+            </span>
+          </button>
+        )}
         {sceneId && (
           <div className="mb-5 max-h-72 overflow-hidden rounded-xl border border-white/5">
             <SceneMaskEditor sceneId={sceneId} />
