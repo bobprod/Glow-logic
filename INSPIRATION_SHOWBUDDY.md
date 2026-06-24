@@ -54,7 +54,8 @@ Presse = preset activé, relâche = retour à l'état précédent. **Recette = p
 - **Branche** : `smartModeSlice.ts` (pads), MIDI learn existant.
 
 ### A6 — ✅ LIVRÉ (2026-06-24, équipe d'agents) — Macros (raccourcis busking)
-> `lib/macrosEngine.ts` (NAMED_COLORS + `colorByName` + `linearSpread`, testé). `components/smart/MacrosPanel.tsx` (monté VJ deck) : presets couleur RGB/W, fan de dimmer (spread linéaire), center pan/tilt, blackout sélection — sur les projecteurs sélectionnés, via `dmxEngine.setChannel`. Purement additif. Vérif : tsc 0, test:macros OK, **rendu live confirmé**. Reste : Fan/Shapes pan-tilt via oscillateurs A1.
+> `lib/macrosEngine.ts` (NAMED_COLORS + `colorByName` + `linearSpread`, testé). `components/smart/MacrosPanel.tsx` (monté VJ deck) : presets couleur RGB/W, fan de dimmer (spread linéaire), center pan/tilt, blackout sélection — sur les projecteurs sélectionnés, via `dmxEngine.setChannel`. Purement additif. Vérif : tsc 0, test:macros OK, **rendu live confirmé**.
+> ✅ **SHAPES LIVRÉ** : section SHAPES (Cercle / Figure-8 / Sweep) sur pan-tilt des têtes sélectionnées, en créant des oscillateurs A1. Ajout d'un champ `phase` à `OscillatorConfig` (défaut 0, invariant) → cercle = pan/tilt déphasés de 90°. tsc 0, test:osc + non-régression OK.
 
 Menus : **Fan**, **Shapes** (cercles/figure-8 sur pan/tilt via oscillateurs), **Select** (auto-sélection pan/tilt), **Repeat last fixture**, **Global edits** (set front light pour tout le show), **Color set** (RGB → couleur nommée).
 - Accélère patch + programmation. SBA les stocke en `.py` (scriptable) — on peut commencer par un menu d'actions câblées.

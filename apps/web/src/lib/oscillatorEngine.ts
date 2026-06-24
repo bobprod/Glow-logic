@@ -21,6 +21,8 @@ export interface OscillatorConfig {
   shape: number;
   /** Valeur centrale 0..255 autour de laquelle l'onde oscille. */
   center: number;
+  /** Décalage de phase absolu 0..1 (défaut 0) ajouté au cycle avant fract(). */
+  phase?: number;
 }
 
 export const DEFAULT_OSC_CONFIG: OscillatorConfig = {
@@ -30,6 +32,7 @@ export const DEFAULT_OSC_CONFIG: OscillatorConfig = {
   chase: 0,
   shape: 0,
   center: 128,
+  phase: 0,
 };
 
 const TWO_PI = Math.PI * 2;
@@ -142,6 +145,7 @@ export function oscillatorValue(
   const cyclesPerSecond = (1 / (speedBars * secondsPerBar)) * speedMultiplier;
 
   let cycle = (opts.timeMs / 1000) * cyclesPerSecond;
+  cycle += clamp01(cfg.phase ?? 0);
   cycle += clamp01(cfg.chase) * (index / Math.max(1, count));
 
   const phase = fract(cycle);
