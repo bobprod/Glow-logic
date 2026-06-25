@@ -47,9 +47,18 @@ export default function LivePerformanceView() {
   }, [setLivePerformanceMode]);
 
   useEffect(() => {
+    // Memoriser l'etat precedent pour le restaurer a la sortie du live.
+    const prevState = useStore.getState();
+    const prevSmartEditMode = prevState.smartEditMode;
+    const prevSmartPadViewMode = prevState.smartPadViewMode;
     setSmartEditMode(false);
     setSmartPadViewMode("visual");
     void document.documentElement.requestFullscreen?.().catch(() => undefined);
+    return () => {
+      // Restaurer les valeurs forcees au montage (sinon session bloquee en lecture seule).
+      setSmartEditMode(prevSmartEditMode);
+      setSmartPadViewMode(prevSmartPadViewMode);
+    };
   }, [setSmartEditMode, setSmartPadViewMode]);
 
   useEffect(() => {
