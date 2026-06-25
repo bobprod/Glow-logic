@@ -17,7 +17,6 @@ import ArtNetOutNode from "./nodes/ArtNetOutNode";
 import LfoNode from "./nodes/LfoNode";
 import ColorPickerNode from "./nodes/ColorPickerNode";
 import FixtureNode from "./nodes/FixtureNode";
-import SmartSidebar from "./smart/SmartSidebar";
 
 import { Suspense, lazy } from "react";
 import TopBar from "./TopBar";
@@ -220,7 +219,6 @@ interface AppShellProps {
 export default function AppShell({ routeMode }: AppShellProps = {}) {
   const {
     appMode, setAppMode, proView, setProView,
-    isSidebarVisible,
     isBottomPanelVisible, setIsBottomPanelVisible,
     isRightPanelVisible, setIsRightPanelVisible,
     activeRightTab, setActiveRightTab,
@@ -505,7 +503,6 @@ export default function AppShell({ routeMode }: AppShellProps = {}) {
         )}
         {appMode === "creator" && (
           <div className="relative flex-1 flex overflow-hidden bg-[#07090e]">
-            {isSidebarVisible && <SmartSidebar />}
             {/* Main Workspace + Horizontal Bottom Panel */}
             <div className="flex-1 flex flex-col overflow-hidden relative min-w-0 h-full">
               {/* Central Viewport */}
@@ -594,28 +591,7 @@ export default function AppShell({ routeMode }: AppShellProps = {}) {
                 </div>
 
                 {/* Tab content wrapper */}
-                <div className="flex-1 min-h-0 overflow-y-auto custom-scrollbar p-3">
-                  {activeRightTab === "scenes" && (
-                    <div className="rounded-2xl border border-cyan-500/15 bg-cyan-500/[0.04] p-4">
-                      <p className="text-white text-xs font-black uppercase tracking-widest mb-2">
-                        Scenes dans la timeline
-                      </p>
-                      <p className="text-[11px] text-slate-400 font-semibold leading-relaxed">
-                        Le refactoring centralise les scenes dans la MacroTimeline. Utilisez l'onglet Scenes en bas d'ecran pour capturer, charger et arranger les looks.
-                      </p>
-                    </div>
-                  )}
-                  {activeRightTab === "cues" && (
-                    <div className="rounded-2xl border border-indigo-500/15 bg-indigo-500/[0.04] p-4">
-                      <p className="text-white text-xs font-black uppercase tracking-widest mb-2">
-                        Cues dans la timeline
-                      </p>
-                      <p className="text-[11px] text-slate-400 font-semibold leading-relaxed">
-                        Les cue lists et chasers sont maintenant accessibles dans la MacroTimeline pour garder une seule conduite d'arrangement.
-                      </p>
-                    </div>
-                  )}
-                </div>
+                <div className="flex-1 min-h-0 overflow-y-auto custom-scrollbar p-3" />
               </div>
             )}
 
