@@ -4,6 +4,7 @@ const {
   pixelColorAt,
   computePixelColors,
   hexToRgb,
+  renderPixelMapToCanvas,
   DEFAULT_PIXELMAP_CONFIG,
 } = require("../src/lib/pixelMapEngine");
 
@@ -132,6 +133,79 @@ assert.equal(DEFAULT_PIXELMAP_CONFIG.speed, 1);
   positions.forEach((p, i) => {
     assert.deepEqual(batch[i], pixelColorAt(cfg, 999, p.x, p.y), `batch[${i}] doit égaler pixelColorAt`);
   });
+}
+
+// (i) renderPixelMapToCanvas — garde défensive : ne throw pas avec ctx null/undefined
+//     ni avec des dimensions invalides (<=0, NaN, Infinity).
+{
+  const cfg = { type: "sweep", colorA: "#22d3ee", colorB: "#f43f5e", speed: 1, text: "HELLO", imageUrl: "blob:fake" };
+  assert.doesNotThrow(() => renderPixelMapToCanvas(null, cfg, 0, 100, 100), "ctx null => no-op");
+  assert.doesNotThrow(() => renderPixelMapToCanvas(undefined, cfg, 0, 100, 100), "ctx undefined => no-op");
+  // ctx minimal sans fillRect => garde (typeof fillRect !== 'function').
+  assert.doesNotThrow(() => renderPixelMapToCanvas({}, cfg, 0, 100, 100), "ctx sans fillRect => no-op");
+  // dimensions invalides avec un ctx mock complet => no-op silencieux.
+  const mockCtx = {
+    fillStyle: "",
+    font: "",
+    textAlign: "",
+    textBaseline: "",
+    lineWidth: 0,
+    strokeStyle: "",
+    fillRect() {},
+    drawImage() {},
+    strokeText() {},
+    fillText() {},
+    save() {},
+    restore() {},
+  };
+  for (const [w, h] of [[0, 100], [100, 0], [-5, 100], [100, -5], [NaN, 100], [100, Infinity]]) {
+    assert.doesNotThrow(() => renderPixelMapToCanvas(mockCtx, cfg, 0, w, h), `dim invalide (${w}x${h}) => no-op`);
+  }
+}
+
+// (j) renderPixelMapToCanvas — avec un ctx mock valide, dessine le champ (fillRect appelé)
+//     et n'altère pas la pureté de pixelColorAt.
+{
+  let fillRectCalls = 0;
+  let fillTextCalls = 0;
+  const mockCtx = {
+    fillStyle: "",
+    font: "",
+    textAlign: "",
+    textBaseline: "",
+    lineWidth: 0,
+    strokeStyle: "",
+    fillRect() { fillRectCalls++; },
+    drawImage() {},
+    strokeText() {},
+    fillText() { fillTextCalls++; },
+    save() {},
+    restore() {},
+  };
+  const cfg = { type: "sweep", colorA: "#000000", colorB: "#ffffff", speed: 1, text: "X" };
+  assert.doesNotThrow(() => renderPixelMapToCanvas(mockCtx, cfg, 123, 200, 150));
+  assert.ok(fillRectCalls > 0, "le champ de fond doit appeler fillRect (grille)");
+  assert.ok(fillTextCalls > 0, "le texte doit être dessiné si cfg.text fourni");
+}
+
+// (k) La config étendue (text/imageUrl) N'ALTÈRE PAS pixelColorAt :
+//     mêmes sorties qu'une config v1 sans ces champs, pour solid & sweep.
+{
+  for (const type of ["solid", "sweep"]) {
+    const base = { type, colorA: "#22d3ee", colorB: "#f43f5e", speed: 1.3 };
+    const extended = { ...base, text: "OVERLAY", imageUrl: "blob:whatever" };
+    for (let t = 0; t < 3000; t += 397) {
+      for (const x of [0, 0.25, 0.5, 0.77, 1]) {
+        for (const y of [0, 0.5, 1]) {
+          assert.deepEqual(
+            pixelColorAt(extended, t, x, y),
+            pixelColorAt(base, t, x, y),
+            `text/imageUrl ne doivent pas altérer pixelColorAt (${type}, t=${t}, x=${x}, y=${y})`,
+          );
+        }
+      }
+    }
+  }
 }
 
 console.log("pixelMapEngine tests passed");
