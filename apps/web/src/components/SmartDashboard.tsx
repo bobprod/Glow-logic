@@ -38,8 +38,10 @@ import ProceduralVjCanvas from "./ui/ProceduralVjCanvas";
 import VideoProjectionWindow from "./ui/VideoProjectionWindow";
 import { dmxEngine } from "../lib/dmxEngine";
 import { oscillatorDriver } from "../lib/oscillatorDriver";
+import { pixelMapDriver } from "../lib/pixelMapDriver";
 import OscillatorPanel from "./smart/OscillatorPanel";
 import MacrosPanel from "./smart/MacrosPanel";
+import PixelMapPanel from "./smart/PixelMapPanel";
 import { API_BASE } from "../lib/config";
 import { showAudioEngine } from "../lib/ShowAudioEngine";
 import { useOfflineReadiness } from "../hooks/useOfflineReadiness";
@@ -261,6 +263,21 @@ export default function SmartDashboard() {
     return () => {
       unsubscribe();
       oscillatorDriver.dispose();
+    };
+  }, []);
+
+  // Pilote du pixel-mapping -> sorties DMX (~40Hz). ADDITIF : n'ecrit sur le DMX
+  // que si pixelMap.enabled. INVARIANT : desactive => RIEN n'est emis.
+  useEffect(() => {
+    pixelMapDriver.configure(() => {
+      const state = useStore.getState();
+      return { pixelMap: state.pixelMap, fixtures: state.fixtures };
+    });
+    pixelMapDriver.sync();
+    const unsubscribe = useStore.subscribe(() => pixelMapDriver.sync());
+    return () => {
+      unsubscribe();
+      pixelMapDriver.dispose();
     };
   }, []);
 
@@ -960,6 +977,11 @@ export default function SmartDashboard() {
           {/* Panneau Macros (actions sur selection de fixtures) */}
           <div className="overflow-hidden rounded-xl border border-white/5 bg-black/25">
             <MacrosPanel />
+          </div>
+
+          {/* Panneau Pixel-Mapping (champ de couleur -> fixtures RGB temps reel) */}
+          <div className="overflow-hidden rounded-xl border border-white/5 bg-black/25">
+            <PixelMapPanel />
           </div>
         </div>
 

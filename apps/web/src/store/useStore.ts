@@ -19,6 +19,7 @@ import { createTimelineSlice, TimelineSlice } from "./slices/timelineSlice";
 import { createToastSlice, ToastSlice } from "./slices/toastSlice";
 import { createShowPlayerSlice, migrateGroupState, ShowPlayerSlice } from "./slices/showPlayerSlice";
 import { createOscillatorSlice, OscillatorSlice } from "./slices/oscillatorSlice";
+import { createPixelMapSlice, PixelMapSlice } from "./slices/pixelMapSlice";
 
 type StoreState = UISlice &
   MidiSlice &
@@ -28,7 +29,8 @@ type StoreState = UISlice &
   TimelineSlice &
   ToastSlice &
   ShowPlayerSlice &
-  OscillatorSlice;
+  OscillatorSlice &
+  PixelMapSlice;
 
 const useStore = create<StoreState>()(
   persist(
@@ -42,6 +44,7 @@ const useStore = create<StoreState>()(
       ...createToastSlice(set, get, api),
       ...createShowPlayerSlice(set, get, api),
       ...createOscillatorSlice(set, get, api),
+      ...createPixelMapSlice(set, get, api),
     }),
     {
       name: "glow-logic-storage",
@@ -101,6 +104,7 @@ const useStore = create<StoreState>()(
         resolumeClip: state.resolumeClip,
         resolumeOpacity: state.resolumeOpacity,
         oscillators: state.oscillators,
+        pixelMap: state.pixelMap,
       }),
       onRehydrateStorage: () => (rehydratedState) => {
         if (!rehydratedState) return;
