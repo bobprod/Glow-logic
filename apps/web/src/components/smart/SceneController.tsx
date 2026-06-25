@@ -3,6 +3,7 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
   Activity,
+  ArrowRight,
   AudioLines,
   Check,
   Copy,
@@ -17,6 +18,7 @@ import {
   Zap,
 } from "lucide-react";
 import useStore, { type SmartPad } from "../../store/useStore";
+import { padToClip } from "../../lib/sceneBridge";
 import SceneMaskEditor from "./SceneMaskEditor";
 
 const SCENE_COLORS = [
@@ -95,7 +97,11 @@ export default function SceneController({ variant = "sidebar", readonly = false 
     setMidiMapping,
     removeMidiMapping,
     addToast,
+    addClip,
   } = useStore();
+
+  // Bridge Pad -> Clip (Phase 3) : lecture tolérante du playhead courant.
+  const playheadMs = useStore((s) => s.playheadMs);
 
   // A5 contract: flash actions read with tolerant cast (provided by logic agent).
   const flashActions = useStore(
@@ -247,6 +253,13 @@ export default function SceneController({ variant = "sidebar", readonly = false 
   const startLearnForPad = (pad: SmartPad) => {
     setMidiLearnMode(true);
     setMidiLearnActiveControl(padControlId(pad.page, pad.slot));
+    setContextMenu(null);
+  };
+
+  const sendPadToTimeline = (pad: SmartPad) => {
+    const startTime = Number.isFinite(playheadMs) ? Math.max(0, Math.round(playheadMs)) : 0;
+    addClip({ id: `pad-${pad.id}-${Date.now()}`, ...padToClip(pad, { startTime }) });
+    addToast({ type: "success", message: "Pad envoyé vers la timeline", detail: pad.name });
     setContextMenu(null);
   };
 
@@ -450,6 +463,7 @@ export default function SceneController({ variant = "sidebar", readonly = false 
           <MenuItem icon={<Edit2 className="h-3.5 w-3.5" />} label="Editer" onClick={() => { openEditModal(contextMenu.pad); setContextMenu(null); }} />
           <MenuItem icon={<Copy className="h-3.5 w-3.5" />} label="Dupliquer" onClick={() => duplicatePad(contextMenu.pad)} />
           <MenuItem icon={<Music2 className="h-3.5 w-3.5" />} label="Assigner MIDI" onClick={() => startLearnForPad(contextMenu.pad)} />
+          <MenuItem icon={<ArrowRight className="h-3.5 w-3.5" />} label="Envoyer vers Timeline" onClick={() => sendPadToTimeline(contextMenu.pad)} />
           <MenuItem danger icon={<Trash2 className="h-3.5 w-3.5" />} label="Supprimer" onClick={() => deletePad(contextMenu.pad)} />
         </div>
       )}
@@ -472,6 +486,7 @@ export default function SceneController({ variant = "sidebar", readonly = false 
           sceneId={editing.pad ? String(editing.pad.id) : undefined}
           flash={editing.pad?.flash === true}
           onToggleFlash={editing.pad ? (value) => setPadFlash?.(editing.pad!.id, value) : undefined}
+          onSendToTimeline={editing.pad ? () => { sendPadToTimeline(editing.pad as SmartPad); setEditing(null); } : undefined}
         />
       )}
     </div>
@@ -639,6 +654,7 @@ function PadConfigModal({
   sceneId,
   flash,
   onToggleFlash,
+  onSendToTimeline,
 }: {
   name: string;
   setName: (name: string) => void;
@@ -656,6 +672,7 @@ function PadConfigModal({
   sceneId?: string;
   flash?: boolean;
   onToggleFlash?: (value: boolean) => void;
+  onSendToTimeline?: () => void;
 }) {
   return (
     <div className="fixed inset-0 z-[150] flex items-center justify-center bg-black/80 p-4 backdrop-blur-md">
@@ -753,6 +770,17 @@ function PadConfigModal({
           <div className="mb-5 max-h-72 overflow-hidden rounded-xl border border-white/5">
             <SceneMaskEditor sceneId={sceneId} />
           </div>
+        )}
+        {onSendToTimeline && (
+          <button
+            type="button"
+            onClick={onSendToTimeline}
+            title="Créer un clip Timeline depuis ce pad"
+            className="mb-3 flex w-full items-center justify-center gap-2 rounded-xl border border-cyan-500/30 bg-cyan-500/10 px-3 py-3 text-xs font-black text-cyan-300 transition-colors hover:bg-cyan-500/20"
+          >
+            <ArrowRight className="h-4 w-4" />
+            Envoyer vers Timeline
+          </button>
         )}
         <div className="flex gap-2">
           {onDelete && (
