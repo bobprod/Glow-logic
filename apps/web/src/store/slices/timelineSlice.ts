@@ -84,6 +84,15 @@ export interface TimelineSlice {
   zoom: number; // facteur zoom (1 = vue complète)
   viewStart: number; // ms visible début
   trackSequences: Record<string, { clips: TimelineClip[], markers: CueMarker[], automationTracks?: AutomationTrack[], duration: number }>;
+  /**
+   * Inter-morceau marker clipboard (B5). Stores raw copies of the selected markers
+   * (absolute time at copy moment). The relative-offset / playhead positioning transform
+   * stays in MacroTimeline (A4 behaviour). Living in the store means the clipboard SURVIVES
+   * a trackSequences save/load (song switch), since loadActiveTimeline only swaps
+   * clips/markers/automationTracks/duration and never touches markerClipboard.
+   * Transient de session: non persisté (voir partialize côté store si persist actif).
+   */
+  markerClipboard: CueMarker[];
 
   addClip: (clip: TimelineClip) => void;
   updateClip: (id: string, updates: Partial<TimelineClip>) => void;
@@ -94,6 +103,7 @@ export interface TimelineSlice {
   updateMarker: (id: string, updates: Partial<CueMarker>) => void;
   deleteMarker: (id: string) => void;
   addMarkers: (markers: CueMarker[]) => void;
+  setMarkerClipboard: (markers: CueMarker[]) => void;
   updateMarkers: (updates: Array<{ id: string; changes: Partial<CueMarker> }>) => void;
   moveMarkers: (ids: string[], deltaMs: number) => void;
   deleteMarkers: (ids: string[]) => void;
@@ -126,6 +136,7 @@ export const createTimelineSlice: StateCreator<TimelineSlice, [], [], TimelineSl
   zoom: 1,
   viewStart: 0,
   trackSequences: {},
+  markerClipboard: [],
 
   addClip: (clip) => {
     const before = get().clips;
@@ -271,6 +282,9 @@ export const createTimelineSlice: StateCreator<TimelineSlice, [], [], TimelineSl
     }
     set({ markers: after });
   },
+  setMarkerClipboard: (markers) =>
+    // Copie défensive (snapshot immuable) — pas d'historique (action de presse-papier, non destructive).
+    set({ markerClipboard: markers.map((marker) => ({ ...marker })) }),
   updateMarkers: (updates) => {
     if (updates.length === 0) return;
     const before = get().markers;

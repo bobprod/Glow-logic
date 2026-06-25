@@ -227,6 +227,7 @@ export default function MacroTimeline() {
         addClip, updateClip, deleteClip,
         markers, addMarker, updateMarker, deleteMarker,
         addMarkers, moveMarkers, deleteMarkers,
+        markerClipboard, setMarkerClipboard,
         automationTracks,
         addAutomationTrack,
         updateAutomationTrack,
@@ -291,7 +292,10 @@ export default function MacroTimeline() {
     // ── Group marker editing (A4 — additif) ──
     // selectedMarkerIds : sélection de groupe locale. Vide => comportement single inchangé.
     const [selectedMarkerIds, setSelectedMarkerIds] = useState<Set<string>>(new Set());
-    const [markerClipboard, setMarkerClipboard] = useState<CueMarker[]>([]);
+    // markerClipboard + setMarkerClipboard viennent DU STORE (timelineSlice, B5) afin de
+    // SURVIVRE au changement de morceau (loadActiveTimeline ne touche pas markerClipboard).
+    // L'ancien state local A4 est remplacé : la copie/colle reste identique, mais le presse-papier
+    // persiste désormais après un switch de song.
     // Box-select (Ctrl/Cmd+drag sur règle, zone vide) : intervalle de temps en ms.
     const [markerBox, setMarkerBox] = useState<{ startMs: number; currentMs: number } | null>(null);
     // Drag de groupe : ancre = id tiré + temps initial, et flag duplication.
