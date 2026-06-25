@@ -93,6 +93,10 @@ export interface TimelineSlice {
   addMarker: (marker: CueMarker) => void;
   updateMarker: (id: string, updates: Partial<CueMarker>) => void;
   deleteMarker: (id: string) => void;
+  addMarkers: (markers: CueMarker[]) => void;
+  updateMarkers: (updates: Array<{ id: string; changes: Partial<CueMarker> }>) => void;
+  moveMarkers: (ids: string[], deltaMs: number) => void;
+  deleteMarkers: (ids: string[]) => void;
   addAutomationTrack: (track: AutomationTrack) => void;
   updateAutomationTrack: (id: string, updates: Partial<AutomationTrack>) => void;
   deleteAutomationTrack: (id: string) => void;
@@ -243,6 +247,86 @@ export const createTimelineSlice: StateCreator<TimelineSlice, [], [], TimelineSl
     if (!isReplayingHistory()) {
       pushHistory({
         label: `Marker supprime: ${deleted.name}`,
+        undo: () => set({ markers: before }),
+        redo: () => set({ markers: after }),
+      });
+    }
+    set({ markers: after });
+  },
+
+  addMarkers: (markers) => {
+    if (markers.length === 0) return;
+    const before = get().markers;
+    const sanitized = markers.map((marker) => ({
+      ...marker,
+      time: Math.max(0, marker.time),
+    }));
+    const after = [...before, ...sanitized];
+    if (!isReplayingHistory()) {
+      pushHistory({
+        label: `${sanitized.length} markers ajoutes`,
+        undo: () => set({ markers: before }),
+        redo: () => set({ markers: after }),
+      });
+    }
+    set({ markers: after });
+  },
+  updateMarkers: (updates) => {
+    if (updates.length === 0) return;
+    const before = get().markers;
+    const changeById = new Map(updates.map((entry) => [entry.id, entry.changes]));
+    let touched = false;
+    const after = before.map((marker) => {
+      const changes = changeById.get(marker.id);
+      if (!changes) return marker;
+      touched = true;
+      const next = { ...marker, ...changes };
+      if (changes.time !== undefined) next.time = Math.max(0, changes.time);
+      return next;
+    });
+    if (!touched) return;
+    const ids = updates.map((entry) => entry.id).sort();
+    if (!isReplayingHistory()) {
+      pushHistory({
+        label: `${ids.length} markers modifies`,
+        coalesceKey: `marker-bulk:${ids.join(',')}`,
+        undo: () => set({ markers: before }),
+        redo: () => set({ markers: after }),
+      });
+    }
+    set({ markers: after });
+  },
+  moveMarkers: (ids, deltaMs) => {
+    if (ids.length === 0) return;
+    const before = get().markers;
+    const idSet = new Set(ids);
+    let touched = false;
+    const after = before.map((marker) => {
+      if (!idSet.has(marker.id)) return marker;
+      touched = true;
+      return { ...marker, time: Math.max(0, marker.time + deltaMs) };
+    });
+    if (!touched) return;
+    const sortedIds = [...ids].sort();
+    if (!isReplayingHistory()) {
+      pushHistory({
+        label: `${ids.length} markers deplaces`,
+        coalesceKey: `marker-bulk:${sortedIds.join(',')}`,
+        undo: () => set({ markers: before }),
+        redo: () => set({ markers: after }),
+      });
+    }
+    set({ markers: after });
+  },
+  deleteMarkers: (ids) => {
+    if (ids.length === 0) return;
+    const before = get().markers;
+    const idSet = new Set(ids);
+    const after = before.filter((marker) => !idSet.has(marker.id));
+    if (after.length === before.length) return;
+    if (!isReplayingHistory()) {
+      pushHistory({
+        label: `${before.length - after.length} markers supprimes`,
         undo: () => set({ markers: before }),
         redo: () => set({ markers: after }),
       });

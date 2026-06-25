@@ -7,7 +7,7 @@ import { dmxEngine } from '../lib/dmxEngine';
 import { showAudioEngine } from '../lib/ShowAudioEngine';
 import { startCrossfade, isContinuousChannel, type CrossfadeTarget } from '../lib/crossfadeEngine';
 import useStore from '../store/useStore';
-import { AutomationChannelType, AutomationEasing, AutomationTrack, TimelineClip } from '../store/slices/timelineSlice';
+import { AutomationChannelType, AutomationEasing, AutomationTrack, CueMarker, TimelineClip } from '../store/slices/timelineSlice';
 import WaveformView from './timeline/WaveformView';
 import SceneClipPanel from './timeline/SceneClipPanel';
 import CueClipPanel from './timeline/CueClipPanel';
@@ -226,6 +226,7 @@ export default function MacroTimeline() {
         clips, duration, zoom,
         addClip, updateClip, deleteClip,
         markers, addMarker, updateMarker, deleteMarker,
+        addMarkers, moveMarkers, deleteMarkers,
         automationTracks,
         addAutomationTrack,
         updateAutomationTrack,
@@ -283,9 +284,19 @@ export default function MacroTimeline() {
     const [resizingClipId, setResizingClipId] = useState<string | null>(null);
 
     // Ruler interaction
-    const [rulerDragMode, setRulerDragMode] = useState<'playhead' | 'loop' | null>(null);
+    const [rulerDragMode, setRulerDragMode] = useState<'playhead' | 'loop' | 'box' | null>(null);
     const [loopAnchorMs, setLoopAnchorMs] = useState(0);
     const [draggingMarkerId, setDraggingMarkerId] = useState<string | null>(null);
+
+    // ── Group marker editing (A4 — additif) ──
+    // selectedMarkerIds : sélection de groupe locale. Vide => comportement single inchangé.
+    const [selectedMarkerIds, setSelectedMarkerIds] = useState<Set<string>>(new Set());
+    const [markerClipboard, setMarkerClipboard] = useState<CueMarker[]>([]);
+    // Box-select (Ctrl/Cmd+drag sur règle, zone vide) : intervalle de temps en ms.
+    const [markerBox, setMarkerBox] = useState<{ startMs: number; currentMs: number } | null>(null);
+    // Drag de groupe : ancre = id tiré + temps initial, et flag duplication.
+    const groupDragRef = useRef<{ anchorId: string; anchorStartMs: number; ids: string[]; duplicate: boolean; dupIds: string[] | null; lastDelta: number } | null>(null);
+    const [markerGroupDragActive, setMarkerGroupDragActive] = useState(false);
 
 
     // Resize handle
@@ -556,9 +567,55 @@ export default function MacroTimeline() {
         activeDmxClipsRef.current = newActiveDmxClipIds;
     }, [elapsed, clips, isPlaying, automationTracks, fixtures]);
 
+    // ── Group MARKER keyboard shortcuts (A4) — prioritaire si markers selectionnes ──
+    useEffect(() => {
+        const handler = (e: KeyboardEvent) => {
+            const tag = (document.activeElement as HTMLElement)?.tagName;
+            if (tag === 'INPUT' || tag === 'TEXTAREA') return;
+            // Echap : deselection (toujours dispo des qu'il y a une selection).
+            if (e.key === 'Escape' && selectedMarkerIds.size > 0) {
+                setSelectedMarkerIds(new Set());
+                return;
+            }
+            if (selectedMarkerIds.size === 0) return;
+            const ids = Array.from(selectedMarkerIds);
+            // Suppr / Backspace => deleteMarkers (1 undo).
+            if (e.key === 'Delete' || e.key === 'Backspace') {
+                e.preventDefault();
+                deleteMarkers(ids);
+                setSelectedMarkerIds(new Set());
+                return;
+            }
+            // Ctrl/Cmd+C => copie des marqueurs selectionnes.
+            if ((e.ctrlKey || e.metaKey) && (e.key === 'c' || e.key === 'C')) {
+                e.preventDefault();
+                setMarkerClipboard(markers.filter((m) => selectedMarkerIds.has(m.id)));
+                return;
+            }
+            // Ctrl/Cmd+V => colle au playhead (offsets relatifs au 1er), 1 undo via addMarkers.
+            if ((e.ctrlKey || e.metaKey) && (e.key === 'v' || e.key === 'V')) {
+                if (markerClipboard.length === 0) return;
+                e.preventDefault();
+                const minTime = Math.min(...markerClipboard.map((m) => m.time));
+                const stamp = Date.now();
+                const pasted = markerClipboard.map((m, i) => ({
+                    ...m,
+                    id: `mkr-${stamp}-${i}-${Math.random().toString(36).slice(2, 6)}`,
+                    time: Math.max(0, Math.min(m.time - minTime + elapsed, duration)),
+                }));
+                addMarkers(pasted);
+                setSelectedMarkerIds(new Set(pasted.map((m) => m.id)));
+            }
+        };
+        window.addEventListener('keydown', handler);
+        return () => window.removeEventListener('keydown', handler);
+    }, [selectedMarkerIds, markerClipboard, markers, deleteMarkers, addMarkers, elapsed, duration]);
+
     // ── Multi-select keyboard shortcuts ────────────────────────
     useEffect(() => {
         const handler = (e: KeyboardEvent) => {
+            // Si des marqueurs sont selectionnes, ils ont la priorite (handler dedie ci-dessus).
+            if (selectedMarkerIds.size > 0) return;
             if (selectedClipIds.length === 0 && clipboard.length === 0) return;
             const tag = (document.activeElement as HTMLElement)?.tagName;
             if (tag === 'INPUT' || tag === 'TEXTAREA') return;
@@ -583,7 +640,7 @@ export default function MacroTimeline() {
         };
         window.addEventListener('keydown', handler);
         return () => window.removeEventListener('keydown', handler);
-    }, [selectedClipIds, clipboard, clips, deleteClip, addClip, elapsed]);
+    }, [selectedClipIds, clipboard, clips, deleteClip, addClip, elapsed, selectedMarkerIds]);
 
     // ── Playback helpers ───────────────────────────────────────
     const handlePlayPause = useCallback(() => {
@@ -717,6 +774,13 @@ export default function MacroTimeline() {
             return;
         }
         const ms = getRulerMs(e);
+        if (e.ctrlKey || e.metaKey) {
+            // Ctrl/Cmd+drag (zone vide) → box-select de marqueurs (geste libre sur la règle)
+            setMarkerBox({ startMs: ms, currentMs: ms });
+            setSelectedMarkerIds(new Set());
+            setRulerDragMode('box');
+            return;
+        }
         if (e.altKey) {
             // Alt+drag → loop region
             setRulerDragMode('loop');
@@ -744,9 +808,21 @@ export default function MacroTimeline() {
             setLoopStart(Math.min(ms, loopAnchorMs));
             setLoopEnd(Math.max(ms, loopAnchorMs));
         }
-    }, [rulerDragMode, pxToMs, duration, loopAnchorMs]);
+        if (rulerDragMode === 'box') {
+            setMarkerBox((prev) => {
+                if (!prev) return prev;
+                const lo = Math.min(prev.startMs, ms);
+                const hi = Math.max(prev.startMs, ms);
+                setSelectedMarkerIds(new Set(markers.filter((mk) => mk.time >= lo && mk.time <= hi).map((mk) => mk.id)));
+                return { ...prev, currentMs: ms };
+            });
+        }
+    }, [rulerDragMode, pxToMs, duration, loopAnchorMs, markers]);
 
-    const handleRulerMouseUp = useCallback(() => { setRulerDragMode(null); }, []);
+    const handleRulerMouseUp = useCallback(() => {
+        setRulerDragMode(null);
+        setMarkerBox(null);
+    }, []);
 
     useEffect(() => {
         if (rulerDragMode) {
@@ -769,6 +845,34 @@ export default function MacroTimeline() {
             window.removeEventListener('mouseup', handleUp);
         };
     }, [draggingMarkerId, getRulerMsFromClientX, updateMarker]);
+
+    // ── Group / duplicate marker drag (A4) ──
+    // Pilote par groupDragRef. moveMarkers applique un delta unique a tous les ids
+    // selectionnes (1 seul undo via coalesceKey du store). Snap calcule cote UI.
+    useEffect(() => {
+        if (!markerGroupDragActive) return;
+        const handleMove = (event: MouseEvent) => {
+            const g = groupDragRef.current;
+            if (!g) return;
+            const newAnchorMs = getRulerMsFromClientX(event.clientX);
+            const delta = newAnchorMs - g.anchorStartMs;
+            // ids cibles : copies si duplication, sinon la selection d'origine.
+            const targetIds = g.duplicate && g.dupIds ? g.dupIds : g.ids;
+            // Delta incrementiel (moveMarkers travaille sur l'etat courant).
+            moveMarkers(targetIds, delta - g.lastDelta);
+            g.lastDelta = delta;
+        };
+        const handleUp = () => {
+            groupDragRef.current = null;
+            setMarkerGroupDragActive(false);
+        };
+        window.addEventListener('mousemove', handleMove);
+        window.addEventListener('mouseup', handleUp);
+        return () => {
+            window.removeEventListener('mousemove', handleMove);
+            window.removeEventListener('mouseup', handleUp);
+        };
+    }, [markerGroupDragActive, getRulerMsFromClientX, moveMarkers]);
 
     // ── Clip drag ──────────────────────────────────────────────
     const handleClipDragStart = (e: React.DragEvent, clip: TimelineClip) => {
@@ -1328,6 +1432,18 @@ export default function MacroTimeline() {
                                 />
                             )}
 
+                            {/* Box-select region (Ctrl/Cmd+drag) */}
+                            {markerBox && (() => {
+                                const a = msToPct(Math.min(markerBox.startMs, markerBox.currentMs));
+                                const b = msToPct(Math.max(markerBox.startMs, markerBox.currentMs));
+                                return (
+                                    <div
+                                        className="absolute top-0 bottom-0 bg-yellow-400/15 border-x border-yellow-400/50 pointer-events-none z-30"
+                                        style={{ left: `${a}%`, width: `${Math.max(0, b - a)}%` }}
+                                    />
+                                );
+                            })()}
+
                             {/* Tick marks */}
                             {Array.from({ length: Math.floor(viewDuration / tickIntervalMs) + 2 }).map((_, i) => {
                                 const tickMs = Math.ceil(viewStart / tickIntervalMs) * tickIntervalMs + i * tickIntervalMs;
@@ -1345,15 +1461,60 @@ export default function MacroTimeline() {
                             {markers.map(m => {
                                 const pct = msToPct(m.time);
                                 if (pct < -1 || pct > 101) return null;
+                                const isSelected = selectedMarkerIds.has(m.id);
                                 return (
                                     <div
                                         key={m.id}
-                                        className="absolute top-0 flex flex-col items-center group/marker z-10 cursor-ew-resize"
+                                        className={`absolute top-0 flex flex-col items-center group/marker z-10 cursor-ew-resize ${isSelected ? 'ring-1 ring-yellow-400/80 rounded-sm bg-yellow-400/10' : ''}`}
                                         style={{ left: `${pct}%` }}
                                         onMouseDown={(event) => {
                                             if ((event.target as HTMLElement).closest('button')) return;
                                             event.preventDefault();
                                             event.stopPropagation();
+                                            // Shift+clic = toggle selection (pas de drag).
+                                            if (event.shiftKey) {
+                                                setSelectedMarkerIds((prev) => {
+                                                    const next = new Set(prev);
+                                                    if (next.has(m.id)) next.delete(m.id); else next.add(m.id);
+                                                    return next;
+                                                });
+                                                return;
+                                            }
+                                            const inGroup = selectedMarkerIds.has(m.id) && selectedMarkerIds.size > 1;
+                                            const duplicate = event.altKey;
+                                            // Drag de GROUPE (marqueur deja selectionne dans un groupe), ou DUPLICATION (Alt) :
+                                            if (inGroup || duplicate) {
+                                                const ids = (selectedMarkerIds.has(m.id) && selectedMarkerIds.size > 0)
+                                                    ? Array.from(selectedMarkerIds)
+                                                    : [m.id];
+                                                let dupIds: string[] | null = null;
+                                                if (duplicate) {
+                                                    // Cree des copies a la meme position, qui suivront le drag.
+                                                    const stamp = Date.now();
+                                                    const copies = ids
+                                                        .map((id) => markers.find((mk) => mk.id === id))
+                                                        .filter((mk): mk is CueMarker => !!mk)
+                                                        .map((mk, i) => ({
+                                                            ...mk,
+                                                            id: `mkr-${stamp}-${i}-${Math.random().toString(36).slice(2, 6)}`,
+                                                        }));
+                                                    dupIds = copies.map((c) => c.id);
+                                                    addMarkers(copies);
+                                                    setSelectedMarkerIds(new Set(dupIds));
+                                                }
+                                                groupDragRef.current = {
+                                                    anchorId: m.id,
+                                                    anchorStartMs: m.time,
+                                                    ids,
+                                                    duplicate,
+                                                    dupIds,
+                                                    lastDelta: 0,
+                                                };
+                                                setMarkerGroupDragActive(true);
+                                                return;
+                                            }
+                                            // Sinon : selection simple + drag single (comportement inchange).
+                                            if (!selectedMarkerIds.has(m.id)) setSelectedMarkerIds(new Set([m.id]));
                                             setDraggingMarkerId(m.id);
                                         }}
                                         onDoubleClick={(event) => {
@@ -1654,7 +1815,7 @@ export default function MacroTimeline() {
 
                     {/* Hints */}
                     <p className="text-[8px] text-slate-600 mt-1 flex-shrink-0">
-                        Clic règle = playhead · Clic droit = marker · Alt+drag = loop · Double-clic piste = créer clip · Shift+clic = multi-select · Ctrl+C/V = copier · Suppr = effacer · Scroll = zoom · Shift+scroll = pan · Snap = magnétisme grille
+                        Clic règle = playhead · Clic droit = marker · Alt+drag = loop · Double-clic piste = créer clip · Shift+clic = multi-select · Ctrl+C/V = copier · Suppr = effacer · Scroll = zoom · Shift+scroll = pan · Snap = magnétisme grille · Ctrl+drag règle = box-select markers · Shift+clic marker = (dé)sélection · Drag groupe = déplacer · Alt+drag marker = dupliquer · Échap = désélectionner
                     </p>
                 </div>
 
