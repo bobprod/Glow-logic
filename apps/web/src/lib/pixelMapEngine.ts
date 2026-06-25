@@ -16,6 +16,10 @@ export interface PixelMapConfig {
   colorB: string;
   /** Vitesse de défilement (0..4 typiquement). */
   speed: number;
+  /** (v2, optionnel) Texte à superposer, centré, sur le rendu canvas. */
+  text?: string;
+  /** (v2, optionnel) URL de l'image à superposer (cover) sur le rendu canvas. */
+  imageUrl?: string;
 }
 
 export const DEFAULT_PIXELMAP_CONFIG: PixelMapConfig = {
@@ -167,6 +171,95 @@ export function pixelColorAt(
 
     default:
       return { r: a.r, g: a.g, b: a.b };
+  }
+}
+
+/**
+ * v2 (ADDITIF) — Rendu CANVAS du même champ de couleur que la chaîne DMX v1,
+ * plus calques optionnels image (cover) puis texte centré.
+ *
+ * Le fond échantillonne `pixelColorAt` sur une grille ~48x48 dont chaque cellule
+ * est peinte via `fillRect` à l'échelle de la surface. L'image éventuelle est
+ * dessinée en mode "cover" (remplit toute la surface en conservant le ratio,
+ * recadrage centré). Le texte éventuel est dessiné centré, lisible et contrasté.
+ *
+ * Garde défensive : si `ctx` est absent/invalide ou si width/height <= 0, ne fait
+ * rien (return) et ne lève jamais. La logique de fond reste pure (s'appuie sur
+ * `pixelColorAt`, sans Date.now/Math.random) ; le chargement de l'image en
+ * CanvasImageSource est de la responsabilité de l'appelant (composant projecteur).
+ */
+export function renderPixelMapToCanvas(
+  ctx: CanvasRenderingContext2D,
+  cfg: PixelMapConfig,
+  timeMs: number,
+  width: number,
+  height: number,
+  image?: CanvasImageSource | null,
+): void {
+  // Garde défensive : contexte ou dimensions invalides => no-op.
+  if (!ctx || typeof ctx.fillRect !== 'function') return;
+  if (!Number.isFinite(width) || !Number.isFinite(height)) return;
+  if (width <= 0 || height <= 0) return;
+
+  // 1) Fond = champ de couleur échantillonné sur une grille ~48x48.
+  const grid = 48;
+  const cellW = width / grid;
+  const cellH = height / grid;
+  // +1 px pour éviter les coutures (seams) entre cellules dues à l'arrondi.
+  const drawW = cellW + 1;
+  const drawH = cellH + 1;
+  for (let gy = 0; gy < grid; gy++) {
+    // Centre de la cellule en coordonnées normalisées [0,1].
+    const ny = (gy + 0.5) / grid;
+    for (let gx = 0; gx < grid; gx++) {
+      const nx = (gx + 0.5) / grid;
+      const c = pixelColorAt(cfg, timeMs, nx, ny);
+      ctx.fillStyle = `rgb(${c.r}, ${c.g}, ${c.b})`;
+      ctx.fillRect(gx * cellW, gy * cellH, drawW, drawH);
+    }
+  }
+
+  // 2) Image optionnelle en mode "cover" (recadrage centré, ratio conservé).
+  if (image) {
+    let iw = 0;
+    let ih = 0;
+    const anyImg = image as { width?: number; height?: number; videoWidth?: number; videoHeight?: number };
+    iw = Number(anyImg.width ?? anyImg.videoWidth ?? 0);
+    ih = Number(anyImg.height ?? anyImg.videoHeight ?? 0);
+    if (Number.isFinite(iw) && Number.isFinite(ih) && iw > 0 && ih > 0) {
+      const scale = Math.max(width / iw, height / ih);
+      const dw = iw * scale;
+      const dh = ih * scale;
+      const dx = (width - dw) / 2;
+      const dy = (height - dh) / 2;
+      try {
+        ctx.drawImage(image, dx, dy, dw, dh);
+      } catch {
+        // Image non encore prête / invalide : on ignore sans interrompre le rendu.
+      }
+    }
+  }
+
+  // 3) Texte optionnel centré, lisible et contrasté.
+  if (typeof cfg.text === 'string' && cfg.text.length > 0) {
+    const fontSize = Math.max(12, Math.round(Math.min(width, height) * 0.12));
+    ctx.save();
+    ctx.font = `bold ${fontSize}px sans-serif`;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    const cx = width / 2;
+    const cy = height / 2;
+    // Contour sombre pour garantir le contraste sur fond clair comme sombre.
+    ctx.lineWidth = Math.max(2, fontSize * 0.08);
+    ctx.strokeStyle = 'rgba(0, 0, 0, 0.85)';
+    ctx.fillStyle = '#ffffff';
+    try {
+      ctx.strokeText(cfg.text, cx, cy);
+      ctx.fillText(cfg.text, cx, cy);
+    } catch {
+      // Méthodes texte indisponibles (ctx minimal) : on ignore.
+    }
+    ctx.restore();
   }
 }
 
