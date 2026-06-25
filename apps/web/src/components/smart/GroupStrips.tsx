@@ -78,6 +78,10 @@ export default function GroupStrips({ performanceMode = false, readonly = false 
     setSelectedFixtureIds,
     setSmartSidebarPanel,
   } = useStore();
+  // Source de vérité unique : isLive (uiSlice). Les props performanceMode/readonly
+  // restent en FALLBACK pour ne rien casser si le parent ne route pas encore.
+  const isLive = useStore((s) => s.isLive);
+  const live = isLive || performanceMode || readonly;
   const [presetOpen, setPresetOpen] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [draftName, setDraftName] = useState("");
@@ -85,7 +89,11 @@ export default function GroupStrips({ performanceMode = false, readonly = false 
   const [vuLevels, setVuLevels] = useState<Record<string, number>>({});
   const sortedGroups = useMemo(() => [...dmxGroups].sort((a, b) => a.order - b.order), [dmxGroups]);
   const masterPercent = Math.round((masterDimmer / 255) * 100);
-  const effectiveEditMode = !readonly && !performanceMode && smartEditMode;
+  // Layout "performance" : compact + master masqué. Dérivé de live (source unique)
+  // avec fallback sur la prop performanceMode d'origine.
+  const isPerformanceLayout = live || performanceMode;
+  const isReadOnly = live || readonly;
+  const effectiveEditMode = !isReadOnly && !isPerformanceLayout && smartEditMode;
 
   useEffect(() => {
     void fetchFixtures();
@@ -129,8 +137,8 @@ export default function GroupStrips({ performanceMode = false, readonly = false 
   };
 
   return (
-    <div className={performanceMode ? "h-full min-h-0 overflow-y-auto p-1 custom-scrollbar" : "space-y-4"}>
-      {!performanceMode && <div className="flex flex-col gap-3 rounded-xl border border-white/5 bg-black/25 p-3.5 sm:flex-row sm:items-center">
+    <div className={isPerformanceLayout ? "h-full min-h-0 overflow-y-auto p-1 custom-scrollbar" : "space-y-4"}>
+      {!isPerformanceLayout && <div className="flex flex-col gap-3 rounded-xl border border-white/5 bg-black/25 p-3.5 sm:flex-row sm:items-center">
         <div className="min-w-[130px]">
           <p className="text-[10px] font-black uppercase tracking-widest text-cyan-400">Master dimmer</p>
           <p className="text-[10px] text-slate-500">Scale global DMX</p>
@@ -201,7 +209,7 @@ export default function GroupStrips({ performanceMode = false, readonly = false 
                 if (effectiveEditMode && dragOrder !== null) reorderDmxGroups(dragOrder, group.order);
                 setDragOrder(null);
               }}
-              className={`flex ${performanceMode ? "min-h-[230px]" : "min-h-[260px]"} flex-col items-center gap-3 rounded-xl border bg-black/25 p-3.5 shadow-inner ${
+              className={`flex ${isPerformanceLayout ? "min-h-[230px]" : "min-h-[260px]"} flex-col items-center gap-3 rounded-xl border bg-black/25 p-3.5 shadow-inner ${
                 isSelected
                   ? "border-cyan-300/60 bg-cyan-500/10"
                   : isLearningLevel || isLearningMute ? "border-blue-400 bg-blue-500/10" : "border-white/5"
@@ -231,12 +239,12 @@ export default function GroupStrips({ performanceMode = false, readonly = false 
                 <input
                   type="color"
                   value={group.color}
-                  disabled={readonly || performanceMode}
+                  disabled={isReadOnly || isPerformanceLayout}
                   onChange={(event) => {
                     updateDmxGroup(group.id, { color: event.target.value });
                     setGroupColor(group.id, event.target.value);
                   }}
-                  className={`absolute inset-0 h-full w-full opacity-0 ${(readonly || performanceMode) ? "cursor-default" : "cursor-pointer"}`}
+                  className={`absolute inset-0 h-full w-full opacity-0 ${(isReadOnly || isPerformanceLayout) ? "cursor-default" : "cursor-pointer"}`}
                   title="Modifier la couleur du groupe"
                 />
               </label>
@@ -286,7 +294,7 @@ export default function GroupStrips({ performanceMode = false, readonly = false 
                     className="w-full rounded border border-white/10 bg-black/40 px-2 py-1 text-center text-[10px] font-bold text-white"
                   />
                 ) : (
-                  <button onClick={() => !readonly && !performanceMode && selectGroup(group)} className={`max-w-full truncate text-center text-[10px] font-bold text-slate-300 ${(readonly || performanceMode) ? "cursor-default" : "hover:text-white"}`}>
+                  <button onClick={() => !isReadOnly && !isPerformanceLayout && selectGroup(group)} className={`max-w-full truncate text-center text-[10px] font-bold text-slate-300 ${(isReadOnly || isPerformanceLayout) ? "cursor-default" : "hover:text-white"}`}>
                     {group.name}
                   </button>
                 )}

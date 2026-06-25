@@ -119,8 +119,15 @@ export default function SceneController({ variant = "sidebar", readonly = false 
   const [formMidiNote, setFormMidiNote] = useState(-1);
   const [formMidiChannel, setFormMidiChannel] = useState(1);
   const menuRef = useRef<HTMLDivElement>(null);
-  const isPerformance = variant === "performance";
-  const isReadOnly = readonly || isPerformance;
+  // Source de vérité unique : isLive (uiSlice). Les props variant/readonly
+  // restent en FALLBACK pour ne rien casser si le parent ne route pas encore.
+  // live === "scène en lecture-seule / performance".
+  const isLive = useStore((s) => s.isLive);
+  // isPerformance pilote le LAYOUT, isReadOnly pilote l'édition.
+  // Les deux dérivés d'origine (variant==="performance" / readonly) sont
+  // entièrement couverts par `live` (qui les inclut en fallback).
+  const isPerformance = isLive || variant === "performance";
+  const isReadOnly = isLive || variant === "performance" || readonly;
   const effectiveEditMode = !isReadOnly && smartEditMode;
   const activePadViewMode = isPerformance ? "visual" : smartPadViewMode;
 
