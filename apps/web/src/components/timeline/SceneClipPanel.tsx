@@ -7,6 +7,7 @@ import { socket } from "@/lib/socket";
 import useStore from "@/store/useStore";
 import { EasingType } from "@/lib/DmxFader";
 import type { TimelineClip } from "@/store/slices/timelineSlice";
+import { clipToPad } from "@/lib/sceneBridge";
 import {
   Save,
   FolderOpen,
@@ -20,6 +21,7 @@ import {
   EyeOff,
   CheckSquare,
   Square,
+  Grid3x3,
 } from "lucide-react";
 
 const ACCENT = "#22d3ee"; // cyan-400
@@ -283,6 +285,20 @@ export default function SceneClipPanel({
     });
   }, [addClip, addToast, clips, fadeTime, sceneColor]);
 
+  // Clip -> Pad : convertit le clip selectionne en SmartPad via le bridge pur,
+  // puis reutilise addSmartPad tel quel (id genere ici, comme attendu par l'action).
+  const sendClipToPad = useCallback(
+    (clip: TimelineClip) => {
+      addSmartPad({ id: Date.now(), ...clipToPad(clip) });
+      addToast({
+        type: "success",
+        message: "Clip envoyé vers les pads",
+        detail: clip.name,
+      });
+    },
+    [addSmartPad, addToast],
+  );
+
   return (
     <div className="bg-[#12141a] border border-[#262c36] rounded-2xl p-5 w-full max-w-md shrink-0 flex flex-col max-h-[80vh]">
       <div className="flex items-center justify-between mb-4">
@@ -387,6 +403,16 @@ export default function SceneClipPanel({
                 Clip · {selectedClip.name}
               </h4>
             </div>
+            <button
+              type="button"
+              onClick={() => sendClipToPad(selectedClip)}
+              disabled={!selectedClip}
+              title="Créer un pad Smart depuis ce clip"
+              className="flex shrink-0 items-center gap-1 rounded-lg border border-amber-500/30 bg-amber-500/10 px-2 py-1 text-[9px] font-black uppercase tracking-wider text-amber-300 transition-colors hover:bg-amber-500/20 disabled:opacity-30"
+            >
+              <Grid3x3 className="h-3 w-3" />
+              → Pad
+            </button>
             <span
               className="shrink-0 rounded-full px-2 py-0.5 text-[10px] font-bold"
               style={
