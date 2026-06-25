@@ -58,6 +58,7 @@ const useStore = create<StoreState>()(
         bpmGridVisible: state.bpmGridVisible,
         fadeSeconds: state.fadeSeconds,
         effectSpeed: state.effectSpeed,
+        focusMode: state.focusMode,
         laserArmed: state.laserArmed,
         pyroArmed: state.pyroArmed,
         dmxOutputs: state.dmxOutputs,

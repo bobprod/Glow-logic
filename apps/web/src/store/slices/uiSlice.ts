@@ -62,6 +62,8 @@ export interface UISlice {
     setFadeSeconds: (seconds: number) => void;
     effectSpeed: number;
     setEffectSpeed: (v: number) => void;
+    focusMode: boolean;
+    setFocusMode: (v: boolean) => void;
     aiInspectorLogs: AiInspectorLogEntry[];
     addAiInspectorLog: (type: AiInspectorLogType, text: string) => void;
     clearAiInspectorLogs: () => void;
@@ -162,6 +164,8 @@ export const createUISlice: StateCreator<UISlice, [], [], UISlice> = (set) => ({
     setFadeSeconds: (seconds) => set({ fadeSeconds: Math.max(0, Number.isFinite(seconds) ? seconds : 0) }),
     effectSpeed: 1,
     setEffectSpeed: (v) => set({ effectSpeed: Math.max(0.1, Math.min(8, Number.isFinite(v) ? v : 1)) }),
+    focusMode: false,
+    setFocusMode: (v) => set({ focusMode: v }),
     aiInspectorLogs: DEFAULT_AI_INSPECTOR_LOGS,
     addAiInspectorLog: (type, text) => set((state) => {
         const nextId = state.aiInspectorLogs.reduce((max, log) => Math.max(max, log.id), 0) + 1;
