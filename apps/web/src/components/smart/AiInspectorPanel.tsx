@@ -27,6 +27,9 @@ export default function AiInspectorPanel() {
         <h2 className="flex min-w-0 flex-1 items-center gap-2 text-[10px] font-black uppercase tracking-widest text-white">
           <Terminal className="h-4 w-4 text-cyan-400" />
           AI Inspector
+          <span className="ml-1 rounded-full border border-white/10 bg-white/5 px-2 py-0.5 text-[8px] font-bold uppercase tracking-wider text-slate-400">
+            Diagnostics IA
+          </span>
         </h2>
         <button
           type="button"
@@ -40,7 +43,7 @@ export default function AiInspectorPanel() {
 
       <div className="min-h-0 flex-1 overflow-y-auto rounded-lg border border-white/5 bg-[#05070a] p-2 font-mono text-[9px] custom-scrollbar">
         {aiInspectorLogs.length === 0 && (
-          <p className="text-slate-600 italic">Console vide.</p>
+          <p className="text-slate-600 italic">Aucun evenement.</p>
         )}
         {aiInspectorLogs.map((log) => (
           <p key={log.id} className={`${LOG_COLOR[log.type]} break-words leading-relaxed`}>
