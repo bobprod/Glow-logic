@@ -107,8 +107,8 @@ Dans SBA, sélectionner dans le visualiseur pilote faders + contrôles context-s
 ### B3 — Panneau de contrôle context-sensitive
 Un seul panneau qui s'adapte à la sélection, **grisé si valeurs mixtes** (au lieu de multiplier les panneaux). `FixtureController.tsx`.
 
-### B4 — Mode « Hide unused / Focus »
-Masquer d'un clic les canaux/fixtures non patchés. Déclutter.
+### B4 — ✅ LIVRÉ (2026-06-25, équipe d'agents) — Mode « Hide unused / Focus »
+> `uiSlice.focusMode` (persisté) + toggle « Focus » (icône Filter) dans l'en-tête du `FixtureController`. Actif → n'affiche que les fixtures utilisées (`channels.length > 0`), filtrage à l'affichage (store non muté), empty-state. Invariant : OFF (défaut) = toutes les fixtures. Vérif : tsc 0, non-régression OK.
 
 ### B5 — Live view = scène (gros boutons, fort contraste, zéro chrome)
 Pousser `LivePerformanceView` : cibles tactiles larges, typo grosse, blackout géant, lisible à 2 m. Le plein écran est déjà là.
