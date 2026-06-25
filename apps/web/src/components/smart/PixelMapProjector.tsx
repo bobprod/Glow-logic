@@ -17,6 +17,7 @@ import type { PixelMapConfig } from '../../lib/pixelMapEngine';
 type PixelMapState = { enabled: boolean } & PixelMapConfig & {
   text?: string;
   imageUrl?: string;
+  videoUrl?: string;
   projectorOpen?: boolean;
 };
 
@@ -34,6 +35,7 @@ export default function PixelMapProjector(): React.JSX.Element | null {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const imageRef = useRef<HTMLImageElement | null>(null);
+  const videoRef = useRef<HTMLVideoElement | null>(null);
   const rafRef = useRef<number | null>(null);
   // Référence vivante de la config pour la boucle rAF (évite de relancer la boucle à chaque patch).
   const cfgRef = useRef<PixelMapState>(pixelMap);
@@ -73,6 +75,65 @@ export default function PixelMapProjector(): React.JSX.Element | null {
     };
   }, [projectorOpen, pixelMap.imageUrl]);
 
+  // --- Chargement de la vidéo depuis videoUrl (calque projecteur uniquement) ---
+  useEffect(() => {
+    if (!projectorOpen) {
+      const prev = videoRef.current;
+      if (prev) {
+        try {
+          prev.pause();
+        } catch {
+          /* noop */
+        }
+        prev.removeAttribute('src');
+        try {
+          prev.load();
+        } catch {
+          /* noop */
+        }
+      }
+      videoRef.current = null;
+      return;
+    }
+    const url = pixelMap.videoUrl;
+    if (!url) {
+      const prev = videoRef.current;
+      if (prev) {
+        try {
+          prev.pause();
+        } catch {
+          /* noop */
+        }
+        prev.removeAttribute('src');
+      }
+      videoRef.current = null;
+      return;
+    }
+    const video = document.createElement('video');
+    video.crossOrigin = 'anonymous';
+    video.autoplay = true;
+    video.loop = true;
+    video.muted = true;
+    video.playsInline = true;
+    video.src = url;
+    void video.play().catch(() => {});
+    videoRef.current = video;
+    return () => {
+      try {
+        video.pause();
+      } catch {
+        /* noop */
+      }
+      video.removeAttribute('src');
+      try {
+        video.load();
+      } catch {
+        /* noop */
+      }
+      if (videoRef.current === video) videoRef.current = null;
+    };
+  }, [projectorOpen, pixelMap.videoUrl]);
+
   // --- Resize HiDPI (canvas plein écran) ---
   const resize = useCallback(() => {
     const canvas = canvasRef.current;
@@ -108,6 +169,7 @@ export default function PixelMapProjector(): React.JSX.Element | null {
             canvas.width,
             canvas.height,
             imageRef.current,
+            videoRef.current,
           );
         }
       }
