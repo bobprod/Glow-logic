@@ -8,6 +8,7 @@ import { showAudioEngine } from '../lib/ShowAudioEngine';
 import { startCrossfade, isContinuousChannel, type CrossfadeTarget } from '../lib/crossfadeEngine';
 import useStore from '../store/useStore';
 import { AutomationChannelType, AutomationEasing, AutomationTrack, TimelineClip } from '../store/slices/timelineSlice';
+import WaveformView from './timeline/WaveformView';
 import SceneClipPanel from './timeline/SceneClipPanel';
 import CueClipPanel from './timeline/CueClipPanel';
 import ChaserTrackPanel from './timeline/ChaserTrackPanel';
@@ -1388,6 +1389,31 @@ export default function MacroTimeline() {
                                 <div className="w-0 h-0 border-l-[5px] border-r-[5px] border-t-[7px] border-l-transparent border-r-transparent border-t-red-500" />
                             </div>
                         </div>
+
+                        {/* ── Waveform lane (additive, SOUS la règle) — visible uniquement si piste audio chargée ── */}
+                        {showAudioEngine.hasTrack() && (
+                            <div className="flex-shrink-0 flex border-b border-[#262c36] bg-[#0a0c10]">
+                                {/* Colonne de label alignée sur les pistes (56px) */}
+                                <span className="text-[8px] text-slate-500 font-bold uppercase w-14 flex-shrink-0 flex items-center justify-end pr-2 border-r border-[#262c36]">
+                                    WAVE
+                                </span>
+                                {/* Zone temps : même mapping viewStart/viewEnd que clips/règle */}
+                                <div className="flex-1 relative overflow-hidden">
+                                    <WaveformView
+                                        positionMs={elapsed}
+                                        viewStartMs={viewStart}
+                                        viewEndMs={viewEnd}
+                                        durationMs={duration}
+                                        heightPx={40}
+                                        audioUrl={audioObjectUrlRef.current}
+                                        onSeek={(ms) => {
+                                            setElapsed(ms);
+                                            if (showAudioEngine.hasTrack()) showAudioEngine.seekTrack(ms);
+                                        }}
+                                    />
+                                </div>
+                            </div>
+                        )}
 
                         {/* ── Tracks body ── */}
                         <div ref={tracksBodyRef} className="flex-1 relative flex flex-col overflow-y-auto">
