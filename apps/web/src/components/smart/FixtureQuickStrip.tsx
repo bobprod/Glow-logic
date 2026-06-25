@@ -93,6 +93,33 @@ export default function FixtureQuickStrip({ fixtureId, onOpenInspector }: Fixtur
 
   const getValue = (channel: DmxChannel) => values[`${fixture.nodeId}-${channel.channel}`] ?? 0;
 
+  // Multi-selection aggregation: returns the per-target values for a channel type
+  // (channel matched by the same pattern used by sendChannel).
+  const collectValues = (channelType: string): number[] => {
+    return targets.map((t) => {
+      const ch = t.channels.find((c) => c.type === channelType || (channelType === "dimmer" && c.type === "intensity"));
+      if (!ch) return undefined;
+      return values[`${t.nodeId}-${ch.channel}`] ?? 0;
+    }).filter((v): v is number => v !== undefined);
+  };
+
+  // True when more than one target is selected and their values for this
+  // channel type diverge (mixed state).
+  const isMixed = (channelType: string): boolean => {
+    if (targets.length <= 1) return false;
+    const vals = collectValues(channelType);
+    return vals.length > 1 && new Set(vals).size > 1;
+  };
+
+  // Common value across all targets when uniform; falls back to the primary
+  // fixture's value when single-selection or no matching channels.
+  const getAggregatedValue = (channel: DmxChannel, channelType: string): number => {
+    if (targets.length <= 1) return getValue(channel);
+    const vals = collectValues(channelType);
+    if (vals.length === 0) return getValue(channel);
+    return new Set(vals).size === 1 ? vals[0] : getValue(channel);
+  };
+
   const sendChannel = (channelType: string, value: number) => {
     targets.forEach((t) => {
       const ch = t.channels.find((c) => c.type === channelType || (channelType === "dimmer" && c.type === "intensity"));
@@ -152,8 +179,8 @@ export default function FixtureQuickStrip({ fixtureId, onOpenInspector }: Fixtur
       {hasMovement && panCh && tiltCh && (
         <div className="flex shrink-0 flex-col items-center gap-1">
           <XYPad
-            panValue={getValue(panCh)}
-            tiltValue={getValue(tiltCh)}
+            panValue={getAggregatedValue(panCh, "pan")}
+            tiltValue={getAggregatedValue(tiltCh, "tilt")}
             onPanChange={(v) => sendChannel("pan", v)}
             onTiltChange={(v) => sendChannel("tilt", v)}
             onPanFineChange={panFineCh ? (v) => sendChannel("pan_fine", v) : undefined}
@@ -165,7 +192,7 @@ export default function FixtureQuickStrip({ fixtureId, onOpenInspector }: Fixtur
             showLabels={false}
           />
           <div className="flex items-center gap-3 text-[10px] font-mono text-slate-500">
-            <span>P <b className="text-cyan-300">{getValue(panCh)}</b></span>
+            <span>P <b className={isMixed("pan") ? "text-amber-400" : "text-cyan-300"}>{isMixed("pan") ? "—" : getAggregatedValue(panCh, "pan")}</b></span>
             <button
               type="button"
               onClick={() => { sendChannel("pan", 127); sendChannel("tilt", 127); }}
@@ -173,7 +200,7 @@ export default function FixtureQuickStrip({ fixtureId, onOpenInspector }: Fixtur
             >
               <Crosshair className="inline h-2.5 w-2.5" />
             </button>
-            <span>T <b className="text-cyan-300">{getValue(tiltCh)}</b></span>
+            <span>T <b className={isMixed("tilt") ? "text-amber-400" : "text-cyan-300"}>{isMixed("tilt") ? "—" : getAggregatedValue(tiltCh, "tilt")}</b></span>
           </div>
         </div>
       )}
@@ -183,15 +210,19 @@ export default function FixtureQuickStrip({ fixtureId, onOpenInspector }: Fixtur
         <div className="flex w-[110px] shrink-0 flex-col justify-center gap-2">
           <div className="flex items-center justify-between text-[10px] text-slate-400">
             <span className="font-black uppercase tracking-widest">Intensité</span>
-            <span className="font-mono text-cyan-300">{getValue(dimmerCh)}</span>
+            {isMixed("dimmer") ? (
+              <span className="font-mono text-amber-400" title="Valeurs différentes selon les fixtures">MIXTE</span>
+            ) : (
+              <span className="font-mono text-cyan-300">{getAggregatedValue(dimmerCh, "dimmer")}</span>
+            )}
           </div>
           <input
             type="range"
             min={0}
             max={255}
-            value={getValue(dimmerCh)}
+            value={getAggregatedValue(dimmerCh, "dimmer")}
             onChange={(e) => sendChannel(dimmerCh.type, Number(e.target.value))}
-            className="w-full cursor-pointer accent-cyan-400"
+            className={`w-full cursor-pointer accent-cyan-400 ${isMixed("dimmer") ? "opacity-50" : ""}`}
             aria-label="Intensité"
           />
           <div className="flex justify-between text-[9px] text-slate-600">

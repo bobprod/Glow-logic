@@ -107,8 +107,8 @@ Aujourd'hui éparpillé : Show Lock + Edit Mode + MIDI Learn (header SmartDashbo
 Dans SBA, sélectionner dans le visualiseur pilote faders + contrôles context-sensitive. Chez nous, visualizer / canvas / FixtureController = îlots séparés. → **Sélection globale** dans le store, lue par toutes les vues.
 - **Branche** : `reactFlowSlice.ts` / un `selectionSlice`, `FixtureController.tsx`, `VisualizerView.tsx`.
 
-### B3 — Panneau de contrôle context-sensitive
-Un seul panneau qui s'adapte à la sélection, **grisé si valeurs mixtes** (au lieu de multiplier les panneaux). `FixtureController.tsx`.
+### B3 — ✅ LIVRÉ (2026-06-25, équipe d'agents) — Panneau de contrôle context-sensitive
+> `FixtureQuickStrip` : en multi-sélection, valeur **commune** affichée si identique, sinon état **MIXTE** (badge « — » + slider grisé `opacity-50`) ; l'édition s'applique à **toutes** les fixtures sélectionnées (déjà le cas). Helpers `isMixed`/`getAggregatedValue` gardés par `targets.length<=1`. Invariant : sélection unique/nulle = comportement legacy (lecture/écriture identiques). Capitalise sur B2. Vérif : tsc 0, non-régression OK.
 
 ### B4 — ✅ LIVRÉ (2026-06-25, équipe d'agents) — Mode « Hide unused / Focus »
 > `uiSlice.focusMode` (persisté) + toggle « Focus » (icône Filter) dans l'en-tête du `FixtureController`. Actif → n'affiche que les fixtures utilisées (`channels.length > 0`), filtrage à l'affichage (store non muté), empty-state. Invariant : OFF (défaut) = toutes les fixtures. Vérif : tsc 0, non-régression OK.
