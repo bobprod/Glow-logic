@@ -208,4 +208,67 @@ assert.equal(DEFAULT_PIXELMAP_CONFIG.speed, 1);
   }
 }
 
+// (l) v3 — renderPixelMapToCanvas accepte un dernier paramètre vidéo optionnel :
+//     ne throw pas avec video null/undefined ni avec ctx null.
+{
+  const cfg = { type: "sweep", colorA: "#22d3ee", colorB: "#f43f5e", speed: 1, videoUrl: "blob:fakevideo" };
+  // ctx null + video null/undefined => no-op silencieux.
+  assert.doesNotThrow(() => renderPixelMapToCanvas(null, cfg, 0, 100, 100, null, null), "ctx null + video null => no-op");
+  assert.doesNotThrow(() => renderPixelMapToCanvas(null, cfg, 0, 100, 100, null, undefined), "ctx null + video undefined => no-op");
+  assert.doesNotThrow(() => renderPixelMapToCanvas(undefined, cfg, 0, 100, 100, undefined, undefined), "ctx undefined + video undefined => no-op");
+
+  // ctx mock valide : video null/undefined ne doit pas throw, fond toujours dessiné.
+  let fillRectCalls = 0;
+  let drawImageCalls = 0;
+  const mockCtx = {
+    fillStyle: "",
+    font: "",
+    textAlign: "",
+    textBaseline: "",
+    lineWidth: 0,
+    strokeStyle: "",
+    fillRect() { fillRectCalls++; },
+    drawImage() { drawImageCalls++; },
+    strokeText() {},
+    fillText() {},
+    save() {},
+    restore() {},
+  };
+  assert.doesNotThrow(() => renderPixelMapToCanvas(mockCtx, cfg, 7, 120, 90, null, null), "video null => no-op vidéo");
+  assert.ok(fillRectCalls > 0, "le champ de fond reste dessiné même sans vidéo");
+  assert.equal(drawImageCalls, 0, "aucune image/vidéo => drawImage non appelé");
+
+  // (l2) une source vidéo "prête" (videoWidth/videoHeight) déclenche drawImage (calque cover).
+  const fakeVideo = { videoWidth: 320, videoHeight: 240 };
+  drawImageCalls = 0;
+  assert.doesNotThrow(() => renderPixelMapToCanvas(mockCtx, cfg, 7, 120, 90, null, fakeVideo));
+  assert.ok(drawImageCalls > 0, "une vidéo prête doit appeler drawImage (cover)");
+
+  // (l3) une source vidéo "pas prête" (dimensions 0) => pas de drawImage, pas de throw.
+  const notReadyVideo = { videoWidth: 0, videoHeight: 0 };
+  drawImageCalls = 0;
+  assert.doesNotThrow(() => renderPixelMapToCanvas(mockCtx, cfg, 7, 120, 90, null, notReadyVideo));
+  assert.equal(drawImageCalls, 0, "vidéo non prête (dim 0) => drawImage non appelé");
+}
+
+// (m) La config étendue (videoUrl) N'ALTÈRE PAS pixelColorAt :
+//     mêmes sorties qu'une config sans ce champ, pour solid & sweep.
+{
+  for (const type of ["solid", "sweep"]) {
+    const base = { type, colorA: "#22d3ee", colorB: "#f43f5e", speed: 1.3 };
+    const extended = { ...base, text: "OVERLAY", imageUrl: "blob:img", videoUrl: "blob:video" };
+    for (let t = 0; t < 3000; t += 397) {
+      for (const x of [0, 0.25, 0.5, 0.77, 1]) {
+        for (const y of [0, 0.5, 1]) {
+          assert.deepEqual(
+            pixelColorAt(extended, t, x, y),
+            pixelColorAt(base, t, x, y),
+            `videoUrl ne doit pas altérer pixelColorAt (${type}, t=${t}, x=${x}, y=${y})`,
+          );
+        }
+      }
+    }
+  }
+}
+
 console.log("pixelMapEngine tests passed");

@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useMemo, useRef } from "react";
-import { Grid3x3, Power, Sparkles, Type, ImageIcon, X, Monitor } from "lucide-react";
+import { Grid3x3, Power, Sparkles, Type, ImageIcon, Video, X, Monitor } from "lucide-react";
 import useStore from "../../store/useStore";
 import {
   DEFAULT_PIXELMAP_CONFIG,
@@ -44,6 +44,7 @@ export default function PixelMapPanel(): React.JSX.Element {
     store?.setProjectorOpen ?? (() => {});
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const videoInputRef = useRef<HTMLInputElement | null>(null);
 
   const fixtures = useStore((s) => s.fixtures);
 
@@ -60,6 +61,7 @@ export default function PixelMapPanel(): React.JSX.Element {
     speed: pixelMap.speed ?? DEFAULT_PIXELMAP_CONFIG.speed,
     text: pixelMap.text ?? "",
     imageUrl: pixelMap.imageUrl ?? "",
+    videoUrl: pixelMap.videoUrl ?? "",
   };
 
   const handleImageFile = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -74,6 +76,20 @@ export default function PixelMapPanel(): React.JSX.Element {
   const clearImage = () => {
     setPixelMapConfig({ imageUrl: "" });
     if (fileInputRef.current) fileInputRef.current.value = "";
+  };
+
+  const handleVideoFile = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const url = URL.createObjectURL(file);
+    setPixelMapConfig({ videoUrl: url });
+    // Allow re-selecting the same file later.
+    if (videoInputRef.current) videoInputRef.current.value = "";
+  };
+
+  const clearVideo = () => {
+    setPixelMapConfig({ videoUrl: "" });
+    if (videoInputRef.current) videoInputRef.current.value = "";
   };
 
   return (
@@ -230,6 +246,45 @@ export default function PixelMapPanel(): React.JSX.Element {
           {cfg.imageUrl && (
             <p className="truncate text-[10px] text-slate-500" title={cfg.imageUrl}>
               Image chargee
+            </p>
+          )}
+        </div>
+
+        <div className="flex flex-col gap-1">
+          <span className="flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wider text-slate-400">
+            <Video className="h-3 w-3" />
+            Video (calque)
+          </span>
+          <input
+            ref={videoInputRef}
+            type="file"
+            accept="video/*"
+            onChange={handleVideoFile}
+            className="hidden"
+          />
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => videoInputRef.current?.click()}
+              className="flex flex-1 items-center justify-center gap-1.5 rounded-lg border border-white/10 bg-black/25 px-2.5 py-2 text-[11px] font-semibold text-slate-300 transition-colors hover:border-cyan-400/40 hover:text-cyan-300"
+            >
+              <Video className="h-3.5 w-3.5" />
+              {cfg.videoUrl ? "Remplacer la video" : "Charger une video"}
+            </button>
+            {cfg.videoUrl && (
+              <button
+                type="button"
+                onClick={clearVideo}
+                title="Retirer la video"
+                className="flex items-center justify-center rounded-lg border border-rose-500/30 bg-rose-500/10 px-2.5 py-2 text-rose-300 transition-colors hover:bg-rose-500/20"
+              >
+                <X className="h-3.5 w-3.5" />
+              </button>
+            )}
+          </div>
+          {cfg.videoUrl && (
+            <p className="truncate text-[10px] text-slate-500" title={cfg.videoUrl}>
+              Video chargee
             </p>
           )}
         </div>

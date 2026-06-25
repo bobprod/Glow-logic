@@ -20,6 +20,8 @@ export interface PixelMapConfig {
   text?: string;
   /** (v2, optionnel) URL de l'image à superposer (cover) sur le rendu canvas. */
   imageUrl?: string;
+  /** (v3, optionnel) URL de la vidéo à superposer (cover) sur le rendu canvas, calque projecteur. */
+  videoUrl?: string;
 }
 
 export const DEFAULT_PIXELMAP_CONFIG: PixelMapConfig = {
@@ -175,18 +177,51 @@ export function pixelColorAt(
 }
 
 /**
- * v2 (ADDITIF) — Rendu CANVAS du même champ de couleur que la chaîne DMX v1,
- * plus calques optionnels image (cover) puis texte centré.
+ * Dessine une source (image ou vidéo) en mode "cover" : remplit toute la surface
+ * en conservant le ratio, recadrage centré. No-op silencieux si la source est
+ * absente, pas encore prête (dimensions nulles/invalides) ou si `drawImage` lève.
+ */
+function drawCover(
+  ctx: CanvasRenderingContext2D,
+  src: CanvasImageSource | null | undefined,
+  width: number,
+  height: number,
+): void {
+  if (!src) return;
+  const anySrc = src as { width?: number; height?: number; videoWidth?: number; videoHeight?: number };
+  const iw = Number(anySrc.width ?? anySrc.videoWidth ?? 0);
+  const ih = Number(anySrc.height ?? anySrc.videoHeight ?? 0);
+  if (!(Number.isFinite(iw) && Number.isFinite(ih) && iw > 0 && ih > 0)) return;
+  const scale = Math.max(width / iw, height / ih);
+  const dw = iw * scale;
+  const dh = ih * scale;
+  const dx = (width - dw) / 2;
+  const dy = (height - dh) / 2;
+  try {
+    ctx.drawImage(src, dx, dy, dw, dh);
+  } catch {
+    // Source non encore prête / invalide : on ignore sans interrompre le rendu.
+  }
+}
+
+/**
+ * v2/v3 (ADDITIF) — Rendu CANVAS du même champ de couleur que la chaîne DMX v1,
+ * plus calques optionnels image (cover), vidéo (cover) puis texte centré.
  *
  * Le fond échantillonne `pixelColorAt` sur une grille ~48x48 dont chaque cellule
  * est peinte via `fillRect` à l'échelle de la surface. L'image éventuelle est
  * dessinée en mode "cover" (remplit toute la surface en conservant le ratio,
- * recadrage centré). Le texte éventuel est dessiné centré, lisible et contrasté.
+ * recadrage centré). La vidéo éventuelle (v3) est dessinée par-dessus l'image,
+ * en mode "cover" également. Le texte éventuel est dessiné centré, lisible et
+ * contrasté.
+ *
+ * Ordre de dessin : fond (champ) -> image (si) -> vidéo (si) -> texte (si).
  *
  * Garde défensive : si `ctx` est absent/invalide ou si width/height <= 0, ne fait
  * rien (return) et ne lève jamais. La logique de fond reste pure (s'appuie sur
- * `pixelColorAt`, sans Date.now/Math.random) ; le chargement de l'image en
- * CanvasImageSource est de la responsabilité de l'appelant (composant projecteur).
+ * `pixelColorAt`, sans Date.now/Math.random) ; le chargement de l'image et de la
+ * vidéo en CanvasImageSource est de la responsabilité de l'appelant (composant
+ * projecteur).
  */
 export function renderPixelMapToCanvas(
   ctx: CanvasRenderingContext2D,
@@ -195,6 +230,7 @@ export function renderPixelMapToCanvas(
   width: number,
   height: number,
   image?: CanvasImageSource | null,
+  video?: CanvasImageSource | null,
 ): void {
   // Garde défensive : contexte ou dimensions invalides => no-op.
   if (!ctx || typeof ctx.fillRect !== 'function') return;
@@ -220,27 +256,12 @@ export function renderPixelMapToCanvas(
   }
 
   // 2) Image optionnelle en mode "cover" (recadrage centré, ratio conservé).
-  if (image) {
-    let iw = 0;
-    let ih = 0;
-    const anyImg = image as { width?: number; height?: number; videoWidth?: number; videoHeight?: number };
-    iw = Number(anyImg.width ?? anyImg.videoWidth ?? 0);
-    ih = Number(anyImg.height ?? anyImg.videoHeight ?? 0);
-    if (Number.isFinite(iw) && Number.isFinite(ih) && iw > 0 && ih > 0) {
-      const scale = Math.max(width / iw, height / ih);
-      const dw = iw * scale;
-      const dh = ih * scale;
-      const dx = (width - dw) / 2;
-      const dy = (height - dh) / 2;
-      try {
-        ctx.drawImage(image, dx, dy, dw, dh);
-      } catch {
-        // Image non encore prête / invalide : on ignore sans interrompre le rendu.
-      }
-    }
-  }
+  drawCover(ctx, image, width, height);
 
-  // 3) Texte optionnel centré, lisible et contrasté.
+  // 3) Vidéo optionnelle (v3) en mode "cover", par-dessus l'image, sous le texte.
+  drawCover(ctx, video, width, height);
+
+  // 4) Texte optionnel centré, lisible et contrasté.
   if (typeof cfg.text === 'string' && cfg.text.length > 0) {
     const fontSize = Math.max(12, Math.round(Math.min(width, height) * 0.12));
     ctx.save();
