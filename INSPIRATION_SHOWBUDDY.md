@@ -81,7 +81,10 @@ Patch 1:1 par défaut, override : `FADER:CH`, ranges `START/END:CH`, 1 fader→N
 > `lib/masterScale.ts` : `applyMaster(value, type, masterDimmer)` n'atténue que les canaux d'intensité (dimmer/RGB/W/strobe), ignore pan/tilt/gobo/roues. Remplace `scaleValue` dans triggerSmartPad (instant + fade A3) + flashPadOn, avec résolution de type par canal. **Invariant master=255 → 0 régression** (le fix ne se manifeste qu'en atténuant : les têtes ne dérivent plus). Vérif : tsc 0, test:master + non-régression des 4 autres moteurs OK.
 > ✅ **Speed global LIVRÉ** : `effectSpeed` (uiSlice, clamp 0.1..8, persisté) = multiplicateur de vitesse des oscillateurs, **indépendant du tempo** ; `oscillatorValue` accepte `opts.speedMultiplier` (défaut 1, invariant) ; contrôle SPEED dans le groupe MASTER de la TopBar (0.25..4x). tsc 0, test:osc (cas speedMultiplier) + non-régression OK.
 
-### A10 — Pixel-mapping FX en calques (gros module, différenciant)
+### A10 — ✅ v1 LIVRÉ (2026-06-25, équipe d'agents) — Pixel-mapping (champ analytique → fixtures RGB)
+> `lib/pixelMapEngine.ts` : `pixelColorAt(cfg, t, x, y)` = champ de couleur **pur/testable** (solid/sweep/pulse/rainbow, hexToRgb robuste). `lib/pixelMapDriver.ts` (40Hz, modèle oscillatorDriver) : normalise la bounding box des positions de grille, échantillonne par fixture RGB → `dmxEngine` (source background). `store/slices/pixelMapSlice.ts` (persisté) + `components/smart/PixelMapPanel.tsx` (toggle/type/couleurs/vitesse) montés dans le VJ deck. **Invariant** : `enabled=false` (défaut) → 0 émission (2 barrières). Vérif : tsc 0, test:pixelmap + 5 moteurs OK. _Reste (v2) : calques texte/image/vidéo + sortie projecteur, canvas réel._
+
+### A10 (réf.) — Pixel-mapping FX en calques (gros module, différenciant)
 Calques rect/cercle/star/starfield/**texte**/**image**/**vidéo**/**mask**, gradients HSB, rotate/spin/scroll, **sound-trigger + oscillateur sur n'importe quel contrôle**, pixel-mappé vers RGB + sortie projecteur. La media-gen actuelle est un stub.
 
 ### A11 — Sync tempo type host → Ableton Link
