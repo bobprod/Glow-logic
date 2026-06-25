@@ -47,6 +47,11 @@ export interface UISlice {
     setShowLock: (locked: boolean) => void;
     livePerformanceMode: boolean;
     setLivePerformanceMode: (on: boolean) => void;
+    // Source de vérité UNIQUE pour "scène en live / lecture-seule".
+    // Aujourd'hui dérivée directement de livePerformanceMode (le flag pivot),
+    // mais centralisée ici pour que SceneController/GroupStrips ne dépendent
+    // plus de props locales concurrentes (variant="performance", performanceMode, readonly).
+    isLive: boolean;
     laserArmed: boolean;
     pyroArmed: boolean;
     setLaserArmed: (armed: boolean) => void;
@@ -140,14 +145,18 @@ export const createUISlice: StateCreator<UISlice, [], [], UISlice> = (set) => ({
         set({ showLock: locked });
     },
     livePerformanceMode: false,
+    // isLive reste synchronisé avec livePerformanceMode (même valeur).
+    // On le maintient comme champ stocké plutôt que getter pour rester
+    // compatible avec les sélecteurs Zustand simples (s) => s.isLive.
+    isLive: false,
     setLivePerformanceMode: (on) => set((state) => {
         if (on) {
             showLockBeforeLivePerformance = state.showLock;
             setHistoryLock(true);
-            return { livePerformanceMode: true, showLock: true };
+            return { livePerformanceMode: true, isLive: true, showLock: true };
         }
         setHistoryLock(showLockBeforeLivePerformance);
-        return { livePerformanceMode: false, showLock: showLockBeforeLivePerformance };
+        return { livePerformanceMode: false, isLive: false, showLock: showLockBeforeLivePerformance };
     }),
     laserArmed: false,
     pyroArmed: false,
