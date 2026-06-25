@@ -43,7 +43,10 @@ Fade par preset (override master), **selon le type de canal** : RGB/pan-tilt gli
 > `ShowAudioEngine` gagne l'API piste maître (`loadTrack`/`playTrack`/`pauseTrack`/`seekTrack`/`getAudioPositionMs`/`hasTrack`/`isTrackPlaying`), FFT/beat préservés. `MacroTimeline` : contrôle « Charger audio », transport branché (play/pause/seek pilotent l'`<audio>`), et **boucle RAF à 2 branches** : piste qui joue → playhead = position audio ; sinon → accumulation delta **inchangée** (invariant prouvé, pas de feedback loop). Charger un morceau → la timeline se cale dessus. **Débloque** la waveform visuelle + l'édition de cues A4 ci-dessous. Vérif : tsc 0, non-régression des 5 moteurs OK.
 > ✅ **Waveform visuelle LIVRÉE (Chantier 3, 2026-06-25)** : `components/timeline/WaveformView.tsx` (canvas natif, HiDPI) lit `ShowAudioEngine.getWaveformData(url)`, dessine l'enveloppe pour la **fenêtre visible** (aligné zoom/pan), trace le playhead, **clic/drag = seek**. Lane fine sous la règle, rendue **uniquement si une piste est chargée** (invariant : sans piste, rien). Charger un morceau → voir la forme d'onde → scrub. Vérif : tsc 0, 5 moteurs OK.
 
-### A4 — Édition de cues en GROUPE sur la waveform (Setlist) + waveform = horloge
+### A4 — ✅ LIVRÉ (2026-06-25, équipe d'agents) — Édition de cues en GROUPE (Setlist)
+> Actions bulk marqueurs (`addMarkers`/`updateMarkers`/`moveMarkers`/`deleteMarkers`) avec **un seul undo par groupe** (coalesce). `MacroTimeline` : `selectedMarkerIds` local, **Shift+clic** multi-select, **Ctrl+drag** box-select, drag de groupe, **Alt** = dupliquer, **Delete** = supprimer groupe, **Échap** = désélection, copier/coller. Gestes **non-conflictuels** (seek/loop/pan/add-marker/drag-single préservés ; raccourcis clips neutralisés si marqueurs sélectionnés). Invariant : sélection vide/single = comportement actuel. Vérif : tsc 0, 5 moteurs OK. _Reste : copier-coller inter-morceaux (trackSequences)._
+
+### A4 (réf.) — Édition de cues en GROUPE sur la waveform (Setlist) + waveform = horloge
 - Box-select dans la waveform (hors labels/handles) → déplace un **groupe** de cues.
 - **Ctrl-drag = dupliquer** une séquence (répéter un refrain).
 - **Ctrl-C / Ctrl-V inter-morceaux** (copier un groupe, repositionner le playhead, coller).
