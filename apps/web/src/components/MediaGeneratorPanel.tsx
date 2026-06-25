@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useCallback, useEffect, useMemo, useState } from "react";
-import { Film, Image as ImageIcon, Loader2, Sparkles } from "lucide-react";
+import { FlaskConical, Film, Image as ImageIcon, Loader2, Sparkles } from "lucide-react";
 import useStore from "../store/useStore";
 import {
   generateMediaJob,
@@ -93,9 +93,16 @@ export default function MediaGeneratorPanel() {
           <p className="text-white text-xs font-black uppercase tracking-widest flex items-center gap-2">
             <Sparkles className="w-4 h-4 text-amber-400" />
             IA Media
+            <span
+              title="Fonctionnalite experimentale : aucune generation media reelle n'est cablee. Seul un storyboard textuel local est produit."
+              className="flex items-center gap-1 text-[9px] font-black uppercase tracking-wider text-amber-300 bg-amber-500/10 border border-amber-500/30 px-2 py-0.5 rounded-full"
+            >
+              <FlaskConical className="w-2.5 h-2.5" />
+              Experimental
+            </span>
           </p>
           <p className="text-[11px] text-slate-500 mt-1 font-semibold">
-            Storyboard local pour boucles VJ, avec cloud optionnel quand une cle est configuree.
+            Storyboard textuel local uniquement. Aucune generation video/image reelle (fournisseur non cable).
           </p>
         </div>
         <span className={`text-[10px] font-black px-2 py-1 rounded-lg border ${
@@ -156,10 +163,11 @@ export default function MediaGeneratorPanel() {
         <button
           onClick={generate}
           disabled={isBusy}
-          className="min-h-[42px] rounded-xl bg-amber-400 hover:bg-amber-300 text-black text-xs font-black transition-all flex items-center justify-center gap-2 disabled:opacity-60"
+          title="Genere uniquement un storyboard textuel local. La generation video/image reelle n'est pas cablee."
+          className="min-h-[42px] rounded-xl bg-amber-400/80 hover:bg-amber-300 text-black text-xs font-black transition-all flex items-center justify-center gap-2 disabled:opacity-60"
         >
           {isBusy ? <Loader2 className="w-4 h-4 animate-spin" /> : <ImageIcon className="w-4 h-4" />}
-          Generer
+          Storyboard
         </button>
       </div>
 

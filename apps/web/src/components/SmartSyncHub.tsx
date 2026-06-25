@@ -1,8 +1,8 @@
  
 'use client';
 
-import React, { useState, useEffect } from 'react';
-import { Sparkles, Send, Loader2 } from 'lucide-react';
+import React, { useState } from 'react';
+import { Sparkles, Send, Loader2, FlaskConical } from 'lucide-react';
 import useStore from '../store/useStore';
 import { socket } from '../lib/socket';
 import { API_BASE } from '../lib/config';
@@ -74,18 +74,12 @@ export default function SmartSyncHub() {
   // AI Show Generator states
   const [isAnalyzing, setIsAnalyzing] = useState(false);
 
-  // Floating reticle tracking animation
-  const [reticlePos, setReticlePos] = useState({ x: 45, y: 40 });
-  useEffect(() => {
-    if (!smartAutoPilot) return;
-    const interval = setInterval(() => {
-      setReticlePos({
-        x: Math.round(30 + Math.random() * 40),
-        y: Math.round(25 + Math.random() * 40)
-      });
-    }, 2800);
-    return () => clearInterval(interval);
-  }, [smartAutoPilot]);
+  // Reticle position (static).
+  // NOTE (honnêteté UI): l'ancienne animation déplaçait le réticule au hasard
+  // (Math.random) pour SIMULER un tracking IA qui n'existe pas. Aucune caméra,
+  // aucune détection réelle n'est câblée. On fige donc la position pour ne plus
+  // faire croire à un suivi autonome. Le réticule reste affiché comme maquette/démo.
+  const [reticlePos] = useState({ x: 45, y: 40 });
 
   // Color helper to match the active DMX color in Stage View
   const getActiveFixtureColor = () => {
@@ -107,75 +101,71 @@ export default function SmartSyncHub() {
 
   const fixtureColor = getActiveFixtureColor();
 
-  // AI Show Generator (Music analysis & timeline generation)
+  // AI Show Generator — DÉMO non câblée.
+  // NOTE (honnêteté UI): il n'y a AUCUNE analyse audio réelle ici. L'ancienne
+  // version émettait via setTimeout de faux logs ("128.5 BPM détecté",
+  // "analyse audio de banger_mix.mp3", "structure identifiée") pour simuler une
+  // détection IA inexistante. On a retiré ces fausses promesses. Le bouton charge
+  // désormais un GABARIT DE DÉMO statique (marqueurs + clips d'exemple), clairement
+  // étiqueté comme tel, sans prétendre analyser un MP3.
   const handleGenerateShow = async () => {
     setIsAnalyzing(true);
     addToast({
-      type: 'info',
-      message: 'Génération de show IA lancée',
-      detail: 'Analyse du fichier MP3 et création automatique d\'automations',
-      duration: 2000
+      type: 'warning',
+      message: 'Gabarit de démo (non câblé)',
+      detail: 'Aucune analyse audio réelle. Insertion d\'un exemple de timeline statique.',
+      duration: 3000
     });
-    
-    socket.emit('timeline_log', { type: 'sys', text: "[AI] Début de l'analyse audio de /music/banger_mix.mp3..." });
 
-    setTimeout(() => {
-      socket.emit('timeline_log', { type: 'info', text: "[AI] Calcul du tempo : 128.5 BPM détecté." });
-    }, 500);
+    socket.emit('timeline_log', { type: 'warn', text: "[DÉMO] Gabarit de show statique inséré — pas d'analyse audio réelle (feature expérimentale non câblée)." });
 
-    setTimeout(() => {
-      socket.emit('timeline_log', { type: 'ai', text: "[AI] Structure identifiée : Intro (0s-20s), Chorus (20s-60s), Drop (60s-120s), Break (120s-150s)." });
-    }, 1200);
+    // Clear previous clips & markers
+    clips.forEach(c => deleteClip(c.id));
+    markers.forEach(m => deleteMarker(m.id));
 
-    setTimeout(() => {
-      // Clear previous clips & markers
-      clips.forEach(c => deleteClip(c.id));
-      markers.forEach(m => deleteMarker(m.id));
+    // Demo markers (exemple statique, pas issu d'une analyse)
+    addMarker({ id: 'mkr-1', name: 'INTRO (démo)', time: 0, color: '#22d3ee' });
+    addMarker({ id: 'mkr-2', name: 'CHORUS (démo)', time: 20000, color: '#f43f5e' });
+    addMarker({ id: 'mkr-3', name: 'DROP 1 (démo)', time: 60000, color: '#fb923c' });
+    addMarker({ id: 'mkr-4', name: 'BREAKDOWN (démo)', time: 120000, color: '#a78bfa' });
 
-      // Generate new markers
-      addMarker({ id: 'mkr-1', name: 'INTRO', time: 0, color: '#22d3ee' });
-      addMarker({ id: 'mkr-2', name: 'CHORUS', time: 20000, color: '#f43f5e' });
-      addMarker({ id: 'mkr-3', name: 'DROP 1', time: 60000, color: '#fb923c' });
-      addMarker({ id: 'mkr-4', name: 'BREAKDOWN', time: 120000, color: '#a78bfa' });
+    // Demo clips on track 'lights'
+    addClip({ id: 'gen-c1', track: 'lights', name: 'INTRO BUILD (démo)', startTime: 0, duration: 20000, color: 'bg-cyan-500', textColor: 'text-cyan-400', qlcPage: 1, qlcWidget: 10 });
+    addClip({ id: 'gen-c2', track: 'lights', name: 'CHORUS BRIGHT (démo)', startTime: 20000, duration: 40000, color: 'bg-orange-500', textColor: 'text-orange-400', qlcPage: 1, qlcWidget: 12 });
+    addClip({ id: 'gen-c3', track: 'lights', name: 'MAIN DROP STROBE (démo)', startTime: 60000, duration: 60000, color: 'bg-pink-500', textColor: 'text-pink-400', qlcPage: 1, qlcWidget: 11 });
 
-      // Generate new clips on track 'lights'
-      addClip({ id: 'gen-c1', track: 'lights', name: 'INTRO BUILD', startTime: 0, duration: 20000, color: 'bg-cyan-500', textColor: 'text-cyan-400', qlcPage: 1, qlcWidget: 10 });
-      addClip({ id: 'gen-c2', track: 'lights', name: 'CHORUS BRIGHT', startTime: 20000, duration: 40000, color: 'bg-orange-500', textColor: 'text-orange-400', qlcPage: 1, qlcWidget: 12 });
-      addClip({ id: 'gen-c3', track: 'lights', name: 'MAIN DROP STROBE', startTime: 60000, duration: 60000, color: 'bg-pink-500', textColor: 'text-pink-400', qlcPage: 1, qlcWidget: 11 });
-      
-      // Generate new clips on track 'fx' only if Safety Gate allows simulated laser content.
-      validateSafetyAction({
+    // Demo clip on track 'fx' only if Safety Gate allows simulated laser content.
+    try {
+      const safety = await validateSafetyAction({
         hazard: 'laser',
         outputMode: 'simulation',
         source: 'ai',
-        description: 'AI show generator: LASER WAVES timeline clip',
-      }).then((safety) => {
-        if (safety.allowed) {
-          addClip({ id: 'gen-c7', track: 'fx', name: 'LASER WAVES', startTime: 60000, duration: 60000, color: 'bg-green-500', textColor: 'text-green-400', qlcPage: 1, qlcWidget: 13 });
-        } else {
-          addClip({ id: 'gen-c7-safe', track: 'fx', name: 'BEAM WAVES SAFE', startTime: 60000, duration: 60000, color: 'bg-green-500', textColor: 'text-green-400', qlcPage: 1, qlcWidget: 13 });
-          addToast({
-            type: 'warning',
-            message: 'Safety Gate',
-            detail: `Laser remplace par effet beam: ${safety.reason}`,
-            duration: 4500,
-          });
-        }
-      }).catch(() => {
-        addClip({ id: 'gen-c7-safe', track: 'fx', name: 'BEAM WAVES SAFE', startTime: 60000, duration: 60000, color: 'bg-green-500', textColor: 'text-green-400', qlcPage: 1, qlcWidget: 13 });
+        description: 'Demo show generator: LASER WAVES timeline clip',
       });
+      if (safety.allowed) {
+        addClip({ id: 'gen-c7', track: 'fx', name: 'LASER WAVES (démo)', startTime: 60000, duration: 60000, color: 'bg-green-500', textColor: 'text-green-400', qlcPage: 1, qlcWidget: 13 });
+      } else {
+        addClip({ id: 'gen-c7-safe', track: 'fx', name: 'BEAM WAVES SAFE (démo)', startTime: 60000, duration: 60000, color: 'bg-green-500', textColor: 'text-green-400', qlcPage: 1, qlcWidget: 13 });
+        addToast({
+          type: 'warning',
+          message: 'Safety Gate',
+          detail: `Laser remplace par effet beam: ${safety.reason}`,
+          duration: 4500,
+        });
+      }
+    } catch {
+      addClip({ id: 'gen-c7-safe', track: 'fx', name: 'BEAM WAVES SAFE (démo)', startTime: 60000, duration: 60000, color: 'bg-green-500', textColor: 'text-green-400', qlcPage: 1, qlcWidget: 13 });
+    }
 
-      // Generate new clips on track 'visuals'
-      addClip({ id: 'gen-c9', track: 'visuals', name: 'VJ LOOP INTRO', startTime: 0, duration: 60000, color: 'bg-blue-500', textColor: 'text-blue-400', qlcPage: 1, qlcWidget: 12 });
+    // Demo clip on track 'visuals'
+    addClip({ id: 'gen-c9', track: 'visuals', name: 'VJ LOOP INTRO (démo)', startTime: 0, duration: 60000, color: 'bg-blue-500', textColor: 'text-blue-400', qlcPage: 1, qlcWidget: 12 });
 
-      setIsAnalyzing(false);
-      addToast({
-        type: 'success',
-        message: 'Show DMX généré avec succès !',
-        detail: 'Les clips d\'automation ont été intégrés à votre timeline.',
-      });
-      socket.emit('timeline_log', { type: 'sys', text: "[AI] Séquence de show DMX insérée dans la timeline globale." });
-    }, 2000);
+    setIsAnalyzing(false);
+    addToast({
+      type: 'info',
+      message: 'Gabarit de démo inséré',
+      detail: 'Exemple de timeline statique (non issu d\'une analyse audio).',
+    });
   };
 
   // AI LLM Chat Action applier (identical to OrchestratorController)
@@ -368,14 +358,22 @@ Réponds avec un JSON valide contenant:
         </div>
 
         {/* Right: SMART Toggle & Network */}
-        <div className="flex items-center gap-6">
-          <div 
+        <div className="flex items-center gap-4">
+          {/* Badge honnêteté UI: Autopilot est une démo, pas une IA autonome */}
+          <span
+            title="Autopilot est une maquette de démonstration. Aucun tracking caméra ni décision IA autonome n'est câblé : le réticule et la timeline générée sont des exemples statiques."
+            className="flex items-center gap-1 text-[9px] text-amber-400 bg-amber-500/10 border border-amber-500/30 px-2 py-0.5 rounded-full font-bold uppercase tracking-wider select-none cursor-help"
+          >
+            <FlaskConical className="w-2.5 h-2.5" /> Expérimental (démo)
+          </span>
+          <div
+            title="Bascule visuelle de démonstration — ne pilote aucune automation IA réelle."
             onClick={() => {
               setSmartAutoPilot(!smartAutoPilot);
               addToast({
                 type: 'info',
-                message: smartAutoPilot ? 'Autopilot Désactivé' : 'Autopilot Activé',
-                detail: smartAutoPilot ? 'Contrôle manuel uniquement' : 'Mouvements & transitions gérés par l\'IA'
+                message: smartAutoPilot ? 'Autopilot (démo) désactivé' : 'Autopilot (démo) activé',
+                detail: 'Démo visuelle uniquement — aucune IA autonome ni tracking réel n\'est câblé.'
               });
             }}
             className="bg-[#262c36] border border-slate-700 rounded-full p-1 flex items-center h-8 cursor-pointer relative w-32 select-none"
@@ -432,7 +430,7 @@ Réponds avec un JSON valide contenant:
               </div>
               {/* Label */}
               <div className="absolute top-4 left-4 border border-green-500 bg-[#12141a]/80 px-2 py-1 select-none backdrop-blur-sm rounded">
-                <span className="text-green-400 text-[10px] font-mono whitespace-nowrap">Cible IA (Conférencier)</span>
+                <span className="text-green-400 text-[10px] font-mono whitespace-nowrap">Cible IA (démo — non câblé)</span>
               </div>
 
               {/* Tracking Lines */}
@@ -621,10 +619,11 @@ Réponds avec un JSON valide contenant:
         {/* Buttons Row */}
         <div className="flex gap-4 overflow-x-auto custom-scrollbar pb-1">
 
-          {/* AI Generator Button */}
-          <button 
+          {/* AI Generator Button — démo (gabarit statique, aucune analyse MP3 réelle) */}
+          <button
             onClick={handleGenerateShow}
             disabled={isAnalyzing}
+            title="Démo : insère un gabarit de timeline statique. Aucune analyse audio réelle n'est effectuée."
             className={`flex-1 min-w-[200px] h-16 rounded-xl border flex items-center gap-3 px-4 transition-all active:scale-95 ${
               isAnalyzing 
                 ? 'bg-purple-500/10 border-purple-500/30 text-purple-400 cursor-not-allowed'
@@ -639,7 +638,7 @@ Réponds avec un JSON valide contenant:
               )}
             </div>
             <span className="text-xs font-black w-2/3 text-left leading-tight uppercase tracking-wider">
-              {isAnalyzing ? 'Génération...' : 'Générer Show IA (MP3)'}
+              {isAnalyzing ? 'Insertion...' : 'Gabarit Show (démo)'}
             </span>
           </button>
 
