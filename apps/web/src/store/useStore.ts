@@ -143,7 +143,6 @@ const useStore = create<StoreState>()(
         rehydratedState.smartBlackout = blackoutActive;
         rehydratedState.masterDimmer = Math.max(0, Math.min(255, Number(rehydratedState.masterDimmer ?? 255)));
         rehydratedState.dmxOutputs = {
-          qlcOsc: Boolean(rehydratedState.dmxOutputs?.qlcOsc ?? true),
           artNet: Boolean(rehydratedState.dmxOutputs?.artNet ?? true),
           usbDmx: Boolean(rehydratedState.dmxOutputs?.usbDmx ?? false),
         };

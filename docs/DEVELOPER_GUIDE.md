@@ -91,11 +91,10 @@ The backend is an Express app with Socket.IO, started from `apps/server/index.ts
 Main service modules:
 
 - `database.ts`: SQLite persistence and settings.
-- `dmxRouter.ts`: unified output dispatcher for QLC+ OSC, QLC+ WebSocket, Art-Net, USB DMX.
+- `dmxRouter.ts`: unified output dispatcher for Art-Net, sACN, USB DMX and the Python bridge.
 - `usbDmx.ts`: native serial/FTDI USB DMX service.
 - `pythonDmx.ts`: Python bridge process for Windows DMX output.
 - `artnet.ts`: Art-Net output.
-- `qlc.ts`, `qlcWsService.ts`, `qlcEngine.ts`: QLC+ integrations.
 - `safetyGate.ts`: deterministic safety validation.
 - `showActions.ts`: validates and executes structured show actions.
 - `projectPackage.ts`: `.glowproject` package export/import.
@@ -128,7 +127,7 @@ Do not replace this loop with direct per-control socket spamming. Controls shoul
 
 ### Server Dispatch
 
-The server receives `dmx_update`, routes it through `dmxRouter.setChannel()`, then broadcasts `dmx_sync` to connected clients. `dmxRouter.ts` clamps values and dispatches only to enabled outputs: `qlcOsc`, `qlcWs`, `artNet`, `usbDmx`. The Python DMX bridge is treated as part of the physical USB-DMX gate.
+The server receives `dmx_update`, routes it through `dmxRouter.setChannel()`, then broadcasts `dmx_sync` to connected clients. `dmxRouter.ts` clamps values and dispatches only to enabled outputs: `artNet`, `usbDmx`, `sacn` (plus the Python bridge). The Python DMX bridge is treated as part of the physical USB-DMX gate.
 
 ## Safety Gate
 
@@ -336,5 +335,5 @@ Do not commit secrets. API keys entered through SettingsModal are local configur
 - Do not mutate persisted Zustand structures without migration/default handling.
 - Do not write direct DMX loops in React components.
 - Do not enable USB and Python bridge independently without checking port ownership.
-- Do not rely on QLC+ being present in tests.
+- Do not rely on external DMX software or hardware being present in tests.
 - Do not make docs claim `npm run build` is clean if it hit `spawn EPERM`.

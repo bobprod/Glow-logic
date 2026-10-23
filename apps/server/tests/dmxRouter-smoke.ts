@@ -13,7 +13,7 @@ import assert from "node:assert/strict";
 // api-smoke.ts. Exécution : `npm run test:dmx`.
 // ============================================================
 
-process.env.NODE_ENV = process.env.NODE_ENV || "test"; // désactive le port OSC réel (cf. qlc.ts)
+process.env.NODE_ENV = process.env.NODE_ENV || "test"; // coupe les sorties réseau réelles (OSC, etc.) pendant les tests
 
 import { dmxRouter } from "../services/dmxRouter";
 import { usbDmx } from "../services/usbDmx";
@@ -41,9 +41,9 @@ const realReportOk = outputHealth.reportOk.bind(outputHealth);
 
 function resetCounters() { usbCount = 0; pyCount = 0; for (const k of Object.keys(emits)) emits[k] = 0; }
 
-// On ne garde que les sorties observables, et on coupe artNet/qlcOsc
+// On ne garde que les sorties observables, et on coupe artNet
 // (fonctions de module, non patchables proprement ici).
-dmxRouter.setOutputs({ usbDmx: true, python: true, artNet: false, qlcOsc: false });
+dmxRouter.setOutputs({ usbDmx: true, python: true, artNet: false });
 
 function sleep(ms: number) { return new Promise((r) => setTimeout(r, ms)); }
 
@@ -119,37 +119,37 @@ async function main() {
 
   // (g) Art-Net : UN seul paquet par univers dirty, quel que soit le nb de canaux (anti-flood réseau).
   check("(g) Art-Net : 5 canaux dirty = 1 seul envoi d'univers", () => {
-    dmxRouter.setOutputs({ artNet: true, usbDmx: false, python: false, qlcOsc: false });
+    dmxRouter.setOutputs({ artNet: true, usbDmx: false, python: false });
     resetCounters();
     const U = 96;
     for (let ch = 1; ch <= 5; ch += 1) dmxRouter.setChannel(U, ch, ch * 7);
     dmxRouter.flushNow();
     assert.equal(emits.artNet || 0, 1, `artNet émis ${emits.artNet || 0} fois (attendu 1 paquet/univers)`);
     // restaure la config des autres checks
-    dmxRouter.setOutputs({ usbDmx: true, python: true, artNet: false, qlcOsc: false });
+    dmxRouter.setOutputs({ usbDmx: true, python: true, artNet: false });
   });
 
   // (h) sACN / E1.31 : UN seul paquet par univers dirty (miroir du test Art-Net).
   check("(h) sACN : 5 canaux dirty = 1 seul envoi d'univers", () => {
-    dmxRouter.setOutputs({ sacn: true, artNet: false, usbDmx: false, python: false, qlcOsc: false });
+    dmxRouter.setOutputs({ sacn: true, artNet: false, usbDmx: false, python: false });
     resetCounters();
     const U = 97;
     for (let ch = 1; ch <= 5; ch += 1) dmxRouter.setChannel(U, ch, ch * 7);
     dmxRouter.flushNow();
     assert.equal(emits.sacn || 0, 1, `sACN émis ${emits.sacn || 0} fois (attendu 1 paquet/univers)`);
     // restaure la config des autres checks
-    dmxRouter.setOutputs({ sacn: false, usbDmx: true, python: true, artNet: false, qlcOsc: false });
+    dmxRouter.setOutputs({ sacn: false, usbDmx: true, python: true, artNet: false });
   });
 
   // (i) INVARIANT : sacn désactivé => aucun paquet sACN.
   check("(i) sACN désactivé : 0 envoi", () => {
-    dmxRouter.setOutputs({ sacn: false, artNet: false, usbDmx: false, python: false, qlcOsc: false });
+    dmxRouter.setOutputs({ sacn: false, artNet: false, usbDmx: false, python: false });
     resetCounters();
     const U = 98;
     for (let ch = 1; ch <= 5; ch += 1) dmxRouter.setChannel(U, ch, ch * 3);
     dmxRouter.flushNow();
     assert.equal(emits.sacn || 0, 0, `sACN émis ${emits.sacn || 0} fois (attendu 0 — sortie désactivée)`);
-    dmxRouter.setOutputs({ usbDmx: true, python: true, artNet: false, qlcOsc: false });
+    dmxRouter.setOutputs({ usbDmx: true, python: true, artNet: false });
   });
 
   console.log(failures === 0 ? "\n✅ dmxRouter-smoke : tous les checks passent" : `\n❌ dmxRouter-smoke : ${failures} échec(s)`);

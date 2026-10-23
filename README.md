@@ -13,12 +13,12 @@
 
 ### 💡 Éclairage DMX (Phase 1 — Complet)
 - **Contrôle universel** : Smart / Live / Creator modes
-- **Moteur DMX 44Hz** : Sorties simultanées QLC+ OSC, Art-Net, USB DMX
+- **Moteur DMX 44Hz** : Sorties simultanées Art-Net, sACN, USB DMX (QLC+ reste utilisable comme récepteur Art-Net/sACN)
 - **Smooth DMX** : Interpolation avec 6 courbes d'easing (linear, easeIn, easeOut, easeInOut, sCurve, snap)
 - **Patterns de mouvement** : Cercle, figure-8, sweep, rainbow, pulse, random, strobe
 - **Color wheel 12ch beam** : 16 presets (blanc, rouge, orange, jaune, vert, cyan, bleu, mauve, magenta, UV, etc.)
 - **Patch 2D** : Placement visuel des fixtures sur grille
-- **Fixture profiles** : Import QLC+ (.qxf), GDTF, OCR de manuels PDF
+- **Fixture profiles** : Import de définitions QLC+ (.qxf), GDTF, OCR de manuels PDF
 
 ### 🎛️ Interface Unifiée (Phase 2 — Complet)
 - **SmartDashboard** : Console de régie principale avec pads, faders, mixeur
@@ -170,7 +170,6 @@ Glow-logic/
 │       │   ├── anomalyDetector.ts    # Diagnostic
 │       │   ├── license.ts            # Licence
 │       │   ├── mediaGenerator.ts     # Proxy IA
-│       │   └── qlcEngine.ts          # QLC+ integration
 │       ├── dmx_bridge.py         # Bridge Python Windows
 │       └── tests/                # Tests API
 ├── scripts/          # Scripts utilitaires
@@ -205,7 +204,7 @@ Glow-logic/
    - Sélectionner le port COM
    - Activer USB DMX
    - Activer Art-Net (si besoin)
-   - Activer QLC+ (si besoin)
+   - Activer sACN (si besoin)
 
 3. **Ajouter une fixture** :
    - Aller dans **Fixtures** (dans la barre supérieure)
@@ -285,19 +284,15 @@ npm run start
 npm run build
 ```
 
-### "QLC+ ne répond pas"
-**Cause** : QLC+ n'est pas lancé ou le port OSC est pris.
+### "Mon logiciel/nœud ne reçoit pas l'Art-Net"
+**Cause** : mauvaise adresse de destination, pare-feu, ou port UDP 6454 déjà pris.
 
 **Solution** :
 ```powershell
-# 1. Vérifier si QLC+ tourne
-Get-Process -Name "qlcplus"
-
-# 2. Libérer le port 57121
-netstat -ano | findstr "57121"
-taskkill /PID <PID> /F
-
-# 3. Relancer QLC+ puis Glow Logic
+# 1. Vérifier l'adresse dans Réglages > Protocoles > Destination Art-Net
+# 2. Vérifier qu'aucun autre logiciel n'écoute le port Art-Net
+netstat -ano | findstr "6454"
+# 3. QLC+ (ou tout autre récepteur) doit écouter en ENTRÉE Art-Net/sACN
 ```
 
 ### "Le beam ne bouge pas"
@@ -377,7 +372,7 @@ npm run test:api
 | Backend | Express, Socket.IO, SQLite |
 | 3D | Three.js, @react-three/fiber, @react-three/drei |
 | Store | Zustand |
-| DMX | SerialPort, Art-Net, QLC+ OSC |
+| DMX | SerialPort, Art-Net, sACN |
 | Audio | Web Audio API, AnalyserNode |
 | IA | LLM (OpenAI), Higgsfield, Veo, Replicate |
 | PWA | Service Worker, Web Push |
@@ -419,7 +414,7 @@ Voir [`glow_logic_ultimate_spec.md`](./glow_logic_ultimate_spec.md) pour le cahi
 - ✅ Smooth DMX Engine (Fader + Effects + Easing)
 - ✅ Safety Slice (laserArmed, pyroArmed, operatorRole)
 - ✅ Master Dimmer (0-255)
-- ✅ DMX Outputs config (qlcOsc, artNet, usbDmx)
+- ✅ DMX Outputs config (artNet, usbDmx, python, sacn)
 - ✅ Network State (adapters, activeAdapter, discoveredNodes)
 - ✅ TypeScript Types (DmxChannel, FixtureProfile, PatchedFixture, MediaClip, TimelineProject)
 - ✅ WebGL Shaders (noise, waves, strobe)

@@ -2,7 +2,7 @@ import { addSupportLog } from "./supportLog";
 import { pythonDmx } from "./pythonDmx";
 import { usbDmx } from "./usbDmx";
 
-export type OutputId = "python" | "qlcOsc" | "artNet" | "usbDmx" | "sacn";
+export type OutputId = "python" | "artNet" | "usbDmx" | "sacn";
 export type OutputHealthState = "ok" | "degraded" | "error" | "off";
 
 export interface OutputState {
@@ -20,14 +20,13 @@ export interface OutputHealthSnapshot {
 }
 
 export interface OutputConfig {
-  qlcOsc: boolean;
   artNet: boolean;
   usbDmx: boolean;
   python: boolean;
   sacn: boolean;
 }
 
-const OUTPUT_IDS: OutputId[] = ["python", "qlcOsc", "artNet", "usbDmx", "sacn"];
+const OUTPUT_IDS: OutputId[] = ["python", "artNet", "usbDmx", "sacn"];
 const ERROR_WINDOW_MS = 5000;
 const DEGRADED_WINDOW_MS = 30000;
 const LOG_THROTTLE_MS = 5000;
@@ -53,7 +52,6 @@ function getErrorMessage(err: unknown) {
 class OutputHealth {
   private raw: Record<OutputId, RawOutputState> = {
     python: emptyRawState(),
-    qlcOsc: emptyRawState(),
     artNet: emptyRawState(),
     usbDmx: emptyRawState(),
     sacn: emptyRawState(),

@@ -89,7 +89,7 @@ export async function stubBackend(page: Page, options: StubBackendOptions = {}):
     }
 
     if (path === "/api/dmx/router") {
-      await route.fulfill({ json: { qlcOsc: true, artNet: true, usbDmx: false, python: false } });
+      await route.fulfill({ json: { artNet: true, usbDmx: false, python: false } });
       return;
     }
 
@@ -107,7 +107,6 @@ export async function stubBackend(page: Page, options: StubBackendOptions = {}):
           at: Date.now(),
           outputs: {
             python: outputState("off", false),
-            qlcOsc: outputState("ok", true),
             artNet: outputState("ok", true),
             usbDmx: outputState("off", false),
           },

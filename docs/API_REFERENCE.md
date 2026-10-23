@@ -36,9 +36,7 @@ Updates flattened settings.
 
 ```json
 {
-  "qlc_host": "127.0.0.1",
-  "qlc_port": "9999",
-  "osc_port": "7700",
+  "artnet_host": "127.0.0.1",
   "artnet_universe": "1"
 }
 ```
@@ -438,8 +436,6 @@ Router body:
 
 ```json
 {
-  "qlcOsc": true,
-  "qlcWs": false,
   "artNet": true,
   "usbDmx": false
 }
@@ -467,19 +463,6 @@ USB diagnose example:
 ```text
 /api/network/usb-diagnose?port=COM5
 ```
-
-## QLC+
-
-- `GET /api/qlc/engine-status`
-- `POST /api/qlc/engine-restart`
-- `GET /api/qlc/ws-status`
-- `POST /api/qlc/ws-enable`
-- `POST /api/qlc/ws-disable`
-- `POST /api/qlc/launch`
-- `POST /api/qlc/install`
-- `GET /api/qlc/workspace`
-
-These routes manage QLC+ integration and should degrade gracefully if QLC+ is not installed or running.
 
 ## Scenes
 

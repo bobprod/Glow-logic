@@ -197,7 +197,7 @@ function normalizeImportedPack(rawPack: any) {
         smartZoneValues: {},
         smartZoneMappings: {},
         midiMappings: {},
-        dmxOutputs: { qlcOsc: true, artNet: true, usbDmx: false },
+        dmxOutputs: { artNet: true, usbDmx: false },
         networkState: { adapters: [], activeAdapter: null, discoveredNodes: [] },
         appMode: 'smart',
         proView: 'canvas',

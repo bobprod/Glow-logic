@@ -1,5 +1,4 @@
 import { Server, Socket } from "socket.io";
-import { setBlackout, setBpm, setSlider, triggerScene } from "./qlc";
 import { dmxRouter } from "./dmxRouter";
 import { DmxUpdate, fixtureResolver } from "./fixtureResolver";
 
@@ -103,7 +102,6 @@ export function registerLiveControlHandlers(io: Server, socket: Socket) {
   socket.on("smart:zone_intensity", (data: { zoneId?: number; groupName?: string; value: number }) => {
     const { zoneId, groupName, value } = data;
     const sliderId = qlcZoneId(zoneId, groupName);
-    if (sliderId) setSlider(1, sliderId, value);
 
     const updates = resolveForZone(zoneId, groupName, (target) => [
       ...fixtureResolver.setAllIntensity(value, target),
@@ -123,7 +121,6 @@ export function registerLiveControlHandlers(io: Server, socket: Socket) {
 
   socket.on("smart:trigger_scene", (data: { pageId: number; widgetId: number; active: boolean }) => {
     const { pageId, widgetId, active } = data;
-    triggerScene(pageId, widgetId, active);
 
     if (active) {
       const sceneUpdates = [
@@ -197,7 +194,6 @@ export function registerLiveControlHandlers(io: Server, socket: Socket) {
   });
 
   socket.on("smart:blackout", (data: { active: boolean }) => {
-    setBlackout(data.active);
     if (sendResolved(io, fixtureResolver.setAllIntensity(data.active ? 0 : 255))) {
       io.emit("smart:blackout", data);
       return;
@@ -212,7 +208,6 @@ export function registerLiveControlHandlers(io: Server, socket: Socket) {
   });
 
   socket.on("smart:bpm", (data: { bpm: number }) => {
-    setBpm(data.bpm);
     io.emit("smart:bpm", data);
   });
 }

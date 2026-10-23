@@ -24,7 +24,6 @@ function resolveBlackout(input: any, fallback: any) {
 function normalizeDmxOutputs(input: unknown, fallback: unknown) {
   const source = asRecord<boolean>(input, asRecord<boolean>(fallback, {}));
   return {
-    qlcOsc: Boolean(source.qlcOsc ?? true),
     artNet: Boolean(source.artNet ?? true),
     usbDmx: Boolean(source.usbDmx ?? false),
   };

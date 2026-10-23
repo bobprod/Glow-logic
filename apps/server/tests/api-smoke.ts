@@ -231,10 +231,9 @@ async function testDmxRouterOutputs() {
   const original = await request("/api/dmx/router");
   const disabled = await request("/api/dmx/router", {
     method: "POST",
-    body: JSON.stringify({ qlcOsc: false, artNet: false, usbDmx: false }),
+    body: JSON.stringify({ artNet: false, usbDmx: false }),
   });
   assert.equal(disabled.success, true);
-  assert.equal(disabled.outputs.qlcOsc, false);
   assert.equal(disabled.outputs.artNet, false);
   assert.equal(disabled.outputs.usbDmx, false);
   assert.equal(disabled.outputStatus.outputs.artNet.state, "off");
@@ -249,7 +248,6 @@ async function testDmxRouterOutputs() {
 
   const outputStatus = await request("/api/dmx/output-status");
   assert.equal(typeof outputStatus.at, "number");
-  assert.equal(outputStatus.outputs.qlcOsc.state, "off");
   assert.equal(outputStatus.outputs.artNet.state, "off");
 
   await request("/api/dmx/router", {

@@ -233,7 +233,7 @@ export default function DmxSetupWizard({ onClose, onSuccess }: DmxSetupWizardPro
         await fetch(`${API_BASE}/api/settings`, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ qlc_host: targetIp })
+          body: JSON.stringify({ artnet_host: targetIp })
         });
         
         // Update DMX router outputs

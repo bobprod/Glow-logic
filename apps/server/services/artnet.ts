@@ -4,7 +4,7 @@ import { getSetting } from './database';
 /**
  * Art-Net Service — Glow Logic v2
  * Manual UDP implementation to avoid library dependency issues.
- * Host is read from the database settings (qlc_host key), defaulting to 127.0.0.1.
+ * Host is read from the database settings (artnet_host key, legacy: qlc_host), defaulting to 127.0.0.1.
  */
 
 const ARTNET_PORT = 6454;
@@ -15,7 +15,8 @@ const universeBuffer: Record<number, number[]> = {};
 let artnetHost = '127.0.0.1';
 
 export function initArtNetHost(): void {
-    const saved = getSetting('qlc_host');
+    // 'qlc_host' is the legacy name of this setting (kept as a fallback).
+    const saved = getSetting('artnet_host') || getSetting('qlc_host');
     if (saved) artnetHost = saved;
     console.log(`📡 [Art-Net] Service ready — sending to ${artnetHost}:${ARTNET_PORT}`);
 }

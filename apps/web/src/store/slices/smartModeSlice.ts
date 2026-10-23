@@ -374,7 +374,7 @@ export interface SmartModeSlice {
 }
 
 export const createSmartModeSlice: StateCreator<SmartModeSlice, [], [], SmartModeSlice> = (set, get) => ({
-    dmxOutputs: { qlcOsc: true, artNet: true, usbDmx: false },
+    dmxOutputs: { artNet: true, usbDmx: false },
     setDmxOutputs: (outputs) => set(state => ({
         dmxOutputs: { ...state.dmxOutputs, ...outputs },
     })),
@@ -754,7 +754,7 @@ export const createSmartModeSlice: StateCreator<SmartModeSlice, [], [], SmartMod
         if (enabled === wasEnabled) return;
         if (enabled) {
             previewSavedGate = dmxEngine.getOutputGate();
-            dmxEngine.setOutputGate({ qlcOsc: false, artNet: false, usbDmx: false });
+            dmxEngine.setOutputGate({ artNet: false, usbDmx: false });
         } else if (previewSavedGate) {
             dmxEngine.setOutputGate(previewSavedGate);
             previewSavedGate = null;

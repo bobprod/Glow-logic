@@ -7,13 +7,12 @@ import { API_BASE } from "../../lib/config";
 import { socket } from "../../lib/socket";
 import type { DmxOutputHealthSnapshot, DmxOutputHealthState, DmxOutputId, DmxOutputState } from "../../types/dmx";
 
-const OUTPUT_ORDER: DmxOutputId[] = ["usbDmx", "python", "artNet", "qlcOsc"];
+const OUTPUT_ORDER: DmxOutputId[] = ["usbDmx", "python", "artNet"];
 
 const OUTPUT_LABELS: Record<DmxOutputId, string> = {
   usbDmx: "USB DMX (UTD-10)",
   python: "Bridge Python",
   artNet: "Art-Net",
-  qlcOsc: "QLC+ OSC",
 };
 
 const STATE_STYLES: Record<DmxOutputHealthState, { dot: string; text: string; label: string }> = {
@@ -92,7 +91,7 @@ function getAggregateState(snapshot: DmxOutputHealthSnapshot | null, backendConn
 function OutputRow({ id, output, now }: { id: DmxOutputId; output: DmxOutputState; now: number }) {
   const style = STATE_STYLES[output.state];
   const lastActivity = output.state === "error" ? output.lastErrorAt : output.lastOkAt;
-  const isUdp = id === "artNet" || id === "qlcOsc";
+  const isUdp = id === "artNet";
 
   return (
     <div className="rounded-xl border border-white/5 bg-black/20 px-3 py-2">

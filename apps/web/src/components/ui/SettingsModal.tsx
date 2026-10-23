@@ -37,18 +37,26 @@ import {
 } from "lucide-react";
 
 export type Config = {
-  qlcHost: string;
-  qlcPort: number;
-  oscPort: number;
+  artnetHost: string;
   artnetUniverse: number;
 };
 
 const DEFAULT_CONFIG: Config = {
-  qlcHost: "127.0.0.1",
-  qlcPort: 9999,
-  oscPort: 7700,
+  artnetHost: "127.0.0.1",
   artnetUniverse: 1,
 };
+
+// Relit une config stockée. Les anciennes versions utilisaient `qlcHost` (et des
+// ports QLC+/OSC aujourd'hui inutilisés) : on reprend l'hôte, on ignore le reste.
+function normalizeConfig(raw: unknown): Config {
+  const r = (raw && typeof raw === "object" ? raw : {}) as Record<string, unknown>;
+  const host = [r.artnetHost, r.qlcHost].find((v) => typeof v === "string" && v.trim() !== "");
+  const universe = Number(r.artnetUniverse);
+  return {
+    artnetHost: typeof host === "string" ? host : DEFAULT_CONFIG.artnetHost,
+    artnetUniverse: Number.isFinite(universe) ? universe : DEFAULT_CONFIG.artnetUniverse,
+  };
+}
 
 type ProviderId =
   | "openai"
@@ -534,7 +542,6 @@ function normalizeDmxOutputs(raw: unknown, fallback: DmxOutputsConfig): DmxOutpu
   if (!raw || typeof raw !== "object") return fallback;
   const data = raw as Partial<Record<keyof DmxOutputsConfig, unknown>>;
   return {
-    qlcOsc: Boolean(data.qlcOsc ?? fallback.qlcOsc),
     artNet: Boolean(data.artNet ?? fallback.artNet),
     usbDmx: Boolean(data.usbDmx ?? fallback.usbDmx),
   };
@@ -626,9 +633,7 @@ export function SettingsModal({ onClose }: { onClose: () => void }) {
   const [cfg, setCfg] = useState<Config>(() => {
     if (typeof window === "undefined") return DEFAULT_CONFIG;
     try {
-      return JSON.parse(
-        localStorage.getItem("glowlogic_config") ?? "",
-      ) as Config;
+      return normalizeConfig(JSON.parse(localStorage.getItem("glowlogic_config") ?? ""));
     } catch {
       return DEFAULT_CONFIG;
     }
@@ -983,9 +988,7 @@ export function SettingsModal({ onClose }: { onClose: () => void }) {
 
       // Push to server (keys flattened)
       const flat: Record<string, string> = {
-        qlc_host: cfg.qlcHost,
-        qlc_port: String(cfg.qlcPort),
-        osc_port: String(cfg.oscPort),
+        artnet_host: cfg.artnetHost,
         artnet_universe: String(cfg.artnetUniverse),
         default_llm_provider: ui.defaultProvider,
         midi_input_id: midi.inputId,
@@ -1253,42 +1256,18 @@ export function SettingsModal({ onClose }: { onClose: () => void }) {
                   <div className="space-y-6 max-w-xl">
                     <div className="bg-white/[0.02] border border-white/5 rounded-2xl p-5 space-y-4">
                       <p className="text-xs text-cyan-400/80 font-bold uppercase tracking-wider">
-                        QLC+ / OSC
+                        Destination Art-Net
                       </p>
-                      <div className="space-y-4">
-                        <Field label="Adresse QLC+ Host">
-                          <input
-                            type="text"
-                            value={cfg.qlcHost}
-                            onChange={(e) =>
-                              setCfg((c) => ({ ...c, qlcHost: e.target.value }))
-                            }
-                            className={inputCls}
-                          />
-                        </Field>
-                        <div className="grid grid-cols-2 gap-4">
-                          <Field label="Port Entrée OSC">
-                            <input
-                              type="number"
-                              value={cfg.oscPort}
-                              onChange={(e) =>
-                                setCfg((c) => ({ ...c, oscPort: +e.target.value }))
-                              }
-                              className={inputCls}
-                            />
-                          </Field>
-                          <Field label="Port Web API">
-                            <input
-                              type="number"
-                              value={cfg.qlcPort}
-                              onChange={(e) =>
-                                setCfg((c) => ({ ...c, qlcPort: +e.target.value }))
-                              }
-                              className={inputCls}
-                            />
-                          </Field>
-                        </div>
-                      </div>
+                      <Field label="Adresse IP du nœud (ou broadcast)">
+                        <input
+                          type="text"
+                          value={cfg.artnetHost}
+                          onChange={(e) =>
+                            setCfg((c) => ({ ...c, artnetHost: e.target.value }))
+                          }
+                          className={inputCls}
+                        />
+                      </Field>
                     </div>
 
                     <div className="bg-white/[0.02] border border-white/5 rounded-2xl p-5 space-y-4">
@@ -1327,7 +1306,7 @@ export function SettingsModal({ onClose }: { onClose: () => void }) {
                         <span className="relative flex h-2 w-2">
                           <span className="relative inline-flex rounded-full h-2 w-2 bg-green-500"></span>
                         </span>
-                        <span>QLC+ OSC → {cfg.qlcHost}:{cfg.oscPort}</span>
+                        <span>Art-Net → {cfg.artnetHost}:6454</span>
                       </div>
                     </div>
                   </div>
@@ -1366,24 +1345,6 @@ export function SettingsModal({ onClose }: { onClose: () => void }) {
                         Active les sorties simultanées. Toutes les valeurs DMX sont dispatchées en parallèle.
                       </p>
                       <div className="space-y-3">
-                        <label className="flex items-center gap-3 cursor-pointer group">
-                          <input
-                            type="checkbox"
-                            checked={dmxOutputs.qlcOsc}
-                            onChange={(e) =>
-                              updateDmxOutputs({ qlcOsc: e.target.checked })
-                            }
-                            className="w-4 h-4 accent-cyan-500 rounded border-slate-600 bg-slate-800"
-                          />
-                          <div className="flex-1">
-                            <p className="text-sm text-white font-medium">QLC+ OSC</p>
-                            <p className="text-[10px] text-slate-500">UDP vers QLC+ sur le port 7700</p>
-                          </div>
-                          {dmxOutputs.qlcOsc && (
-                            <span className="text-[10px] text-green-400 font-mono bg-green-500/10 px-2 py-0.5 rounded">ACTIF</span>
-                          )}
-                        </label>
-
                         <label className="flex items-center gap-3 cursor-pointer group">
                           <input
                             type="checkbox"

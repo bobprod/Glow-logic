@@ -102,12 +102,11 @@ export interface TimelineProject {
 }
 
 export type DmxOutputsConfig = {
-  qlcOsc: boolean;
   artNet: boolean;
   usbDmx: boolean;
 };
 
-export type DmxOutputId = "python" | "qlcOsc" | "artNet" | "usbDmx";
+export type DmxOutputId = "python" | "artNet" | "usbDmx";
 
 export type DmxOutputHealthState = "ok" | "degraded" | "error" | "off";
 

@@ -3,7 +3,7 @@
 import React, { useState, useEffect } from "react";
 import { socket } from "../../lib/socket";
 
-type OutputId = "python" | "qlcOsc" | "artNet" | "usbDmx";
+type OutputId = "python" | "artNet" | "usbDmx";
 type OutputHealthState = "ok" | "degraded" | "error" | "off";
 
 interface OutputState {
@@ -22,12 +22,11 @@ interface OutputHealthSnapshot {
 
 const OUTPUT_LABELS: Record<OutputId, string> = {
   python: "Python Bridge",
-  qlcOsc: "QLC+ OSC",
   artNet: "ArtNet",
   usbDmx: "USB DMX",
 };
 
-const OUTPUT_ORDER: OutputId[] = ["python", "qlcOsc", "artNet", "usbDmx"];
+const OUTPUT_ORDER: OutputId[] = ["python", "artNet", "usbDmx"];
 
 function dotColor(state: OutputHealthState): string {
   switch (state) {

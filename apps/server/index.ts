@@ -437,7 +437,9 @@ app.post("/api/settings", (req, res) => {
       }
     }
     // Propagate host change to Art-Net service immediately
-    if (entries.qlc_host) updateArtNetTarget(entries.qlc_host);
+    // artnet_host is the current key; qlc_host is accepted from older clients.
+    const artnetHost = entries.artnet_host || entries.qlc_host;
+    if (artnetHost) updateArtNetTarget(artnetHost);
     if (entries.sacn_host) updateSacnTarget(entries.sacn_host);
     res.json({ success: true });
   } catch {
@@ -1608,7 +1610,7 @@ export function startServer(port = PORT) {
   });
 
   console.log(`🚀 Glow Logic Engine running on http://localhost:${port}`);
-  console.log(`🔗  DMX Router → Art-Net / sACN / USB-DMX / Python bridge (QLC+ optionnel)`);
+  console.log(`🔗  DMX Router → Art-Net / sACN / USB-DMX / Python bridge`);
   });
 
   return httpServer;
