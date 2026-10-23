@@ -23,6 +23,7 @@ import { Suspense, lazy } from "react";
 import { Settings2, Check, ArrowRight, Wand2, X } from "lucide-react";
 import TopBar from "./TopBar";
 import MidiListener from "./MidiListener";
+import GamepadController from "./GamepadController";
 import { ToastContainer } from "./ui/ToastContainer";
 import { socket } from "../lib/socket";
 import { useAutosave } from "../hooks/useAutosave";
@@ -507,6 +508,7 @@ export default function AppShell({ routeMode }: AppShellProps = {}) {
   return (
     <div className="flex flex-col w-screen h-screen bg-black overflow-hidden relative select-none">
       <MidiListener />
+      <GamepadController />
       <ToastContainer />
       <Suspense fallback={null}>
         <GuidedTour />

@@ -10,6 +10,7 @@ import { testLLMKey, type LLMProvider } from "../../services/llm";
 import { API_BASE, setAuthToken } from "../../lib/config";
 import { dmxEngine } from "../../lib/dmxEngine";
 import { socket } from "../../lib/socket";
+import GamepadSettings from "./GamepadSettings";
 import type { DmxOutputsConfig } from "../../types/dmx";
 import {
   Settings,
@@ -1806,6 +1807,7 @@ export function SettingsModal({ onClose }: { onClose: () => void }) {
                           );
                         })()}
                     </div>
+                    <GamepadSettings />
                   </div>
                 )}
 
