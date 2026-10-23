@@ -339,7 +339,6 @@ export default function SmartDashboard() {
       serialPorts: Array<{ path: string; manufacturer: string; friendlyName: string }>;
       pythonDmx: { active: boolean; port: string; pid: number | null };
       usbDmx: { connected: boolean; portPath: string; error: string | null };
-      qlcWs: { connected: boolean; port: string };
       recentAnomalies: Array<{ timestamp: string; source: string; message: string; severity: string }>;
       supportLogs?: Array<{ timestamp: string; source: string; message: string; severity: string }>;
       supportLogPath?: string;
@@ -1130,8 +1129,7 @@ export default function SmartDashboard() {
   const midiMappingCount = Object.keys(midiMappings || {}).length;
   const dmxOutputReady = Boolean(
     diagnosisResult?.status.pythonDmx.active ||
-    diagnosisResult?.status.usbDmx.connected ||
-    diagnosisResult?.status.qlcWs.connected
+    diagnosisResult?.status.usbDmx.connected
   );
   const dangerousArmed = safetySummary
     ? Object.values(safetySummary.armed || {}).some(Boolean)
@@ -1377,7 +1375,6 @@ export default function SmartDashboard() {
       dmx: diagnosisResult ? {
         pythonDmx: diagnosisResult.status.pythonDmx,
         usbDmx: diagnosisResult.status.usbDmx,
-        qlcWs: diagnosisResult.status.qlcWs,
         serialPorts: diagnosisResult.status.serialPorts,
         hasAnomalies: diagnosisResult.hasAnomalies,
       } : null,

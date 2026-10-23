@@ -25,7 +25,6 @@ function normalizeDmxOutputs(input: unknown, fallback: unknown) {
   const source = asRecord<boolean>(input, asRecord<boolean>(fallback, {}));
   return {
     qlcOsc: Boolean(source.qlcOsc ?? true),
-    qlcWs: Boolean(source.qlcWs ?? false),
     artNet: Boolean(source.artNet ?? true),
     usbDmx: Boolean(source.usbDmx ?? false),
   };

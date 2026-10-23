@@ -144,7 +144,6 @@ const useStore = create<StoreState>()(
         rehydratedState.masterDimmer = Math.max(0, Math.min(255, Number(rehydratedState.masterDimmer ?? 255)));
         rehydratedState.dmxOutputs = {
           qlcOsc: Boolean(rehydratedState.dmxOutputs?.qlcOsc ?? true),
-          qlcWs: Boolean(rehydratedState.dmxOutputs?.qlcWs ?? false),
           artNet: Boolean(rehydratedState.dmxOutputs?.artNet ?? true),
           usbDmx: Boolean(rehydratedState.dmxOutputs?.usbDmx ?? false),
         };

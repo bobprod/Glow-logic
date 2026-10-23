@@ -534,7 +534,6 @@ function normalizeDmxOutputs(raw: unknown, fallback: DmxOutputsConfig): DmxOutpu
   const data = raw as Partial<Record<keyof DmxOutputsConfig, unknown>>;
   return {
     qlcOsc: Boolean(data.qlcOsc ?? fallback.qlcOsc),
-    qlcWs: Boolean(data.qlcWs ?? fallback.qlcWs),
     artNet: Boolean(data.artNet ?? fallback.artNet),
     usbDmx: Boolean(data.usbDmx ?? fallback.usbDmx),
   };

@@ -2,7 +2,6 @@ import { sendDmxValue } from "./qlc";
 import { sendArtNetUniverse } from "./artnet";
 import { sendSacnUniverse } from "./sacn";
 import { usbDmx } from "./usbDmx";
-import { qlcWs } from "./qlcWsService";
 import { pythonDmx } from "./pythonDmx";
 import { outputHealth } from "./outputHealth";
 import { getFixtures, getSetting, setSetting, type FixtureListing } from "./database";
@@ -15,7 +14,6 @@ const FLUSH_INTERVAL_MS = 25; // ~40 Hz central batching clock.
 
 interface OutputConfig {
   qlcOsc: boolean;
-  qlcWs: boolean;
   artNet: boolean;
   usbDmx: boolean;
   python: boolean;
@@ -25,7 +23,7 @@ interface OutputConfig {
 type OutputId = keyof OutputConfig;
 
 class DmxRouter {
-  private config: OutputConfig = { qlcOsc: false, qlcWs: false, artNet: true, usbDmx: false, python: false, sacn: false };
+  private config: OutputConfig = { qlcOsc: false, artNet: true, usbDmx: false, python: false, sacn: false };
   private universes = new Map<number, Uint8Array>();
   private pendingUniverses = new Map<number, Uint8Array>();
   private dirtyChannels = new Map<number, Set<number>>();
@@ -41,7 +39,8 @@ class DmxRouter {
   }
 
   loadConfig() {
-    this.config.qlcOsc = true;
+    // QLC+ OSC stays opt-in: it is a no-op without a hand-built QLC+ workspace.
+    this.config.qlcOsc = false;
     this.config.artNet = true;
     this.config.usbDmx = usbDmx.getStatus().connected;
     this.config.python = usbDmx.getStatus().connected;
@@ -242,10 +241,6 @@ class DmxRouter {
 
         if (this.config.python) {
           this.reportOutput("python", () => pythonDmx.setChannel(universe, channel, value));
-        }
-
-        if (this.config.qlcWs) {
-          this.reportOutput("qlcWs", () => qlcWs.setChannel(universe, channel, value));
         }
 
         if (this.config.qlcOsc) {

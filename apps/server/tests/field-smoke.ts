@@ -175,7 +175,7 @@ async function testDmxStatus() {
   const outputStatus = asRecord(await request("/api/dmx/output-status"));
   const outputs = asRecord(outputStatus.outputs);
 
-  for (const id of ["qlcOsc", "qlcWs", "artNet", "usbDmx"]) {
+  for (const id of ["qlcOsc", "artNet", "usbDmx"]) {
     assert.equal(typeof router[id], "boolean", `router.${id} absent`);
     assert.equal(typeof asRecord(outputs[id]).state, "string", `outputStatus.${id}.state absent`);
   }
@@ -235,7 +235,7 @@ async function testProjectPackage(ids: { projects: number[] }) {
         currentProjectName: projectName,
         masterDimmer: 200,
         blackout: false,
-        dmxOutputs: { qlcOsc: true, qlcWs: false, artNet: true, usbDmx: false },
+        dmxOutputs: { qlcOsc: true, artNet: true, usbDmx: false },
         smartPads: [
           { id: 1, name: "Ouverture", qlcPage: 1, qlcWidget: 1, commands: [{ universe: 1, channel: 1, value: 180 }] },
         ],

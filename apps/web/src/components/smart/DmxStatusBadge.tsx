@@ -7,14 +7,13 @@ import { API_BASE } from "../../lib/config";
 import { socket } from "../../lib/socket";
 import type { DmxOutputHealthSnapshot, DmxOutputHealthState, DmxOutputId, DmxOutputState } from "../../types/dmx";
 
-const OUTPUT_ORDER: DmxOutputId[] = ["usbDmx", "python", "artNet", "qlcOsc", "qlcWs"];
+const OUTPUT_ORDER: DmxOutputId[] = ["usbDmx", "python", "artNet", "qlcOsc"];
 
 const OUTPUT_LABELS: Record<DmxOutputId, string> = {
   usbDmx: "USB DMX (UTD-10)",
   python: "Bridge Python",
   artNet: "Art-Net",
   qlcOsc: "QLC+ OSC",
-  qlcWs: "QLC+ WebSocket",
 };
 
 const STATE_STYLES: Record<DmxOutputHealthState, { dot: string; text: string; label: string }> = {

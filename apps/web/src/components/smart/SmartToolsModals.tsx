@@ -17,7 +17,6 @@ type DiagnosisResult = {
   status: {
     pythonDmx: { active: boolean };
     usbDmx: { connected: boolean };
-    qlcWs: { connected: boolean };
     serialPorts: Array<{ path: string; friendlyName?: string; manufacturer?: string }>;
     supportLogs?: SupportLog[];
     supportLogPath?: string;
@@ -130,7 +129,6 @@ export default function SmartToolsModals({
                   <div className="space-y-2 text-xs">
                     <StatusRow label="Pont DMX Python" ok={diagnosisResult.status.pythonDmx.active} />
                     <StatusRow label="USB-DMX" ok={diagnosisResult.status.usbDmx.connected} />
-                    <StatusRow label="QLC+ WebSocket" ok={diagnosisResult.status.qlcWs.connected} />
                   </div>
                 </div>
                 <div className="rounded-xl border border-white/5 bg-black/40 p-4">

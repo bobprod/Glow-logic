@@ -7,7 +7,6 @@ type ChannelMap = Map<number, number>;
 type DmxSource = 'manual' | 'timeline' | 'background';
 type DmxOutputGate = {
     qlcOsc: boolean;
-    qlcWs: boolean;
     artNet: boolean;
     usbDmx: boolean;
 };
@@ -43,7 +42,7 @@ class DmxEngine {
     private locks = new Map<string, { priority: number; until: number; source: DmxSource }>();
     readonly FPS = 44;
     private started = false;
-    private outputGate: DmxOutputGate = { qlcOsc: true, qlcWs: false, artNet: true, usbDmx: false };
+    private outputGate: DmxOutputGate = { qlcOsc: true, artNet: true, usbDmx: false };
     private offlineQueue = new DmxOfflineQueue();
     private lastQueuePersistAt = 0;
 
@@ -329,7 +328,7 @@ class DmxEngine {
     }
 
     private flush() {
-        if (!this.outputGate.qlcOsc && !this.outputGate.qlcWs && !this.outputGate.artNet && !this.outputGate.usbDmx) {
+        if (!this.outputGate.qlcOsc && !this.outputGate.artNet && !this.outputGate.usbDmx) {
             return;
         }
 

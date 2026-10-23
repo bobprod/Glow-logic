@@ -22,7 +22,6 @@ interface DiagnosticResponse {
   status?: {
     pythonDmx?: { active?: boolean };
     usbDmx?: { connected?: boolean };
-    qlcWs?: { connected?: boolean };
     cached?: boolean;
   };
 }
@@ -179,7 +178,6 @@ export function SupportCenterModal({ onClose }: SupportCenterModalProps) {
                 {[
                   ["Python DMX", diagnosis?.status?.pythonDmx?.active],
                   ["USB DMX", diagnosis?.status?.usbDmx?.connected],
-                  ["QLC+ WS", diagnosis?.status?.qlcWs?.connected],
                 ].map(([label, ok]) => (
                   <div key={String(label)} className="flex justify-between">
                     <span className="text-slate-400">{label}</span>

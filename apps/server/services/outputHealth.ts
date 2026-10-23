@@ -1,9 +1,8 @@
 import { addSupportLog } from "./supportLog";
 import { pythonDmx } from "./pythonDmx";
-import { qlcWs } from "./qlcWsService";
 import { usbDmx } from "./usbDmx";
 
-export type OutputId = "python" | "qlcOsc" | "qlcWs" | "artNet" | "usbDmx" | "sacn";
+export type OutputId = "python" | "qlcOsc" | "artNet" | "usbDmx" | "sacn";
 export type OutputHealthState = "ok" | "degraded" | "error" | "off";
 
 export interface OutputState {
@@ -22,14 +21,13 @@ export interface OutputHealthSnapshot {
 
 export interface OutputConfig {
   qlcOsc: boolean;
-  qlcWs: boolean;
   artNet: boolean;
   usbDmx: boolean;
   python: boolean;
   sacn: boolean;
 }
 
-const OUTPUT_IDS: OutputId[] = ["python", "qlcOsc", "qlcWs", "artNet", "usbDmx", "sacn"];
+const OUTPUT_IDS: OutputId[] = ["python", "qlcOsc", "artNet", "usbDmx", "sacn"];
 const ERROR_WINDOW_MS = 5000;
 const DEGRADED_WINDOW_MS = 30000;
 const LOG_THROTTLE_MS = 5000;
@@ -56,7 +54,6 @@ class OutputHealth {
   private raw: Record<OutputId, RawOutputState> = {
     python: emptyRawState(),
     qlcOsc: emptyRawState(),
-    qlcWs: emptyRawState(),
     artNet: emptyRawState(),
     usbDmx: emptyRawState(),
     sacn: emptyRawState(),
@@ -94,7 +91,6 @@ class OutputHealth {
     const now = Date.now();
     const usbStatus = usbDmx.getStatus();
     const pythonStatus = pythonDmx.getStatus();
-    const qlcWsStatus = qlcWs.getStatus();
 
     return {
       at: now,
@@ -113,9 +109,6 @@ class OutputHealth {
           } else if (id === "python" && !pythonStatus.ready) {
             state = "error";
             errorMessage = "Bridge Python non pret";
-          } else if (id === "qlcWs" && !qlcWsStatus.running) {
-            state = "error";
-            errorMessage = "QLC+ WebSocket deconnecte";
           } else if (id === "usbDmx" && !usbStatus.connected) {
             state = "error";
             errorMessage = usbStatus.error || "USB DMX deconnecte";

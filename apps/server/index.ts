@@ -6,8 +6,6 @@ import { initArtNetHost, updateArtNetTarget } from "./services/artnet";
 import { initSacn, updateSacnTarget } from "./services/sacn";
 import { dmxRouter } from "./services/dmxRouter";
 import { usbDmx } from "./services/usbDmx";
-import { qlcWs } from "./services/qlcWsService";
-import { qlcEngine } from "./services/qlcEngine";
 import { DEFAULT_PYTHON_DMX_PORT, pythonDmx } from "./services/pythonDmx";
 import { registerLiveControlHandlers } from "./services/liveControl";
 import { startOscControl } from "./services/oscControl";
@@ -1404,49 +1402,6 @@ app.get("/api/network/usb-diagnose", async (req, res) => {
   }
 });
 
-// ── QLC+ Engine Status ────────────────────────────────────────
-app.get("/api/qlc/engine-status", (_req, res) => {
-  res.json(qlcEngine.getStatus());
-});
-
-app.post("/api/qlc/engine-restart", async (_req, res) => {
-  qlcEngine.stop();
-  setTimeout(() => qlcEngine.start(), 500);
-  res.json({ success: true });
-});
-
-// ── QLC+ WebSocket Bridge ─────────────────────────────────────
-app.get("/api/qlc/ws-status", (_req, res) => {
-  res.json(qlcWs.getStatus());
-});
-
-app.post("/api/qlc/ws-enable", (_req, res) => {
-  qlcWs.enable();
-  dmxRouter.setOutputs({ qlcWs: true, qlcOsc: false, usbDmx: false, python: false });
-  res.json({ success: true, status: qlcWs.getStatus() });
-});
-
-app.post("/api/qlc/ws-disable", (_req, res) => {
-  qlcWs.disable();
-  dmxRouter.setOutputs({ qlcWs: false });
-  res.json({ success: true });
-});
-
-app.post("/api/qlc/launch", (_req, res) => {
-  const result = qlcWs.launchQlc();
-  res.json(result);
-});
-
-app.post("/api/qlc/install", async (_req, res) => {
-  const result = await qlcWs.installQlc();
-  res.json(result);
-});
-
-app.get("/api/qlc/workspace", (_req, res) => {
-  const wsPath = qlcWs.generateWorkspace();
-  res.download(wsPath, 'glow-logic.qxw');
-});
-
 // ── DMX Router Config ─────────────────────────────────────────
 app.get("/api/dmx/router", (_req, res) => {
   res.json(dmxRouter.getOutputs());
@@ -1652,20 +1607,8 @@ export function startServer(port = PORT) {
     io.emit("dmx_bridge_status", { ready: false, error: String(err) });
   });
 
-  // Auto-start QLC+ engine (non-blocking — fires in background)
-  qlcEngine.on("status", (s) => io.emit("qlc_engine_status", s));
-  qlcEngine.on("need-install", () => io.emit("qlc_need_install", true));
-  // QLC+ claims the FTDI device → release our USB-DMX hold on the configured port.
-  qlcEngine.on("claiming-device", () => {
-    console.log(`[QLC Engine] Libération de ${pythonDmxPort} pour QLC+...`);
-    usbDmx.updateConfig(false, "", 1);
-    dmxRouter.setOutputs({ usbDmx: false, python: false });
-  });
-  // setImmediate(() => qlcEngine.start().catch(e => console.warn("[QLC Engine]", String(e))));
-
   console.log(`🚀 Glow Logic Engine running on http://localhost:${port}`);
-  console.log(`🎛️  QLC+ Engine → auto-start headless`);
-  console.log(`🔗  DMX Router → QLC+ WS + Art-Net + USB-DMX`);
+  console.log(`🔗  DMX Router → Art-Net / sACN / USB-DMX / Python bridge (QLC+ optionnel)`);
   });
 
   return httpServer;
