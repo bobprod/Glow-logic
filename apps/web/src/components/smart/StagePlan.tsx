@@ -4,9 +4,29 @@ import React, { useEffect, useMemo, useRef, useState } from "react";
 import { BookOpen, Eye, EyeOff, MapPinned, MousePointer2, Pencil, Plus, Settings2, Trash2 } from "lucide-react";
 import useStore, { type DmxGroup, type PatchedFixture } from "../../store/useStore";
 import { normalizeStageGridPosition, type StageGridPosition } from "../../lib/stagePlanMapping";
+import {
+  IDENTITY_VIEW,
+  SNAP_PERCENT,
+  alignItems,
+  clampView,
+  distributeItems,
+  isLassoDrag,
+  itemsInRect,
+  mergeSelection,
+  normalizeRect,
+  nudgeItems,
+  nudgeStep,
+  panBy,
+  screenToPercent,
+  wheelFactor,
+  zoomAt,
+  type AlignMode,
+  type PlanItem,
+  type PositionPatch,
+  type View,
+} from "../../lib/stagePlanTools";
+import { redoHistory, runGrouped, undoHistory } from "../../store/history";
 import FixtureQuickStrip from "./FixtureQuickStrip";
-
-const SNAP_PERCENT = 2;
 
 function fixtureKey(fixture: PatchedFixture) {
   return String(fixture.nodeId || fixture.id);
@@ -28,15 +48,6 @@ function defaultPositionForFixture(fixture: PatchedFixture, index: number, total
     x: total === 1 ? 50 : 12 + ((index % total) / spread) * 76,
     y: row,
     z: moving ? 4.8 : 2.8,
-  });
-}
-
-function positionFromPointer(event: React.PointerEvent<HTMLElement>, element: HTMLElement): StageGridPosition {
-  const rect = element.getBoundingClientRect();
-  return normalizeStageGridPosition({
-    x: snap(((event.clientX - rect.left) / rect.width) * 100),
-    y: snap(((event.clientY - rect.top) / rect.height) * 100),
-    z: 0,
   });
 }
 
@@ -64,6 +75,8 @@ export default function StagePlan({ capabilities = "perform" }: StagePlanProps) 
     selectedStageGroup,
     selectFixture: selectFixtureInStore,
     toggleFixtureSelection,
+    setSelectedFixtureIds,
+    setSelectedFixtureId,
     setSelectedStageGroup,
     stagePlanHidden,
     stagePlanEditMode,
@@ -80,6 +93,11 @@ export default function StagePlan({ capabilities = "perform" }: StagePlanProps) 
   const [draggingId, setDraggingId] = useState<string | null>(null);
   const [draftPositions, setDraftPositions] = useState<Record<string, StageGridPosition>>({});
   const [pickerOpen, setPickerOpen] = useState(false);
+  const [view, setView] = useState<View>(IDENTITY_VIEW);
+  const [marquee, setMarquee] = useState<{ x1: number; y1: number; x2: number; y2: number } | null>(null);
+  const marqueeStartRef = useRef<{ px: { x: number; y: number }; additive: boolean } | null>(null);
+  const panDragRef = useRef<{ x: number; y: number } | null>(null);
+  const suppressClickRef = useRef(false);
 
   useEffect(() => {
     void fetchFixtures();
@@ -123,10 +141,59 @@ export default function StagePlan({ capabilities = "perform" }: StagePlanProps) 
     setSmartSidebarPanel("inspector");
   };
 
+  const planSize = () => {
+    const rect = planRef.current?.getBoundingClientRect();
+    return { w: rect?.width || 1, h: rect?.height || 1 };
+  };
+
+  // Pointeur → position en % du CONTENU (tient compte du zoom et du déplacement), avec snap.
+  const pointerPosition = (event: { clientX: number; clientY: number }, z = 0): StageGridPosition => {
+    const rect = planRef.current?.getBoundingClientRect();
+    const pct = screenToPercent(
+      { x: event.clientX - (rect?.left ?? 0), y: event.clientY - (rect?.top ?? 0) },
+      view,
+      planSize(),
+    );
+    return normalizeStageGridPosition({ x: snap(pct.x), y: snap(pct.y), z });
+  };
+
+  const positionOf = (fixture: PatchedFixture, index: number): StageGridPosition =>
+    draftPositions[fixtureKey(fixture)]
+    || normalizeStageGridPosition(fixture.gridPosition || defaultPositionForFixture(fixture, index, visibleFixtures.length));
+
+  // Éléments du plan (id + % ) pour une liste d'ids ; ignore les fixtures masquées.
+  const planItems = (ids: string[]): PlanItem[] => {
+    const wanted = new Set(ids);
+    const items: PlanItem[] = [];
+    visibleFixtures.forEach((fixture, index) => {
+      const id = fixtureKey(fixture);
+      if (!wanted.has(id)) return;
+      const position = positionOf(fixture, index);
+      items.push({ id, x: position.x, y: position.y });
+    });
+    return items;
+  };
+
+  const zOf = (id: string) => {
+    const fixture = fixtures.find((candidate) => fixtureKey(candidate) === id);
+    return fixture?.gridPosition?.z ?? 0;
+  };
+
+  // Applique des déplacements en UNE entrée d'historique (Ctrl+Z annule tout le lot).
+  // L'annulation/rétablissement sont ceux de l'application (AppShell → store/history).
+  const applyPatches = (patches: PositionPatch[], label: string) => {
+    if (patches.length === 0) return;
+    runGrouped(label, () => {
+      patches.forEach((patch) => setFixtureGridPosition(patch.id, normalizeStageGridPosition({ ...patch.after, z: zOf(patch.id) })));
+    });
+  };
+
+  const selectedIds = Array.from(new Set([...selectedFixtureIds.map(String), ...(selectedFixtureId ? [String(selectedFixtureId)] : [])]));
+
   const commitDrag = (fixtureId: string, event: React.PointerEvent<HTMLDivElement>) => {
     if (!planRef.current) return;
-    const position = draftPositions[fixtureId] || positionFromPointer(event, planRef.current);
-    setFixtureGridPosition(fixtureId, position);
+    const position = draftPositions[fixtureId] || pointerPosition(event);
+    setFixtureGridPosition(fixtureId, position); // enregistre déjà l'annulation dans l'historique global
     setDraftPositions((current) => {
       const next = { ...current };
       delete next[fixtureId];
@@ -135,10 +202,116 @@ export default function StagePlan({ capabilities = "perform" }: StagePlanProps) 
   };
 
   const handlePlanPointerMove = (event: React.PointerEvent<HTMLDivElement>) => {
-    if (!draggingId || !stagePlanEditMode || !planRef.current) return;
-    const position = positionFromPointer(event, planRef.current);
-    setDraftPositions((current) => ({ ...current, [draggingId]: position }));
+    if (!planRef.current) return;
+    const rect = planRef.current.getBoundingClientRect();
+
+    // Déplacement de la vue (Alt+glisser ou clic molette)
+    if (panDragRef.current) {
+      const dx = event.clientX - panDragRef.current.x;
+      const dy = event.clientY - panDragRef.current.y;
+      panDragRef.current = { x: event.clientX, y: event.clientY };
+      setView((current) => panBy(current, dx, dy, planSize()));
+      return;
+    }
+
+    // Lasso
+    if (marqueeStartRef.current) {
+      const start = marqueeStartRef.current.px;
+      setMarquee({ x1: start.x, y1: start.y, x2: event.clientX - rect.left, y2: event.clientY - rect.top });
+      return;
+    }
+
+    if (!draggingId || !stagePlanEditMode) return;
+    setDraftPositions((current) => ({ ...current, [draggingId]: pointerPosition(event) }));
   };
+
+  const finishLasso = (event: React.PointerEvent<HTMLDivElement>) => {
+    const started = marqueeStartRef.current;
+    marqueeStartRef.current = null;
+    setMarquee(null);
+    if (!started || !planRef.current) return;
+    const rect = planRef.current.getBoundingClientRect();
+    const end = { x: event.clientX - rect.left, y: event.clientY - rect.top };
+    if (!isLassoDrag(started.px, end)) return; // simple clic : géré par onClick
+    suppressClickRef.current = true; // le clic qui suit le relâchement ne doit pas désélectionner
+    const size = planSize();
+    const a = screenToPercent(started.px, view, size);
+    const b = screenToPercent(end, view, size);
+    const all = visibleFixtures.map((fixture, index) => {
+      const position = positionOf(fixture, index);
+      return { id: fixtureKey(fixture), x: position.x, y: position.y };
+    });
+    const picked = itemsInRect(normalizeRect(a, b), all);
+    const next = mergeSelection(selectedIds, picked, started.additive);
+    setSelectedStageGroup(null);
+    setSelectedFixtureIds(next);
+    setSelectedFixtureId(next.length === 1 ? next[0] : null);
+  };
+
+  const handlePlanPointerDown = (event: React.PointerEvent<HTMLDivElement>) => {
+    planRef.current?.focus();
+    const onBackground = (event.target as HTMLElement).dataset?.planBg === "1";
+    if (!onBackground || !planRef.current) return;
+    if (event.button === 1 || (event.button === 0 && event.altKey)) {
+      event.preventDefault();
+      panDragRef.current = { x: event.clientX, y: event.clientY };
+      planRef.current.setPointerCapture(event.pointerId);
+      return;
+    }
+    if (event.button !== 0) return;
+    const rect = planRef.current.getBoundingClientRect();
+    marqueeStartRef.current = {
+      px: { x: event.clientX - rect.left, y: event.clientY - rect.top },
+      additive: event.shiftKey || event.ctrlKey || event.metaKey,
+    };
+    planRef.current.setPointerCapture(event.pointerId);
+  };
+
+  const handlePlanKeyDown = (event: React.KeyboardEvent<HTMLDivElement>) => {
+    const mod = event.ctrlKey || event.metaKey;
+    const key = event.key.toLowerCase();
+    // Ctrl+Z / Ctrl+Y : gérés globalement par AppShell (historique du store).
+    if (key === "0" && !mod) {
+      setView(IDENTITY_VIEW);
+    } else if (key === "escape") {
+      setSelectedStageGroup(null);
+      selectFixtureInStore(null);
+    } else if (stagePlanEditMode && key.startsWith("arrow") && selectedIds.length > 0) {
+      event.preventDefault();
+      const step = nudgeStep(event.shiftKey);
+      const dx = key === "arrowleft" ? -step : key === "arrowright" ? step : 0;
+      const dy = key === "arrowup" ? -step : key === "arrowdown" ? step : 0;
+      applyPatches(nudgeItems(planItems(selectedIds), dx, dy), "Projecteurs deplaces");
+    }
+  };
+
+  // Ctrl + molette (ou pincement du pavé tactile) : zoom autour du curseur.
+  // Écouteur natif non passif pour pouvoir bloquer le zoom de la page.
+  useEffect(() => {
+    const element = planRef.current;
+    if (!element) return;
+    const onWheel = (event: WheelEvent) => {
+      if (!(event.ctrlKey || event.metaKey)) return;
+      event.preventDefault();
+      const rect = element.getBoundingClientRect();
+      const anchor = { x: event.clientX - rect.left, y: event.clientY - rect.top };
+      setView((current) => zoomAt(current, wheelFactor(event.deltaY), anchor, { w: rect.width || 1, h: rect.height || 1 }));
+    };
+    element.addEventListener("wheel", onWheel, { passive: false });
+    return () => element.removeEventListener("wheel", onWheel);
+  }, []);
+
+  // Si le plan change de taille, la vue doit rester valide.
+  useEffect(() => {
+    const element = planRef.current;
+    if (!element || typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(() => setView((current) => clampView(current, planSize())));
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, []);
+
+  const alignSelected = (mode: AlignMode) => applyPatches(alignItems(planItems(selectedIds), mode), "Projecteurs alignes");
+  const distributeSelected = (axis: "x" | "y") => applyPatches(distributeItems(planItems(selectedIds), axis), "Projecteurs repartis");
 
   const hiddenCount = hiddenFixtures.length;
 
@@ -180,6 +353,36 @@ export default function StagePlan({ capabilities = "perform" }: StagePlanProps) 
             Edit
           </button>
           {stagePlanEditMode && (
+            <>
+              <button
+                type="button"
+                onClick={() => undoHistory()}
+                className="rounded-lg border border-white/10 bg-black/30 px-2.5 py-2 text-[10px] font-black uppercase tracking-widest text-slate-300 hover:bg-white/5 "
+                title="Annuler (Ctrl+Z)"
+              >
+                Annuler
+              </button>
+              <button
+                type="button"
+                onClick={() => redoHistory()}
+                className="rounded-lg border border-white/10 bg-black/30 px-2.5 py-2 text-[10px] font-black uppercase tracking-widest text-slate-300 hover:bg-white/5 "
+                title="Rétablir (Ctrl+Y)"
+              >
+                Rétablir
+              </button>
+            </>
+          )}
+          {view.zoom > 1.001 && (
+            <button
+              type="button"
+              onClick={() => setView(IDENTITY_VIEW)}
+              className="rounded-lg border border-cyan-400/30 bg-cyan-400/10 px-2.5 py-2 text-[10px] font-black uppercase tracking-widest text-cyan-200"
+              title="Réinitialiser la vue (0)"
+            >
+              Zoom ×{view.zoom.toFixed(1)} · Reset
+            </button>
+          )}
+          {stagePlanEditMode && (
             <div className="relative">
               <button
                 type="button"
@@ -214,20 +417,65 @@ export default function StagePlan({ capabilities = "perform" }: StagePlanProps) 
         </div>
       </div>
 
+      {stagePlanEditMode && selectedIds.length >= 2 && (
+        <div className="flex flex-wrap items-center gap-1.5 rounded-xl border border-white/5 bg-black/25 px-3 py-2 text-[10px] font-black uppercase tracking-widest text-slate-400">
+          <span className="mr-1">{selectedIds.length} sélectionnées</span>
+          {([
+            ["left", "Gauche"], ["centerX", "Centre ↔"], ["right", "Droite"],
+            ["top", "Haut"], ["centerY", "Centre ↕"], ["bottom", "Bas"],
+          ] as Array<[AlignMode, string]>).map(([mode, label]) => (
+            <button
+              key={mode}
+              type="button"
+              onClick={() => alignSelected(mode)}
+              className="rounded-md border border-white/10 bg-black/30 px-2 py-1 text-slate-300 hover:bg-white/5"
+            >
+              {label}
+            </button>
+          ))}
+          <button
+            type="button"
+            disabled={selectedIds.length < 3}
+            onClick={() => distributeSelected("x")}
+            className="rounded-md border border-white/10 bg-black/30 px-2 py-1 text-slate-300 hover:bg-white/5 disabled:opacity-40"
+          >
+            Répartir ↔
+          </button>
+          <button
+            type="button"
+            disabled={selectedIds.length < 3}
+            onClick={() => distributeSelected("y")}
+            className="rounded-md border border-white/10 bg-black/30 px-2 py-1 text-slate-300 hover:bg-white/5 disabled:opacity-40"
+          >
+            Répartir ↕
+          </button>
+        </div>
+      )}
+
       <div
         ref={planRef}
+        tabIndex={0}
+        data-plan-bg="1"
+        onPointerDown={handlePlanPointerDown}
         onPointerMove={handlePlanPointerMove}
+        onKeyDown={handlePlanKeyDown}
         onPointerUp={(event) => {
+          panDragRef.current = null;
+          finishLasso(event);
           if (draggingId) commitDrag(draggingId, event);
           setDraggingId(null);
         }}
         onClick={(event) => {
-          if (event.target === event.currentTarget) {
+          if (suppressClickRef.current) {
+            suppressClickRef.current = false;
+            return;
+          }
+          if ((event.target as HTMLElement).dataset?.planBg === "1") {
             setSelectedStageGroup(null);
             selectFixtureInStore(null);
           }
         }}
-        className="relative min-h-[420px] overflow-hidden rounded-xl border border-white/5 bg-[#050608] shadow-inner"
+        className="relative min-h-[420px] overflow-hidden rounded-xl border border-white/5 bg-[#050608] shadow-inner outline-none focus:border-cyan-400/20"
       >
         {previewMode && (
           <div className="absolute left-3 right-3 top-3 z-20 rounded-lg border border-amber-400/25 bg-amber-400/10 px-3 py-2 text-center text-[10px] font-black uppercase tracking-widest text-amber-200">
@@ -235,11 +483,16 @@ export default function StagePlan({ capabilities = "perform" }: StagePlanProps) 
           </div>
         )}
 
-        <div className="absolute inset-x-8 top-14 h-px bg-cyan-400/15" />
-        <div className="absolute inset-x-8 bottom-12 h-px bg-white/10" />
-        <div className="absolute bottom-3 left-1/2 -translate-x-1/2 text-[9px] font-black uppercase tracking-widest text-slate-600">Public</div>
-        <div className="absolute left-3 top-1/2 -translate-y-1/2 -rotate-90 text-[9px] font-black uppercase tracking-widest text-slate-700">Stage left</div>
-        <div className="absolute right-3 top-1/2 -translate-y-1/2 rotate-90 text-[9px] font-black uppercase tracking-widest text-slate-700">Stage right</div>
+        <div
+          data-plan-bg="1"
+          className="absolute inset-0"
+          style={{ transform: `translate(${view.panX}px, ${view.panY}px) scale(${view.zoom})`, transformOrigin: "0 0" }}
+        >
+        <div className="pointer-events-none absolute inset-x-8 top-14 h-px bg-cyan-400/15" />
+        <div className="pointer-events-none absolute inset-x-8 bottom-12 h-px bg-white/10" />
+        <div className="pointer-events-none absolute bottom-3 left-1/2 -translate-x-1/2 text-[9px] font-black uppercase tracking-widest text-slate-600">Public</div>
+        <div className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 -rotate-90 text-[9px] font-black uppercase tracking-widest text-slate-700">Stage left</div>
+        <div className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 rotate-90 text-[9px] font-black uppercase tracking-widest text-slate-700">Stage right</div>
 
         {visibleFixtures.map((fixture, index) => {
           const id = fixtureKey(fixture);
@@ -265,7 +518,7 @@ export default function StagePlan({ capabilities = "perform" }: StagePlanProps) 
                   if (!stagePlanEditMode) return;
                   event.currentTarget.setPointerCapture(event.pointerId);
                   setDraggingId(id);
-                  setDraftPositions((current) => ({ ...current, [id]: positionFromPointer(event, planRef.current || event.currentTarget) }));
+                  setDraftPositions((current) => ({ ...current, [id]: pointerPosition(event) }));
                 }}
                 onClick={(event) => {
                   event.stopPropagation();
@@ -328,11 +581,29 @@ export default function StagePlan({ capabilities = "perform" }: StagePlanProps) 
           );
         })}
 
+        </div>
+
+        {marquee && (
+          <div
+            className="pointer-events-none absolute z-30 border border-cyan-300/70 bg-cyan-300/10"
+            style={{
+              left: Math.min(marquee.x1, marquee.x2),
+              top: Math.min(marquee.y1, marquee.y2),
+              width: Math.abs(marquee.x2 - marquee.x1),
+              height: Math.abs(marquee.y2 - marquee.y1),
+            }}
+          />
+        )}
+
         {visibleFixtures.length === 0 && (
-          <div className="absolute inset-0 flex items-center justify-center text-center text-xs font-semibold text-slate-500">
+          <div className="pointer-events-none absolute inset-0 flex items-center justify-center text-center text-xs font-semibold text-slate-500">
             Activez le mode Edit puis ajoutez des fixtures au plan.
           </div>
         )}
+
+        <div className="pointer-events-none absolute bottom-2 right-3 z-20 text-[9px] font-bold uppercase tracking-widest text-slate-600">
+          Glisser : lasso · Ctrl+molette : zoom · Alt+glisser : déplacer la vue
+        </div>
       </div>
 
       {/* Quick Strip — visible when a fixture is selected and sidebar inspector is not already open */}
