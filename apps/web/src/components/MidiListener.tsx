@@ -6,9 +6,14 @@ import useStore from "../store/useStore";
 import { socket } from "../lib/socket";
 import { dmxEngine } from "../lib/dmxEngine";
 import {
+  LedDiffCache,
+  allLedsOffMessages,
+  faderIndex,
   getControllerProfile,
   ledNoteMessage,
   matchControllerByPortName,
+  muteButtonIndex,
+  muteLedMessage,
 } from "../lib/controllerProfiles";
 
 export default function MidiListener() {
@@ -16,6 +21,16 @@ export default function MidiListener() {
     let midiAccess: any = null;
     // Keep track of outputs for feedback
     let midiOutputs: any[] = [];
+    // Dernier message LED envoyé par (sortie, note) : on n'envoie que les changements.
+    const ledCache = new LedDiffCache();
+    const sendLed = (output: any, key: string, msg: number[]) => {
+      if (!ledCache.shouldSend(`${output.id}:${key}`, msg)) return;
+      try {
+        output.send(msg);
+      } catch {
+        /* ignore send failures */
+      }
+    };
 
     // Lecture défensive de la config MIDI persistée (clé "glowlogic_midi").
     const readMidiConfig = (): any => {
@@ -114,44 +129,63 @@ export default function MidiListener() {
             ? ledNoteMessage(profile.id, note, pad.color, isActive)
             : [0x90, note, 0];
 
-          targets.forEach((output: any) => {
-            try {
-              output.send(msg);
-            } catch {
-              /* ignore send failures */
-            }
-          });
+          targets.forEach((output: any) => sendLed(output, `pad${note}`, msg));
         }
       }
 
-      // 5. Auto feedback for AKAI APC mini mutes (Note 64-69) — inchangé.
+      // 5. Feedback des boutons de piste (mutes) : notes propres au modèle
+      //    (mk1 64–71, mk2 100–107). Profil sans carte d'entrée = rien.
       const groupMutes = state.groupMutes || {};
-      const groups = sortedDmxGroups(state).slice(0, 6);
+      const groups = sortedDmxGroups(state).slice(0, 8);
 
       groups.forEach((group, idx) => {
-        const isMuted = groupMutes[group.id] === true;
-        const note = 64 + idx;
-        const velocity = isMuted ? 3 : 1;
-
-        targets.forEach((output: any) => {
-          try {
-            output.send([144, note, velocity]);
-          } catch {
-            /* ignore send failures */
-          }
-        });
+        const msg = muteLedMessage(profile, idx, groupMutes[group.id] === true);
+        if (!msg) return;
+        targets.forEach((output: any) => sendLed(output, `mute${idx}`, msg));
       });
+    };
+
+    // Éteint tous les voyants du contrôleur et oublie l'état envoyé.
+    const clearAllLeds = (outputs: any[]) => {
+      for (const output of outputs) {
+        const profile = matchControllerByPortName(output?.name ?? "");
+        if (!profile) continue;
+        for (const msg of allLedsOffMessages(profile)) {
+          try {
+            output.send(msg);
+          } catch {
+            /* port déjà fermé */
+          }
+        }
+      }
+      ledCache.clear();
     };
 
     let unsubscribeStore: (() => void) | null = null;
 
-    const onMIDISuccess = (access: any) => {
-      midiAccess = access;
-      for (const input of access.inputs.values()) {
+    const bindPorts = () => {
+      if (!midiAccess) return;
+      for (const input of midiAccess.inputs.values()) {
         input.onmidimessage = (msg: any) => getMIDIMessage(msg, input.name);
       }
+      midiOutputs = Array.from(midiAccess.outputs.values()).filter((o: any) => o.state !== "disconnected");
+    };
 
-      midiOutputs = Array.from(access.outputs.values());
+    const onMIDISuccess = (access: any) => {
+      midiAccess = access;
+      bindPorts();
+
+      // Hot-plug : (re)branchement / débranchement d'un contrôleur sans recharger la page.
+      // Un périphérique qui (re)apparaît a perdu son état LED : on repart de zéro.
+      access.onstatechange = (event: any) => {
+        const port = event?.port;
+        if (!port) return;
+        bindPorts();
+        if (port.type === "output") ledCache.clear();
+        if (port.type === "output" && port.state === "connected") {
+          setTimeout(() => updateLEDFeedback(useStore.getState()), 300);
+        }
+      };
 
       // Initial feedback
       setTimeout(() => updateLEDFeedback(useStore.getState()), 500);
@@ -195,23 +229,35 @@ export default function MidiListener() {
         return;
       }
 
-      const type = command & 0xf0;
+      let type = command & 0xf0;
       const channel = command & 0x0f;
-      
-      if (type !== 144 && type !== 176) return;
+
+      if (type !== 128 && type !== 144 && type !== 176) return;
 
       const data1 = data[1];
-      const data2 = data[2];
+      let data2 = data[2];
+      // Note Off (0x8n) = Note On de vélocité 0 : un seul chemin de relâchement.
+      if (type === 128) {
+        type = 144;
+        data2 = 0;
+      }
       const state = useStore.getState();
 
-      const isApcMini = deviceName.toLowerCase().includes("apc") || deviceName.toLowerCase().includes("akai");
+      // Carte d'entrée selon le MODÈLE (mk1 ≠ mk2). Repli sur l'APC mini d'origine
+      // pour un port "APC/Akai" non reconnu précisément (comportement historique).
+      const lowerName = deviceName.toLowerCase();
+      const inputProfile = matchControllerByPortName(deviceName)
+        ?? (lowerName.includes("apc") || lowerName.includes("akai") ? getControllerProfile("apc_mini") : null);
+      const isApcMini = Boolean(inputProfile?.input);
       const midiRoutes = [
         {
           match: (controlId: string) => controlId === "apc_group_faders",
           handle: () => {
-            if (!isApcMini || type !== 176 || data1 < 48 || data1 > 56) return false;
+            if (!isApcMini || !inputProfile || type !== 176) return false;
+            const faderIdx = faderIndex(inputProfile, data1);
+            if (faderIdx < 0) return false;
             const percent = Math.round((data2 / 127) * 100);
-            const group = sortedDmxGroups(state)[data1 - 48];
+            const group = sortedDmxGroups(state)[faderIdx];
             if (group) {
               state.setGroupLevel(group.id, percent);
               emitDmxGroupLevel(group, percent, state);
@@ -222,8 +268,10 @@ export default function MidiListener() {
         {
           match: (controlId: string) => controlId === "apc_group_mutes",
           handle: () => {
-            if (!isApcMini || type !== 144 || data2 <= 0 || data1 < 64 || data1 > 71) return false;
-            const group = sortedDmxGroups(state)[data1 - 64];
+            if (!isApcMini || !inputProfile || type !== 144 || data2 <= 0) return false;
+            const muteIdx = muteButtonIndex(inputProfile, data1);
+            if (muteIdx < 0) return false;
+            const group = sortedDmxGroups(state)[muteIdx];
             if (group) state.setGroupMute(group.id, state.groupMutes[group.id] !== true);
             return Boolean(group);
           },
@@ -251,10 +299,22 @@ export default function MidiListener() {
         {
           match: (controlId: string) => controlId.startsWith("pad_"),
           handle: (controlId: string) => {
-            if (type !== 144 || data2 <= 0) return false;
+            if (type !== 144) return false;
             const pad = findPadByControlId(state, controlId);
-            if (pad) state.triggerSmartPad(pad);
-            return Boolean(pad);
+            if (!pad) return false;
+            const flashActions = state as unknown as {
+              flashPadOn?: (sceneId: number) => void;
+              flashPadOff?: (sceneId: number) => void;
+            };
+            if (pad.flash === true) {
+              // Mode flash : actif tant que le pad est tenu, restauré au relâchement.
+              if (data2 > 0) flashActions.flashPadOn?.(pad.id);
+              else flashActions.flashPadOff?.(pad.id);
+              return true;
+            }
+            if (data2 <= 0) return false;
+            state.triggerSmartPad(pad);
+            return true;
           },
         },
         {
@@ -368,9 +428,12 @@ export default function MidiListener() {
     return () => {
       if (unsubscribeStore) unsubscribeStore();
       if (midiAccess) {
+        midiAccess.onstatechange = null;
         for (const input of midiAccess.inputs.values()) {
           input.onmidimessage = null;
         }
+        // Ne pas laisser les pads allumés après fermeture de l'application.
+        clearAllLeds(midiOutputs);
       }
     };
   }, []);

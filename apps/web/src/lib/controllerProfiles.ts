@@ -34,13 +34,41 @@ export interface ControllerProfile {
   // couleur (palette). Absent pour velocity3 (status toujours 0x90, le
   // clignotement est encodé dans la vélocité).
   rgb?: { solidStatus: number; activeStatus: number };
+  // Carte des contrôles physiques hors grille (entrées + LED). Voir ApcInputMap.
+  input?: ApcInputMap;
 }
+
+// Contrôles d'un APC mini hors pads. Les pads 8x8 sont les notes 0–63 sur les
+// deux révisions ; seuls les boutons de piste/scène et Shift changent.
+//   mk1 : boutons de piste (rangée du bas) 64–71, scène (colonne de droite) 82–89, Shift 98.
+//   mk2 : boutons de piste 100–107, scène 112–119, Shift 122.
+// Les faders sont les CC 48–56 (le 9e = master) sur les deux.
+export interface ApcInputMap {
+  faderCcBase: number;
+  faderCount: number;
+  muteNoteBase: number;
+  muteCount: number;
+  sceneNoteBase: number;
+  shiftNote: number;
+  // LED des boutons de piste : true = bicolore (vert/rouge, mk1), false = mono (mk2).
+  muteLedBicolor: boolean;
+}
+
+const APC_MINI_INPUT: ApcInputMap = {
+  faderCcBase: 48, faderCount: 9, muteNoteBase: 64, muteCount: 8,
+  sceneNoteBase: 82, shiftNote: 98, muteLedBicolor: true,
+};
+const APC_MINI_MK2_INPUT: ApcInputMap = {
+  faderCcBase: 48, faderCount: 9, muteNoteBase: 100, muteCount: 8,
+  sceneNoteBase: 112, shiftNote: 122, muteLedBicolor: false,
+};
 
 export const CONTROLLER_PROFILES: Record<string, ControllerProfile> = {
   apc_mini: {
     id: "apc_mini", label: "Akai APC mini",
     matchPatterns: ["apc mini", "apc_mini", "apcmini"],
     grid: { cols: 8, rows: 8 }, ledModel: "velocity3",
+    input: APC_MINI_INPUT,
   },
   apc_mini_mk2: {
     id: "apc_mini_mk2", label: "Akai APC mini mk2",
@@ -48,6 +76,7 @@ export const CONTROLLER_PROFILES: Record<string, ControllerProfile> = {
     grid: { cols: 8, rows: 8 }, ledModel: "rgb",
     // Protocole Akai : canal 6 = fixe 100% (0x96=150), canal 10 = pulse 1/2 (0x9A=154).
     rgb: { solidStatus: 0x96, activeStatus: 0x9a },
+    input: APC_MINI_MK2_INPUT,
   },
   apc40_mk2: {
     id: "apc40_mk2", label: "Akai APC40 mk2",
@@ -221,4 +250,83 @@ export function ledNoteMessage(
 
   // velocity3 / generic / none : canal 0, clignotement encodé dans la vélocité.
   return [0x90, note, colorToVelocity(profileId, color, active)];
+}
+
+// ─── Entrées : pads, faders, boutons de piste, relâchement ───────────────
+// PARTIE TESTÉE.
+
+// Un relâchement MIDI est un Note Off (0x8n) OU un Note On de vélocité 0.
+export function isNoteRelease(status: number, velocity: number): boolean {
+  const type = status & 0xf0;
+  return type === 0x80 || (type === 0x90 && velocity === 0);
+}
+
+// Index du fader (0 = premier groupe … 8 = master) pour un CC, ou -1.
+export function faderIndex(profile: ControllerProfile, cc: number): number {
+  const m = profile.input;
+  if (!m) return -1;
+  const idx = cc - m.faderCcBase;
+  return idx >= 0 && idx < m.faderCount ? idx : -1;
+}
+
+// Index du bouton de piste (mute) pour une note, ou -1.
+export function muteButtonIndex(profile: ControllerProfile, note: number): number {
+  const m = profile.input;
+  if (!m) return -1;
+  const idx = note - m.muteNoteBase;
+  return idx >= 0 && idx < m.muteCount ? idx : -1;
+}
+
+// Coordonnées d'un pad (note 0–63) : row 0 = rangée du HAUT, col 0 = gauche.
+// La note 0 est en bas à gauche sur le matériel.
+export function padCoord(note: number): { row: number; col: number } | null {
+  if (!Number.isInteger(note) || note < 0 || note > 63) return null;
+  return { row: 7 - Math.floor(note / 8), col: note % 8 };
+}
+
+// LED d'un bouton de piste : allumée quand le groupe est actif, éteinte/rouge
+// quand il est coupé. Bicolore (mk1) : vert=1 actif, rouge=3 coupé. Mono (mk2) :
+// 1 = allumé, 0 = éteint.
+export function muteLedMessage(
+  profile: ControllerProfile,
+  index: number,
+  muted: boolean,
+): [number, number, number] | null {
+  const m = profile.input;
+  if (!m || index < 0 || index >= m.muteCount) return null;
+  const note = m.muteNoteBase + index;
+  if (m.muteLedBicolor) return [0x90, note, muted ? 3 : 1];
+  return [0x90, note, muted ? 0 : 1];
+}
+
+// Messages qui éteignent tous les voyants (pads 0–63 + boutons de piste/scène).
+export function allLedsOffMessages(profile: ControllerProfile): Array<[number, number, number]> {
+  const out: Array<[number, number, number]> = [];
+  for (let note = 0; note < 64; note++) out.push([0x90, note, 0]);
+  const m = profile.input;
+  if (m) {
+    for (let i = 0; i < m.muteCount; i++) out.push([0x90, m.muteNoteBase + i, 0]);
+    for (let i = 0; i < 8; i++) out.push([0x90, m.sceneNoteBase + i, 0]);
+  }
+  return out;
+}
+
+// Cache de différentiel LED : n'envoie un message que s'il diffère du dernier
+// envoyé pour la même clé (typiquement la note). Évite de réécrire tous les
+// pads à chaque changement du store.
+export class LedDiffCache {
+  private last = new Map<string, string>();
+
+  // true si le message doit être envoyé (nouveau ou différent), et le mémorise.
+  shouldSend(key: string, msg: readonly number[]): boolean {
+    const sig = msg.join(",");
+    if (this.last.get(key) === sig) return false;
+    this.last.set(key, sig);
+    return true;
+  }
+
+  // À appeler quand le périphérique (re)branché a perdu son état : tout est à renvoyer.
+  clear(): void {
+    this.last.clear();
+  }
 }

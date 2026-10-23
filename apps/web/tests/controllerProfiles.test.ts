@@ -12,6 +12,13 @@ import {
   ledNoteMessage,
   matchControllerByPortName,
   getControllerProfile,
+  isNoteRelease,
+  faderIndex,
+  muteButtonIndex,
+  padCoord,
+  muteLedMessage,
+  allLedsOffMessages,
+  LedDiffCache,
 } from "../src/lib/controllerProfiles";
 
 let failures = 0;
@@ -122,6 +129,79 @@ test("getControllerProfile retombe sur generic", () => {
   assert.equal(getControllerProfile(undefined).id, "generic");
   assert.equal(getControllerProfile("inexistant").id, "generic");
   assert.equal(getControllerProfile("apc_mini").id, "apc_mini");
+});
+
+// ─── Entrées APC mini : mk1 vs mk2 ───────────────────────────────────────
+test("Relâchement = Note Off OU Note On vélocité 0", () => {
+  assert.equal(isNoteRelease(0x80, 64), true);
+  assert.equal(isNoteRelease(0x83, 0), true);
+  assert.equal(isNoteRelease(0x90, 0), true);
+  assert.equal(isNoteRelease(0x90, 100), false);
+  assert.equal(isNoteRelease(0xb0, 0), false); // CC n'est pas une note
+});
+
+test("Faders : CC 48–56 sur mk1 et mk2, le reste ignoré", () => {
+  for (const id of ["apc_mini", "apc_mini_mk2"]) {
+    const p = getControllerProfile(id);
+    assert.equal(faderIndex(p, 48), 0);
+    assert.equal(faderIndex(p, 56), 8);
+    assert.equal(faderIndex(p, 47), -1);
+    assert.equal(faderIndex(p, 57), -1);
+  }
+});
+
+test("Boutons de piste : 64–71 sur mk1, 100–107 sur mk2", () => {
+  const mk1 = getControllerProfile("apc_mini");
+  const mk2 = getControllerProfile("apc_mini_mk2");
+  assert.equal(muteButtonIndex(mk1, 64), 0);
+  assert.equal(muteButtonIndex(mk1, 71), 7);
+  assert.equal(muteButtonIndex(mk1, 100), -1);
+  assert.equal(muteButtonIndex(mk2, 100), 0);
+  assert.equal(muteButtonIndex(mk2, 107), 7);
+  assert.equal(muteButtonIndex(mk2, 64), -1); // 64 est un PAD sur mk2
+});
+
+test("Profils sans carte d'entrée (generic, launchpad) : rien d'intercepté", () => {
+  assert.equal(faderIndex(getControllerProfile("generic"), 48), -1);
+  assert.equal(muteButtonIndex(getControllerProfile("launchpad_mk3"), 64), -1);
+});
+
+test("Coordonnées de pad : note 0 = bas gauche, 63 = haut droite", () => {
+  assert.deepEqual(padCoord(0), { row: 7, col: 0 });
+  assert.deepEqual(padCoord(7), { row: 7, col: 7 });
+  assert.deepEqual(padCoord(56), { row: 0, col: 0 });
+  assert.deepEqual(padCoord(63), { row: 0, col: 7 });
+  assert.equal(padCoord(64), null);
+  assert.equal(padCoord(-1), null);
+});
+
+test("LED des boutons de piste : bicolore mk1, mono mk2", () => {
+  const mk1 = getControllerProfile("apc_mini");
+  const mk2 = getControllerProfile("apc_mini_mk2");
+  assert.deepEqual(muteLedMessage(mk1, 2, false), [0x90, 66, 1]); // vert
+  assert.deepEqual(muteLedMessage(mk1, 2, true), [0x90, 66, 3]);  // rouge
+  assert.deepEqual(muteLedMessage(mk2, 2, false), [0x90, 102, 1]); // allumé
+  assert.deepEqual(muteLedMessage(mk2, 2, true), [0x90, 102, 0]);  // éteint
+  assert.equal(muteLedMessage(mk2, 8, false), null);
+  assert.equal(muteLedMessage(getControllerProfile("generic"), 0, false), null);
+});
+
+test("Extinction globale : 64 pads + 8 pistes + 8 scènes selon le modèle", () => {
+  const mk2 = allLedsOffMessages(getControllerProfile("apc_mini_mk2"));
+  assert.equal(mk2.length, 80);
+  assert.ok(mk2.every(([st, , v]) => st === 0x90 && v === 0));
+  assert.ok(mk2.some(([, n]) => n === 100) && mk2.some(([, n]) => n === 119));
+  assert.equal(allLedsOffMessages(getControllerProfile("generic")).length, 64);
+});
+
+test("LedDiffCache : n'envoie que les changements, clear() renvoie tout", () => {
+  const cache = new LedDiffCache();
+  assert.equal(cache.shouldSend("5", [0x90, 5, 3]), true);   // nouveau
+  assert.equal(cache.shouldSend("5", [0x90, 5, 3]), false);  // identique
+  assert.equal(cache.shouldSend("5", [0x9a, 5, 3]), true);   // statut différent (pulse)
+  assert.equal(cache.shouldSend("6", [0x90, 6, 3]), true);   // autre clé
+  cache.clear();
+  assert.equal(cache.shouldSend("5", [0x9a, 5, 3]), true);   // rebranchement
 });
 
 // ─── Sortie ──────────────────────────────────────────────────────────────
