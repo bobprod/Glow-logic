@@ -7,10 +7,13 @@ import assert from "node:assert/strict";
 import {
   mixLayers,
   nearestWheelSlot,
+  rawToFixtureStates,
   renderFixture,
   type ChannelWrite,
   type FixtureState,
+  type KeyedFixture,
   type MixLayer,
+  type RawWrite,
   type RenderFixture,
 } from "../src/lib/fixtureState";
 
@@ -234,6 +237,184 @@ test("Mélange → rendu : rouge + bleu sur un PAR = R et B pleins", () => {
 
 test("Aucun look actif : rien", () => {
   assert.deepEqual(mixLayers([]), {});
+});
+
+// ─── Rendu : touchedOnly ─────────────────────────────────────────────────
+test("touchedOnly : seuls les canaux décrits par l'état sont renvoyés", () => {
+  const w = renderFixture(head, { pan: 0x1234 }, { touchedOnly: true });
+  assert.deepEqual(w.map((x) => x.channel).sort((a, b) => a - b), [100, 101]); // pan + pan_fine, ni gobo ni dimmer
+  assert.deepEqual(renderFixture(head, {}, { touchedOnly: true }), []);
+});
+
+test("touchedOnly : un défaut de profil n'est pas écrit, un raw l'est", () => {
+  const w = renderFixture(head, { raw: { 6: 9 } }, { touchedOnly: true });
+  assert.deepEqual(w, [{ universe: 2, channel: 105, value: 9 }]);
+});
+
+// ─── Conversion scène brute → états ──────────────────────────────────────
+const keyed = (key: string, f: RenderFixture): KeyedFixture => ({ ...f, key });
+const parK = keyed("par", par);              // u1, 10..12  RVB
+const dimWK = keyed("dimw", parDimW);        // u1, 20..25  dimmer RVB blanc strobe
+const headK = keyed("head", head);           // u2, 100..106
+const w1 = (universe: number, channel: number, value: number): RawWrite => ({ universe, channel, value });
+
+// Rend toutes les fixtures converties et renvoie "univers:canal" → valeur.
+function roundTrip(writes: RawWrite[], fixtures: KeyedFixture[]) {
+  const { states, unmapped } = rawToFixtureStates(writes, fixtures);
+  const out = new Map<string, number>();
+  for (const f of fixtures) {
+    const st = states[f.key];
+    if (!st) continue;
+    for (const x of renderFixture(f, st, { touchedOnly: true })) out.set(`${x.universe}:${x.channel}`, x.value);
+  }
+  return { states, unmapped, out };
+}
+
+// Vérifie la garantie : mêmes valeurs sur les canaux cités, et AUCUN canal en plus.
+function assertFidelity(writes: RawWrite[], fixtures: KeyedFixture[]) {
+  const { out, unmapped } = roundTrip(writes, fixtures);
+  const unmappedKeys = new Set(unmapped.map((u) => `${u.universe}:${u.channel}`));
+  const expected = new Map<string, number>();
+  for (const x of writes) if (!unmappedKeys.has(`${x.universe}:${x.channel}`)) expected.set(`${x.universe}:${x.channel}`, x.value);
+  for (const [key, value] of expected) assert.equal(out.get(key), value, `canal ${key} : attendu ${value}, obtenu ${out.get(key)}`);
+  for (const key of out.keys()) assert.ok(expected.has(key), `canal ${key} écrit alors que la scène ne le cite pas`);
+}
+
+test("Conversion : RVB complet sur un PAR sans dimmer → couleur sémantique", () => {
+  const { states } = rawToFixtureStates([w1(1, 10, 255), w1(1, 11, 80), w1(1, 12, 0)], [parK]);
+  assert.deepEqual(states.par.color, { r: 255, g: 80, b: 0 });
+  assert.equal(states.par.raw, undefined);
+  assertFidelity([w1(1, 10, 255), w1(1, 11, 80), w1(1, 12, 0)], [parK]);
+});
+
+test("Conversion : dimmer + RVB + blanc complets → niveau, couleur, blanc explicite", () => {
+  const writes = [w1(1, 20, 127), w1(1, 21, 200), w1(1, 22, 100), w1(1, 23, 50), w1(1, 24, 33)];
+  const { states } = rawToFixtureStates(writes, [dimWK]);
+  assert.ok(Math.abs(states.dimw.level! - (127 / 255) * 100) < 1e-9);
+  assert.deepEqual(states.dimw.color, { r: 200, g: 100, b: 50 });
+  assert.equal(states.dimw.params?.white, 33);
+  assertFidelity(writes, [dimWK]);
+});
+
+test("Conversion : RVB sans dimmer cité sur une fixture à dimmer → raw (le dimmer n'est pas forcé)", () => {
+  const writes = [w1(1, 21, 255), w1(1, 22, 0), w1(1, 23, 0), w1(1, 24, 0)];
+  const { states, out } = roundTrip(writes, [dimWK]);
+  assert.equal(states.dimw.color, undefined);
+  assert.equal(out.has("1:20"), false); // le dimmer n'est PAS touché
+  assertFidelity(writes, [dimWK]);
+});
+
+test("Conversion : dimmer seul → niveau seul", () => {
+  const writes = [w1(1, 20, 255)];
+  const { states } = rawToFixtureStates(writes, [dimWK]);
+  assert.equal(states.dimw.level, 100);
+  assert.equal(states.dimw.color, undefined);
+  assertFidelity(writes, [dimWK]);
+});
+
+test("Conversion : blanc non cité sur fixture RVBW → raw (pas d'extraction du blanc)", () => {
+  const writes = [w1(1, 20, 255), w1(1, 21, 200), w1(1, 22, 100), w1(1, 23, 50)];
+  const { states } = rawToFixtureStates(writes, [dimWK]);
+  assert.equal(states.dimw.color, undefined);
+  assertFidelity(writes, [dimWK]);
+});
+
+test("Conversion : pan/tilt 16 bits complets → positions sémantiques", () => {
+  const writes = [w1(2, 100, 0x12), w1(2, 101, 0x34), w1(2, 102, 0xab), w1(2, 103, 0xcd)];
+  const { states } = rawToFixtureStates(writes, [headK]);
+  assert.equal(states.head.pan, 0x1234);
+  assert.equal(states.head.tilt, 0xabcd);
+  assertFidelity(writes, [headK]);
+});
+
+test("Conversion : pan grossier seul alors que le fin existe → raw (le fin n'est pas mis à 0)", () => {
+  const writes = [w1(2, 100, 0x40)];
+  const { states, out } = roundTrip(writes, [headK]);
+  assert.equal(states.head.pan, undefined);
+  assert.equal(out.has("2:101"), false);
+  assertFidelity(writes, [headK]);
+});
+
+test("Conversion : roue, gobo, dimmer d'une lyre → paramètres explicites", () => {
+  const writes = [w1(2, 104, 30), w1(2, 105, 42), w1(2, 106, 200)];
+  const { states } = rawToFixtureStates(writes, [headK]);
+  assert.equal(states.head.params?.color_wheel, 30);
+  assert.equal(states.head.params?.gobo, 42);
+  assert.ok(states.head.level! > 78 && states.head.level! < 79);
+  assertFidelity(writes, [headK]);
+});
+
+test("Conversion : second canal d'un même type → raw ; type libre (custom) → paramètre", () => {
+  const twin: KeyedFixture = {
+    key: "twin", universe: 1, startAddress: 50,
+    channels: [{ channel: 1, type: "gobo" }, { channel: 2, type: "gobo" }, { channel: 3, type: "custom" }],
+  };
+  const writes = [w1(1, 50, 10), w1(1, 51, 20), w1(1, 52, 30)];
+  const { states } = rawToFixtureStates(writes, [twin]);
+  assert.equal(states.twin.params?.gobo, 10);
+  assert.equal(states.twin.params?.custom, 30);   // premier (et seul) canal de ce type
+  assert.deepEqual(states.twin.raw, { 2: 20 });    // le second gobo ne peut pas être adressé par type
+  assertFidelity(writes, [twin]);
+});
+
+test("Conversion : écritures hors de toute fixture → unmapped, intactes", () => {
+  const { states, unmapped } = rawToFixtureStates([w1(1, 400, 77), w1(3, 10, 5), w1(1, 10, 255)], [parK]);
+  assert.deepEqual(unmapped, [w1(1, 400, 77), w1(3, 10, 5)]);
+  assert.deepEqual(Object.keys(states), ["par"]);
+});
+
+test("Conversion : deux fixtures sur la même adresse reçoivent chacune la valeur", () => {
+  const a = keyed("a", { universe: 1, startAddress: 1, channels: [{ channel: 1, type: "dimmer" }] });
+  const b = keyed("b", { universe: 1, startAddress: 1, channels: [{ channel: 1, type: "strobe" }] });
+  const { states } = rawToFixtureStates([w1(1, 1, 200)], [a, b]);
+  assert.ok(states.a.level! > 78);
+  assert.equal(states.b.params?.strobe, 200);
+});
+
+test("Conversion : scène vide → rien", () => {
+  assert.deepEqual(rawToFixtureStates([], [parK]), { states: {}, unmapped: [] });
+});
+
+// Générateur déterministe pour le test aléatoire.
+function rng(seed: number) {
+  return () => {
+    seed |= 0; seed = (seed + 0x6d2b79f5) | 0;
+    let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+test("Fidélité aléatoire : 600 fixtures/scènes générées, valeurs identiques et aucun canal en plus", () => {
+  const TYPES = ["dimmer", "intensity", "red", "green", "blue", "white", "amber", "uv", "pan", "pan_fine",
+    "tilt", "tilt_fine", "strobe", "shutter", "zoom", "gobo", "prism", "color_wheel", "focus", "speed", "macro", "custom"];
+  const rand = rng(1234);
+  for (let i = 0; i < 600; i++) {
+    const fixtures: KeyedFixture[] = [];
+    const count = 1 + Math.floor(rand() * 3);
+    for (let n = 0; n < count; n++) {
+      const size = 1 + Math.floor(rand() * 12);
+      fixtures.push({
+        key: `f${n}`, universe: 1 + Math.floor(rand() * 2), startAddress: 1 + Math.floor(rand() * 40),
+        channels: Array.from({ length: size }, (_, c) => ({ channel: c + 1, type: TYPES[Math.floor(rand() * TYPES.length)] })),
+      });
+    }
+    const writes: RawWrite[] = [];
+    for (const f of fixtures) {
+      for (const ch of f.channels) {
+        if (rand() < 0.6) writes.push(w1(f.universe ?? 1, (f.startAddress ?? 1) + ch.channel - 1, Math.floor(rand() * 256)));
+      }
+    }
+    if (rand() < 0.3) writes.push(w1(1, 500 + Math.floor(rand() * 10), Math.floor(rand() * 256))); // hors fixture
+    // Deux fixtures qui se chevauchent peuvent citer la même adresse avec deux valeurs : la dernière gagne côté scène
+    const last = new Map<string, RawWrite>();
+    for (const x of writes) last.set(`${x.universe}:${x.channel}`, x);
+    try {
+      assertFidelity([...last.values()], fixtures);
+    } catch (err) {
+      throw new Error(`itération ${i} : ${(err as Error).message}`);
+    }
+  }
 });
 
 if (failures > 0) {
