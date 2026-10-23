@@ -29,10 +29,34 @@ function sanitizeContext(context?: Record<string, unknown>) {
   );
 }
 
+const MAX_LOG_BYTES = 5 * 1024 * 1024;
+let currentLogBytes: number | null = null;
+
+function rotateIfNeeded(incomingBytes: number) {
+  if (currentLogBytes === null) {
+    try {
+      currentLogBytes = fs.statSync(LOG_FILE).size;
+    } catch {
+      currentLogBytes = 0;
+    }
+  }
+  if (currentLogBytes + incomingBytes <= MAX_LOG_BYTES) return;
+  try {
+    // Keep a single previous generation so the log can never grow unbounded.
+    fs.renameSync(LOG_FILE, `${LOG_FILE}.1`);
+  } catch {}
+  currentLogBytes = 0;
+}
+
 function appendToFile(entry: SupportLogEntry) {
   try {
     fs.mkdirSync(LOG_DIR, { recursive: true });
-    fs.appendFileSync(LOG_FILE, `${JSON.stringify(entry)}\n`, "utf8");
+    const line = `${JSON.stringify(entry)}\n`;
+    const bytes = Buffer.byteLength(line, "utf8");
+    rotateIfNeeded(bytes);
+    currentLogBytes = (currentLogBytes ?? 0) + bytes;
+    // Async write: logging must not block the event loop that drives DMX output.
+    fs.appendFile(LOG_FILE, line, "utf8", () => {});
   } catch {
     // Support logging must never affect live DMX output.
   }
@@ -65,6 +89,7 @@ export function clearSupportLogs() {
   try {
     fs.mkdirSync(LOG_DIR, { recursive: true });
     fs.writeFileSync(LOG_FILE, "", "utf8");
+    currentLogBytes = 0;
   } catch {}
 }
 

@@ -51,18 +51,12 @@ function extractBearer(header: unknown) {
 }
 
 export function isLoopback(req: Request) {
-  const candidates = [
-    req.ip,
-    req.socket.remoteAddress,
-    req.headers["x-forwarded-for"],
-  ].flatMap((value) => String(value || "").split(",").map((part) => part.trim()));
-
-  return candidates.some((address) => (
-    address === "127.0.0.1"
+  // Only the TCP peer address is trustworthy: headers such as X-Forwarded-For are
+  // client-controlled and the server listens on 0.0.0.0, so a LAN client could spoof them.
+  const address = String(req.socket.remoteAddress || "").trim();
+  return address === "127.0.0.1"
     || address === "::1"
-    || address === "::ffff:127.0.0.1"
-    || address === "localhost"
-  ));
+    || address === "::ffff:127.0.0.1";
 }
 
 function tokenMatches(candidate: string | null) {
