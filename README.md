@@ -204,7 +204,7 @@ Glow-logic/
    - Sélectionner le port COM
    - Activer USB DMX
    - Activer Art-Net (si besoin)
-   - Activer sACN (si besoin)
+   - sACN : pas de case dans l'interface, activable par `POST /api/dmx/router` avec `{"sacn": true}` (si besoin)
 
 3. **Ajouter une fixture** :
    - Aller dans **Fixtures** (dans la barre supérieure)

@@ -13,7 +13,6 @@ import {
   joinPosition16,
   scaledCommand,
   splitPosition16,
-  type ButtonEvent,
   type GamepadAction,
 } from "../lib/gamepad";
 import {
@@ -125,8 +124,9 @@ export default function GamepadController() {
     };
 
     const release = () => {
-      // Plus de manette : on relâche tout ce qui était tenu et on oublie les positions.
-      tracker.reset().forEach((event: ButtonEvent) => { void event; });
+      // Plus de manette : on oublie les boutons tenus (les actions ne s'exécutent
+      // qu'à l'appui, il n'y a rien à relâcher) et l'état de précision.
+      tracker.reset();
       activeIndex = null;
       resetGamepadStatus();
     };

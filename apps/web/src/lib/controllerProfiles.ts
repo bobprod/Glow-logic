@@ -252,6 +252,17 @@ export function ledNoteMessage(
   return [0x90, note, colorToVelocity(profileId, color, active)];
 }
 
+// Profil dont la CARTE D'ENTRÉE (faders, boutons de piste) s'applique à un port.
+// Un port APC/Akai reconnu mais sans carte propre (APC40, APC20…) garde le
+// comportement historique : la carte de l'APC mini d'origine. Autre port : null.
+export function inputProfileFor(portName: string): ControllerProfile | null {
+  const matched = matchControllerByPortName(portName);
+  if (matched?.input) return matched;
+  const lower = (portName || "").toLowerCase();
+  if (lower.includes("apc") || lower.includes("akai")) return CONTROLLER_PROFILES.apc_mini;
+  return null;
+}
+
 // ─── Entrées : pads, faders, boutons de piste, relâchement ───────────────
 // PARTIE TESTÉE.
 

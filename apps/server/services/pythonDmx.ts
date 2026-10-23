@@ -97,6 +97,9 @@ export class PythonDmxBridge extends EventEmitter {
     });
 
     proc.on("exit", (code) => {
+      // Un processus déjà remplacé (launch() l'a tué) ne doit ni toucher l'état ni
+      // programmer une relance : sinon deux boucles de relance se disputent le port.
+      if (this.proc !== proc) return;
       this.ready = false;
       this.proc  = null;
       if (this.stopped) return;

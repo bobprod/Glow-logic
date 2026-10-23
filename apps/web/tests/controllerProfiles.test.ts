@@ -12,6 +12,7 @@ import {
   ledNoteMessage,
   matchControllerByPortName,
   getControllerProfile,
+  inputProfileFor,
   isNoteRelease,
   faderIndex,
   muteButtonIndex,
@@ -164,6 +165,20 @@ test("Boutons de piste : 64–71 sur mk1, 100–107 sur mk2", () => {
 test("Profils sans carte d'entrée (generic, launchpad) : rien d'intercepté", () => {
   assert.equal(faderIndex(getControllerProfile("generic"), 48), -1);
   assert.equal(muteButtonIndex(getControllerProfile("launchpad_mk3"), 64), -1);
+});
+
+test("Carte d'entrée par port : mk1, mk2, repli APC40/APC20, ports non-Akai ignorés", () => {
+  assert.equal(inputProfileFor("APC mini MIDI 1")?.id, "apc_mini");
+  assert.equal(inputProfileFor("APC mini mk2 Control")?.id, "apc_mini_mk2");
+  // APC40 reconnu mais sans carte propre : garde la carte APC mini (comportement historique)
+  assert.equal(inputProfileFor("Akai APC40 mkII")?.id, "apc_mini");
+  assert.equal(inputProfileFor("APC20")?.id, "apc_mini");
+  assert.equal(inputProfileFor("Launchpad Mini MK3 LPX"), null);
+  assert.equal(inputProfileFor("Clavier random"), null);
+  // Et la carte retournée sait réellement interpréter les faders et mutes
+  const p = inputProfileFor("Akai APC40 mkII")!;
+  assert.equal(faderIndex(p, 50), 2);
+  assert.equal(muteButtonIndex(p, 66), 2);
 });
 
 test("Coordonnées de pad : note 0 = bas gauche, 63 = haut droite", () => {

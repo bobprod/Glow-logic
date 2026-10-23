@@ -68,7 +68,14 @@ class DmxRouter {
   }
 
   setOutputs(outputs: Partial<OutputConfig>) {
-    this.config = { ...this.config, ...outputs };
+    // Le corps vient du réseau : on ignore les clés inconnues (ex. `qlcOsc` d'un ancien
+    // onglet resté ouvert) et les valeurs non booléennes.
+    const next: Partial<OutputConfig> = {};
+    for (const id of Object.keys(this.config) as OutputId[]) {
+      const value = (outputs as Record<string, unknown> | null | undefined)?.[id];
+      if (typeof value === "boolean") next[id] = value;
+    }
+    this.config = { ...this.config, ...next };
     this.warnOnSerialConflict();
     outputHealth.reportConfigChange();
   }

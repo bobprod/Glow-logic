@@ -10,6 +10,7 @@ import {
   allLedsOffMessages,
   faderIndex,
   getControllerProfile,
+  inputProfileFor,
   ledNoteMessage,
   matchControllerByPortName,
   muteButtonIndex,
@@ -138,8 +139,11 @@ export default function MidiListener() {
       const groupMutes = state.groupMutes || {};
       const groups = sortedDmxGroups(state).slice(0, 8);
 
+      // Même profil d'entrée que pour la lecture des boutons : entrée et LED restent cohérentes.
+      const muteProfile = inputProfileFor(portName);
       groups.forEach((group, idx) => {
-        const msg = muteLedMessage(profile, idx, groupMutes[group.id] === true);
+        if (!muteProfile) return;
+        const msg = muteLedMessage(muteProfile, idx, groupMutes[group.id] === true);
         if (!msg) return;
         targets.forEach((output: any) => sendLed(output, `mute${idx}`, msg));
       });
@@ -245,9 +249,7 @@ export default function MidiListener() {
 
       // Carte d'entrée selon le MODÈLE (mk1 ≠ mk2). Repli sur l'APC mini d'origine
       // pour un port "APC/Akai" non reconnu précisément (comportement historique).
-      const lowerName = deviceName.toLowerCase();
-      const inputProfile = matchControllerByPortName(deviceName)
-        ?? (lowerName.includes("apc") || lowerName.includes("akai") ? getControllerProfile("apc_mini") : null);
+      const inputProfile = inputProfileFor(deviceName);
       const isApcMini = Boolean(inputProfile?.input);
       const midiRoutes = [
         {

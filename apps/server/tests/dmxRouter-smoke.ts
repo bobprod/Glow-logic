@@ -152,6 +152,19 @@ async function main() {
     dmxRouter.setOutputs({ usbDmx: true, python: true, artNet: false });
   });
 
+  // (j) setOutputs ignore les clés inconnues et les valeurs non booléennes (corps réseau).
+  check("(j) setOutputs : clés inconnues et valeurs non booléennes ignorées", () => {
+    dmxRouter.setOutputs({ artNet: true, usbDmx: false, python: false, sacn: false });
+    const before = { ...dmxRouter.getOutputs() };
+    dmxRouter.setOutputs({ qlcOsc: true, artNet: "oui", usbDmx: 1, bidon: true } as any);
+    assert.deepEqual(dmxRouter.getOutputs(), before);
+    assert.ok(!("qlcOsc" in dmxRouter.getOutputs()), "la clé inconnue ne doit pas entrer dans la config");
+    dmxRouter.setOutputs(null as any); // corps absent : pas d'exception
+    dmxRouter.setOutputs({ sacn: true });
+    assert.equal(dmxRouter.getOutputs().sacn, true);
+    dmxRouter.setOutputs({ sacn: false });
+  });
+
   console.log(failures === 0 ? "\n✅ dmxRouter-smoke : tous les checks passent" : `\n❌ dmxRouter-smoke : ${failures} échec(s)`);
   process.exit(failures === 0 ? 0 : 1);
 }

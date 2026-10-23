@@ -234,6 +234,8 @@ export default function StagePlan({ capabilities = "perform" }: StagePlanProps) 
     const end = { x: event.clientX - rect.left, y: event.clientY - rect.top };
     if (!isLassoDrag(started.px, end)) return; // simple clic : géré par onClick
     suppressClickRef.current = true; // le clic qui suit le relâchement ne doit pas désélectionner
+    // Si aucun clic ne suit (relâché hors du plan), on ne garde pas le drapeau pour le prochain vrai clic.
+    window.setTimeout(() => { suppressClickRef.current = false; }, 0);
     const size = planSize();
     const a = screenToPercent(started.px, view, size);
     const b = screenToPercent(end, view, size);
