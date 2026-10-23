@@ -1,3 +1,4 @@
+import { isPadActive } from "../../lib/padActivity";
 import React from 'react';
 import useStore, { SmartPad as PadType } from '../../store/useStore';
 import { Activity, Flame, Zap, Droplets, Sparkles, AudioLines } from 'lucide-react';
@@ -7,8 +8,8 @@ const IconMap: Record<string, React.ElementType> = {
 };
 
 export const Pad = ({ pad }: { pad: PadType }) => {
-    const { smartActiveScene, midiLearnMode, midiLearnActiveControl, setMidiLearnActiveControl, midiMappings, triggerSmartPad } = useStore();
-    const active = smartActiveScene === pad.qlcWidget;
+    const { smartActiveScene, smartActiveLayers, midiLearnMode, midiLearnActiveControl, setMidiLearnActiveControl, midiMappings, triggerSmartPad } = useStore();
+    const active = isPadActive(smartActiveScene, smartActiveLayers, pad.qlcWidget);
     const Icon = (IconMap[pad.iconName || 'Zap'] || Zap) as React.FC<{ className?: string }>;
 
     const controlId = `pad_${pad.id}`;

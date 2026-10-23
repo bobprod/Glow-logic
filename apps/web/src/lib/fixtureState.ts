@@ -285,8 +285,11 @@ export function mixLayers(layers: MixLayer[]): Record<string, FixtureState> {
         result.level = clamp((max / 255) * 100, 0, 100);
         if (dominant) result.wheelColor = dominant.color;
       }
-    } else if (levelOnly > 0) {
-      result.level = clamp(levelOnly, 0, 100);
+    }
+    // Un look qui ne règle que l'intensité (sans couleur) compte aussi : le niveau final est le
+    // plus haut des deux (HTP), il ne doit pas disparaître parce qu'un autre look apporte une couleur.
+    if (levelOnly > 0) {
+      result.level = Math.max(result.level ?? 0, clamp(levelOnly, 0, 100));
     }
     out[id] = result;
   }

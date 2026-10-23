@@ -5,6 +5,7 @@ import { useEffect } from "react";
 import useStore from "../store/useStore";
 import { socket } from "../lib/socket";
 import { dmxEngine } from "../lib/dmxEngine";
+import { isPadActive } from "../lib/padActivity";
 import {
   LedDiffCache,
   allLedsOffMessages,
@@ -116,13 +117,14 @@ export default function MidiListener() {
       const profile = matchControllerByPortName(portName) ?? getControllerProfile(cfg.controllerId);
 
       const activeScene = state.smartActiveScene;
+      const activeLayers = (state as unknown as { smartActiveLayers?: number[] }).smartActiveLayers;
       const mappings = state.midiMappings;
 
       // 3. Pads : vraie couleur du Look + clignotement du pad actif.
       for (const [controlId, mapping] of Object.entries(mappings)) {
         if (controlId.startsWith("pad_") && (mapping as any).type === 144) {
           const pad = findPadByControlId(state, controlId);
-          const isActive = pad ? activeScene === pad.qlcWidget : false;
+          const isActive = pad ? isPadActive(activeScene, activeLayers, pad.qlcWidget) : false;
           const note = (mapping as any).data1;
           // Message complet : status (canal = comportement fixe/pulsé pour RGB)
           // + note + couleur. Pad introuvable → éteint.

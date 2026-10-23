@@ -235,6 +235,21 @@ test("Mélange → rendu : rouge + bleu sur un PAR = R et B pleins", () => {
   assert.deepEqual([at(w, 10), at(w, 11), at(w, 12)], [255, 0, 255]);
 });
 
+test("Mélange : un look sans couleur (niveau seul) n'est pas perdu quand un autre apporte une couleur", () => {
+  const mixed = mixLayers([
+    layer("niveau", 1, 1, { f: { level: 80 } }),
+    layer("couleur", 1, 2, { f: { color: { r: 255, g: 0, b: 0 }, level: 30 } }),
+  ]).f;
+  assert.deepEqual(mixed.color, { r: 255, g: 0, b: 0 });
+  assert.equal(mixed.level, 80); // le plus haut des deux
+});
+
+test("Mélange : niveau seul sans aucune couleur reste inchangé", () => {
+  const mixed = mixLayers([layer("a", 1, 1, { f: { level: 40 } }), layer("b", 1, 2, { f: { level: 70 } })]).f;
+  assert.equal(mixed.level, 70);
+  assert.equal(mixed.color, undefined);
+});
+
 test("Aucun look actif : rien", () => {
   assert.deepEqual(mixLayers([]), {});
 });

@@ -208,3 +208,23 @@ export function toKeyedFixtures(fixtures: Array<Record<string, any>>): KeyedFixt
     channels: (f.channels || []).map((c: { channel: number; type: string }) => ({ channel: Number(c.channel), type: String(c.type) })),
   }));
 }
+
+// ─── Flash : appliquer pendant l'appui, restaurer au relâchement ─────────
+// Capture la valeur COURANTE de chaque canal que la trame va écrire (une seule fois par
+// canal), puis liste les écritures à appliquer. Au relâchement on réécrit le snapshot.
+export interface FlashPlan {
+  apply: FrameWrite[];
+  snapshot: Array<{ universe: number; channel: number; value: number }>;
+}
+
+export function planFlash(frame: Frame, current: (universe: number, channel: number) => number): FlashPlan {
+  const seen = new Set<string>();
+  const snapshot: FlashPlan["snapshot"] = [];
+  for (const w of frame.writes) {
+    const key = keyOf(w.universe, w.channel);
+    if (seen.has(key)) continue;
+    seen.add(key);
+    snapshot.push({ universe: w.universe, channel: w.channel, value: current(w.universe, w.channel) });
+  }
+  return { apply: frame.writes, snapshot };
+}

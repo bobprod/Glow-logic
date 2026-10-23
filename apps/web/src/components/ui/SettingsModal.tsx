@@ -609,6 +609,8 @@ export function SettingsModal({ onClose }: { onClose: () => void }) {
   const dmxOutputs = useStore((s) => s.dmxOutputs);
   const fixtureEngine = useStore((s) => s.fixtureEngine);
   const setFixtureEngine = useStore((s) => s.setFixtureEngine);
+  const fixtureEngineLayered = useStore((s) => s.fixtureEngineLayered);
+  const setFixtureEngineLayered = useStore((s) => s.setFixtureEngineLayered);
   const setDmxOutputs = useStore((s) => s.setDmxOutputs);
   const [mounted, setMounted] = useState(false);
   const [scanningMidi, setScanningMidi] = useState(false);
@@ -1359,6 +1361,26 @@ export function SettingsModal({ onClose }: { onClose: () => void }) {
                         </div>
                       </label>
                     </div>
+
+                    {fixtureEngine && (
+                      <div className="bg-white/[0.02] border border-white/5 rounded-2xl p-5 space-y-3">
+                        <label className="flex items-start gap-3 cursor-pointer">
+                          <input
+                            type="checkbox"
+                            checked={fixtureEngineLayered}
+                            onChange={(e) => setFixtureEngineLayered(e.target.checked)}
+                            className="mt-0.5 w-4 h-4 accent-amber-500 rounded border-slate-600 bg-slate-800"
+                          />
+                          <div className="flex-1">
+                            <p className="text-sm text-white font-medium">Scènes superposables</p>
+                            <p className="text-[10px] text-slate-500">
+                              Plusieurs scènes actives à la fois : les couleurs s'additionnent (rouge + bleu = rose),
+                              pan/tilt et paramètres suivent la dernière scène lancée. Désactivé = une seule scène à la fois.
+                            </p>
+                          </div>
+                        </label>
+                      </div>
+                    )}
 
                     {/* DMX Router Outputs */}
                     <div className="bg-white/[0.02] border border-white/5 rounded-2xl p-5 space-y-4">

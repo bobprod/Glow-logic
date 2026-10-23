@@ -1,6 +1,7 @@
  
 'use client';
 
+import { isPadActive } from "../lib/padActivity";
 import React, { useState } from 'react';
 import { Sparkles, Send, Loader2, FlaskConical } from 'lucide-react';
 import useStore from '../store/useStore';
@@ -35,6 +36,7 @@ export default function SmartSyncHub() {
     smartAutoPilot,
     setSmartAutoPilot,
     smartActiveScene,
+    smartActiveLayers,
     smartPads,
     triggerSmartPad,
     addSmartPad,
@@ -644,7 +646,7 @@ Réponds avec un JSON valide contenant:
 
           {/* Dynamic Scene Buttons based on Zustand smartPads */}
           {smartPads.map((pad, idx) => {
-            const isActive = smartActiveScene === pad.qlcWidget;
+            const isActive = isPadActive(smartActiveScene, smartActiveLayers, pad.qlcWidget);
             return (
               <button
                 key={pad.id}

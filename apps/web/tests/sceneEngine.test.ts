@@ -14,6 +14,7 @@ import {
   buildRelease,
   buildTypeLookup,
   padToScene,
+  planFlash,
   toCrossfadeTargets,
   toKeyedFixtures,
   type Frame,
@@ -297,6 +298,121 @@ test("Adaptateurs : fixtures du store → fixtures du moteur", () => {
   ]);
   assert.deepEqual(kf[0], { key: "n3", universe: 2, startAddress: 10, channels: [{ channel: 1, type: "dimmer" }] });
   assert.deepEqual(kf[1], { key: "4", universe: 1, startAddress: 5, channels: [] });
+});
+
+// Simule la séquence « superposée » du store : activer/couper des pads, trame après trame.
+function layeredSequence(pads: PadLike[], toggles: number[], fixtures: KeyedFixture[], master = 255) {
+  let active: number[] = [];
+  let last: Frame = { writes: [] };
+  const steps: Array<{ active: number[]; frame: Map<string, number>; released: string[] }> = [];
+  for (const index of toggles) {
+    active = active.includes(index) ? active.filter((i) => i !== index) : [...active, index];
+    const scenes = active.map((i, order) => ({ ...padToScene(pads[i], i), launchedAt: order }));
+    const next = scenes.length > 0 ? buildFrame(scenes, fixtures, master) : { writes: [] };
+    const released = buildRelease(last, next, fixtures).map((w) => `${w.universe}:${w.channel}`);
+    steps.push({ active: [...active], frame: frameMap(next), released });
+    last = next;
+  }
+  return steps;
+}
+
+test("Superposition : deux scènes actives se mélangent, couper l'une laisse l'autre intacte", () => {
+  const pads: PadLike[] = [
+    { dmxValues: { 20: 255, 21: 0, 22: 0 } },   // rouge
+    { dmxValues: { 20: 0, 21: 0, 22: 255 } },   // bleu
+  ];
+  const [a, ab, b] = layeredSequence(pads, [0, 1, 0], [par]);
+  assert.deepEqual([a.frame.get("1:20"), a.frame.get("1:21"), a.frame.get("1:22")], [255, 0, 0]);
+  assert.deepEqual([ab.frame.get("1:20"), ab.frame.get("1:21"), ab.frame.get("1:22")], [255, 0, 255]); // rose
+  assert.deepEqual([b.frame.get("1:20"), b.frame.get("1:21"), b.frame.get("1:22")], [0, 0, 255]);      // bleu seul
+});
+
+test("Superposition : couper une scène remet à 0 ses canaux d'intensité qui ne sont plus pilotés", () => {
+  const pads: PadLike[] = [
+    { dmxValues: { 6: 255 } },                  // dimmer de la lyre
+    { dmxValues: { 5: 40 } },                   // gobo seulement
+  ];
+  const [on0, on1, off0] = layeredSequence(pads, [0, 1, 0], [lyre]);
+  assert.equal(on0.frame.get("1:6"), 255);
+  assert.deepEqual(on1.frame.get("1:6"), 255);      // les deux sont actives : le dimmer reste
+  assert.deepEqual(off0.released, ["1:6"]);         // on coupe la scène 0 : son dimmer repasse à 0, pas le gobo
+  assert.equal(off0.frame.get("1:5"), 40);
+});
+
+test("Superposition : toutes les scènes coupées → tout ce qui était piloté en intensité repasse à 0", () => {
+  const pads: PadLike[] = [{ dmxValues: { 5: 10, 6: 200 } }];
+  const [, off] = layeredSequence(pads, [0, 0], [lyre]);
+  assert.deepEqual(off.active, []);
+  assert.deepEqual(off.released, ["1:6"]);   // gobo (canal 5) garde sa valeur
+  assert.equal(off.frame.size, 0);
+});
+
+test("Superposition : la dernière scène lancée gagne sur le pan, y compris après un retour", () => {
+  const pads: PadLike[] = [
+    { dmxValues: { 1: 0x10, 2: 0x00 } },
+    { dmxValues: { 1: 0x80, 2: 0x00 } },
+  ];
+  const [, ab, , aba] = layeredSequence(pads, [0, 1, 1, 1], [lyre]);
+  assert.equal(ab.frame.get("1:1"), 0x80);   // B lancé après A
+  assert.equal(aba.frame.get("1:1"), 0x80);  // B coupé puis relancé : redevient le dernier
+});
+
+test("Superposition : master appliqué au mélange, pas aux paramètres", () => {
+  const pads: PadLike[] = [{ dmxValues: { 5: 200, 6: 200 } }];
+  const [step] = layeredSequence(pads, [0], [lyre], 128);
+  assert.equal(step.frame.get("1:5"), 200);
+  assert.equal(step.frame.get("1:6"), Math.round(200 * 128 / 255));
+});
+
+// Mini « sortie DMX » pour tester le flash comme le fait le store (setChannel / getChannel / snapshot).
+function fakeOutput(initial: Record<string, number> = {}) {
+  const values = new Map<string, number>(Object.entries(initial));
+  return {
+    get: (u: number, c: number) => values.get(`${u}:${c}`) ?? 0,
+    set: (u: number, c: number, v: number) => { values.set(`${u}:${c}`, v); },
+    dump: () => Object.fromEntries([...values.entries()].sort()),
+  };
+}
+
+test("Flash : l'appui applique la scène, le relâchement restaure exactement l'état d'avant", () => {
+  const out = fakeOutput({ "1:1": 7, "1:5": 33, "1:6": 100 });          // l'état courant de la console
+  const frame = buildFrame([padToScene({ dmxValues: { 1: 200, 5: 10, 6: 255 } })], [lyre], 255);
+  const plan = planFlash(frame, out.get);
+  plan.apply.forEach((w) => out.set(w.universe, w.channel, w.value));    // appui
+  assert.deepEqual(out.dump(), { "1:1": 200, "1:5": 10, "1:6": 255 });
+  plan.snapshot.forEach((s) => out.set(s.universe, s.channel, s.value)); // relâchement
+  assert.deepEqual(out.dump(), { "1:1": 7, "1:5": 33, "1:6": 100 });
+});
+
+test("Flash : un canal que la scène n'écrit pas n'est ni modifié ni restauré", () => {
+  const out = fakeOutput({ "1:2": 9, "1:6": 50 });
+  const frame = buildFrame([padToScene({ dmxValues: { 6: 255 } })], [lyre], 255);
+  const plan = planFlash(frame, out.get);
+  assert.deepEqual(plan.snapshot.map((s) => `${s.universe}:${s.channel}`), ["1:6"]);
+  plan.apply.forEach((w) => out.set(w.universe, w.channel, w.value));
+  plan.snapshot.forEach((s) => out.set(s.universe, s.channel, s.value));
+  assert.equal(out.get(1, 2), 9);
+});
+
+test("Flash : une valeur courante absente (0) est restaurée à 0 ; masque et master respectés", () => {
+  const out = fakeOutput();
+  const frame = buildFrame([padToScene({ dmxValues: { 5: 200, 6: 200 }, enabledChannels: [6] })], [lyre], 128);
+  const plan = planFlash(frame, out.get);
+  assert.deepEqual(plan.apply.map((w) => `${w.channel}=${w.value}`), [`6=${Math.round(200 * 128 / 255)}`]); // gobo masqué
+  plan.apply.forEach((w) => out.set(w.universe, w.channel, w.value));
+  plan.snapshot.forEach((s) => out.set(s.universe, s.channel, s.value));
+  assert.equal(out.get(1, 6), 0);
+});
+
+test("Flash : même valeurs que l'application normale de la scène", () => {
+  const rand = rng(404);
+  for (let i = 0; i < 300; i++) {
+    const fixtures = randomPatch(rand, TYPES_WITH_INTENSITY);
+    const pad = randomPad(rand, true);
+    const frame = buildFrame([padToScene(pad)], fixtures, 255);
+    const flashed = new Map(planFlash(frame, () => 0).apply.map((w) => [`${w.universe}:${w.channel}`, w.value]));
+    assert.deepEqual([...flashed.entries()].sort(), [...legacyActivate(pad, fixtures, 255).entries()].sort());
+  }
 });
 
 test("Entrées vides et scène sans écriture", () => {

@@ -1,5 +1,6 @@
 "use client";
 
+import { isPadActive } from "../../lib/padActivity";
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
   Activity,
@@ -76,6 +77,7 @@ export default function SceneController({ variant = "sidebar", readonly = false 
   const {
     smartPads,
     smartActiveScene,
+    smartActiveLayers,
     activePadPage,
     setActivePadPage,
     smartPadViewMode,
@@ -305,7 +307,7 @@ export default function SceneController({ variant = "sidebar", readonly = false 
 
       <div className={isPerformance ? "flex shrink-0 gap-2 border-b border-white/5 px-4 py-3" : "flex shrink-0 gap-1 border-b border-white/5 px-3 py-2"} role="tablist" aria-label="Pages scenes">
         {PAGES.map((page) => {
-          const hasActive = smartPads.some((pad) => pad.page === page && smartActiveScene === pad.qlcWidget);
+          const hasActive = smartPads.some((pad) => pad.page === page && isPadActive(smartActiveScene, smartActiveLayers, pad.qlcWidget));
           return (
             <button
               key={page}
@@ -343,7 +345,7 @@ export default function SceneController({ variant = "sidebar", readonly = false 
                 <ScenePad
                   key={pad.id}
                   pad={pad}
-                  active={smartActiveScene === pad.qlcWidget}
+                  active={isPadActive(smartActiveScene, smartActiveLayers, pad.qlcWidget)}
                   learning={midiLearnMode && midiLearnActiveControl === padControlId(pad.page, pad.slot)}
                   mapping={midiMappings[padControlId(pad.page, pad.slot)]}
                   editMode={effectiveEditMode}
@@ -395,7 +397,7 @@ export default function SceneController({ variant = "sidebar", readonly = false 
                   const page = Math.floor(globalSlot / 16);
                   const slot = globalSlot % 16;
                   const pad = padsBySlot.get(`${page}:${slot}`);
-                  const active = Boolean(pad && smartActiveScene === pad.qlcWidget);
+                  const active = Boolean(pad && isPadActive(smartActiveScene, smartActiveLayers, pad.qlcWidget));
                   return (
                     <button
                       key={globalSlot}

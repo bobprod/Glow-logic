@@ -1,5 +1,6 @@
 "use client";
 
+import { isPadActive } from "../../lib/padActivity";
 import React from "react";
 import {
   Activity,
@@ -47,6 +48,7 @@ function firstFreeSlot(pads: SmartPad[]): { page: number; slot: number } {
 export default function LooksBoard({ onCreateWithAi }: LooksBoardProps) {
   const smartPads = useStore((s) => s.smartPads);
   const smartActiveScene = useStore((s) => s.smartActiveScene);
+  const smartActiveLayers = useStore((s) => s.smartActiveLayers);
   const triggerSmartPad = useStore((s) => s.triggerSmartPad);
   const addSmartPad = useStore((s) => s.addSmartPad);
   const deleteSmartPad = useStore((s) => s.deleteSmartPad);
@@ -99,7 +101,7 @@ export default function LooksBoard({ onCreateWithAi }: LooksBoardProps) {
       <div className="min-h-0 flex-1 overflow-y-auto p-3 custom-scrollbar">
         <div className="grid gap-2.5 [grid-template-columns:repeat(auto-fill,minmax(140px,1fr))]">
           {smartPads.map((pad) => {
-            const active = smartActiveScene === pad.qlcWidget;
+            const active = isPadActive(smartActiveScene, smartActiveLayers, pad.qlcWidget);
             const channels = channelCount(pad);
             return (
               <div

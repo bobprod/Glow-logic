@@ -4,7 +4,8 @@ import { socket } from '../../lib/socket';
 import { dmxEngine } from '../../lib/dmxEngine';
 import { startCrossfade, isContinuousChannel, type CrossfadeTarget } from '../../lib/crossfadeEngine';
 import { applyMaster } from '../../lib/masterScale';
-import { buildFrame, buildRelease, padToScene, toCrossfadeTargets, toKeyedFixtures, type Frame } from '../../lib/sceneEngine';
+import { buildFrame, buildRelease, padToScene, planFlash, toCrossfadeTargets, toKeyedFixtures, type Frame } from '../../lib/sceneEngine';
+import { toggleLayer } from '../../lib/padActivity';
 import { normalizeStageGridPosition, type StageGridPosition } from '../../lib/stagePlanMapping';
 import { isReplayingHistory, pushHistory } from '../history';
 import type { DmxOutputHealthSnapshot, DmxOutputsConfig, NetworkState, PatchedFixture } from '../../types/dmx';
@@ -307,6 +308,12 @@ export interface SmartModeSlice {
     // lieu d'écrire leurs valeurs DMX brutes. Désactivé par défaut = comportement historique.
     fixtureEngine: boolean;
     setFixtureEngine: (enabled: boolean) => void;
+    // Scènes superposables (nécessite fixtureEngine) : plusieurs pads actifs à la fois, mélangés
+    // par la couche d'état (RVB additif, pan/paramètres au dernier lancé). Désactivé par défaut.
+    fixtureEngineLayered: boolean;
+    setFixtureEngineLayered: (enabled: boolean) => void;
+    // Pads actifs (qlcWidget) dans l'ordre de lancement, en mode superposé. Non persisté.
+    smartActiveLayers: number[];
     smartAutoPilot: boolean;
     setSmartAutoPilot: (v: boolean) => void;
     smartActiveScene: number | null;
@@ -385,8 +392,14 @@ export const createSmartModeSlice: StateCreator<SmartModeSlice, [], [], SmartMod
     fixtureEngine: false,
     setFixtureEngine: (enabled) => {
         engineLastFrame = { writes: [] }; // on change de chemin : on repart d'une trame vide
-        set({ fixtureEngine: enabled === true });
+        set({ fixtureEngine: enabled === true, smartActiveLayers: [] });
     },
+    fixtureEngineLayered: false,
+    setFixtureEngineLayered: (enabled) => {
+        engineLastFrame = { writes: [] };
+        set({ fixtureEngineLayered: enabled === true, smartActiveLayers: [] });
+    },
+    smartActiveLayers: [],
     dmxOutputs: { artNet: true, usbDmx: false },
     setDmxOutputs: (outputs) => set(state => ({
         dmxOutputs: { ...state.dmxOutputs, ...outputs },
@@ -594,6 +607,15 @@ export const createSmartModeSlice: StateCreator<SmartModeSlice, [], [], SmartMod
         const { smartPads: pads, masterDimmer, fixtures } = get();
         const pad = pads.find((p) => p.id === sceneId);
         if (!pad) return;
+        // Moteur d'état : mêmes valeurs finales que le chemin ci-dessous (masque, master par type),
+        // obtenues par la couche d'état. Le snapshot/restauration reste identique.
+        if ((get() as any).fixtureEngine) {
+            const frame = buildFrame([padToScene(pad, pad.qlcWidget)], toKeyedFixtures(fixtures as any[]), masterDimmer);
+            const plan = planFlash(frame, (universe, channel) => dmxEngine.getChannel(universe, channel));
+            plan.apply.forEach((w) => dmxEngine.setChannel(w.universe, w.channel, w.value));
+            flashSnapshots.set(sceneId, plan.snapshot);
+            return;
+        }
         // A9: resolution du TYPE d'un canal absolu (universe, channel) via les fixtures.
         // Le master ne doit attenuer QUE les canaux d'intensite (applyMaster), pas pan/tilt/gobo/etc.
         const channelType = (universe: number, channel: number): string | undefined => {
@@ -818,6 +840,46 @@ export const createSmartModeSlice: StateCreator<SmartModeSlice, [], [], SmartMod
         const engineOn = Boolean((get() as any).fixtureEngine);
         const engineFixtures = engineOn ? toKeyedFixtures(fixtures as any[]) : [];
         const engineHasFrame = engineOn && engineLastFrame.writes.length > 0;
+
+        // Scènes superposables : chaque pad s'active/se coupe indépendamment, la trame est le
+        // mélange de tous les pads actifs. Mêmes effets de bord que le chemin exclusif (serveur, toast).
+        if (engineOn && (get() as any).fixtureEngineLayered) {
+            const previousLayers: number[] = (get() as any).smartActiveLayers || [];
+            const wasActive = previousLayers.includes(pad.qlcWidget);
+            const nextLayers = toggleLayer(previousLayers, pad.qlcWidget);
+            socket.emit('smart:trigger_scene', { pageId: pad.qlcPage, widgetId: pad.qlcWidget, active: !wasActive });
+
+            const scenes = nextLayers
+                .map((widget, index) => {
+                    const source = pads.find((p) => p.qlcWidget === widget);
+                    return source ? { ...padToScene(source, widget), launchedAt: index } : null;
+                })
+                .filter((scene): scene is NonNullable<typeof scene> => scene !== null);
+            const next = scenes.length > 0 ? buildFrame(scenes, engineFixtures, masterDimmer) : { writes: [] };
+            buildRelease(engineLastFrame, next, engineFixtures).forEach((w) => dmxEngine.setChannel(w.universe, w.channel, 0));
+            const fade = Number((get() as any).fadeSeconds) || 0;
+            if (fade > 0) {
+                const targets = toCrossfadeTargets(next.writes, isContinuousChannel) as CrossfadeTarget[];
+                if (targets.length > 0) startCrossfade(targets, fade * 1000);
+            } else {
+                next.writes.forEach((w) => dmxEngine.setChannel(w.universe, w.channel, w.value));
+            }
+            engineLastFrame = next;
+            set({
+                smartActiveLayers: nextLayers,
+                smartActiveScene: nextLayers.length > 0 ? nextLayers[nextLayers.length - 1] : null,
+            });
+            const layeredGet = get() as any;
+            if (layeredGet.addToast) {
+                layeredGet.addToast({
+                    type: wasActive ? 'info' : 'success',
+                    message: wasActive ? 'Scène coupée' : 'Scène ajoutée',
+                    detail: `${pad.name} · ${nextLayers.length} active(s)`,
+                    duration: 1800,
+                });
+            }
+            return;
+        }
         // A9: resolution centralisee du TYPE d'un canal absolu (universe, channel) via les fixtures.
         // Utilisee a la fois pour le crossfade (continuous) et pour le master type-aware (applyMaster).
         const channelType = (universe: number, channel: number): string | undefined => {
