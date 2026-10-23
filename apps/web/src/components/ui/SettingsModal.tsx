@@ -607,6 +607,8 @@ export function SettingsModal({ onClose }: { onClose: () => void }) {
   const addToast = useStore((s) => s.addToast);
   const setMidiArmed = useStore((s) => s.setMidiArmed);
   const dmxOutputs = useStore((s) => s.dmxOutputs);
+  const fixtureEngine = useStore((s) => s.fixtureEngine);
+  const setFixtureEngine = useStore((s) => s.setFixtureEngine);
   const setDmxOutputs = useStore((s) => s.setDmxOutputs);
   const [mounted, setMounted] = useState(false);
   const [scanningMidi, setScanningMidi] = useState(false);
@@ -1334,6 +1336,28 @@ export function SettingsModal({ onClose }: { onClose: () => void }) {
                           Lancer l'assistant →
                         </button>
                       </div>
+                    </div>
+
+                    {/* Moteur de scènes (expérimental) */}
+                    <div className="bg-white/[0.02] border border-white/5 rounded-2xl p-5 space-y-3">
+                      <p className="text-xs text-amber-300/80 font-bold uppercase tracking-wider">
+                        Moteur de scènes (expérimental)
+                      </p>
+                      <label className="flex items-start gap-3 cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={fixtureEngine}
+                          onChange={(e) => setFixtureEngine(e.target.checked)}
+                          className="mt-0.5 w-4 h-4 accent-amber-500 rounded border-slate-600 bg-slate-800"
+                        />
+                        <div className="flex-1">
+                          <p className="text-sm text-white font-medium">État par fixture</p>
+                          <p className="text-[10px] text-slate-500">
+                            Les scènes passent par une couche d'état (niveau, couleur, pan/tilt) puis sont rendues en DMX.
+                            Résultat identique à l'actuel ; prépare le mélange de plusieurs scènes. Désactivé par défaut.
+                          </p>
+                        </div>
+                      </label>
                     </div>
 
                     {/* DMX Router Outputs */}

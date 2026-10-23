@@ -4,6 +4,7 @@ import { socket } from '../../lib/socket';
 import { dmxEngine } from '../../lib/dmxEngine';
 import { startCrossfade, isContinuousChannel, type CrossfadeTarget } from '../../lib/crossfadeEngine';
 import { applyMaster } from '../../lib/masterScale';
+import { buildFrame, buildRelease, padToScene, toCrossfadeTargets, toKeyedFixtures, type Frame } from '../../lib/sceneEngine';
 import { normalizeStageGridPosition, type StageGridPosition } from '../../lib/stagePlanMapping';
 import { isReplayingHistory, pushHistory } from '../history';
 import type { DmxOutputHealthSnapshot, DmxOutputsConfig, NetworkState, PatchedFixture } from '../../types/dmx';
@@ -302,6 +303,10 @@ export interface SmartModeSlice {
     setBlackout: (v: boolean) => void;
     masterDimmer: number;
     setMasterDimmer: (value: number) => void;
+    // Moteur d'état (expérimental) : les scènes passent par la couche d'état par fixture au
+    // lieu d'écrire leurs valeurs DMX brutes. Désactivé par défaut = comportement historique.
+    fixtureEngine: boolean;
+    setFixtureEngine: (enabled: boolean) => void;
     smartAutoPilot: boolean;
     setSmartAutoPilot: (v: boolean) => void;
     smartActiveScene: number | null;
@@ -373,7 +378,15 @@ export interface SmartModeSlice {
     triggerSmartPad: (pad: SmartPad) => void;
 }
 
+// Dernière trame écrite par le moteur d'état (sert à couper proprement la scène suivante).
+let engineLastFrame: Frame = { writes: [] };
+
 export const createSmartModeSlice: StateCreator<SmartModeSlice, [], [], SmartModeSlice> = (set, get) => ({
+    fixtureEngine: false,
+    setFixtureEngine: (enabled) => {
+        engineLastFrame = { writes: [] }; // on change de chemin : on repart d'une trame vide
+        set({ fixtureEngine: enabled === true });
+    },
     dmxOutputs: { artNet: true, usbDmx: false },
     setDmxOutputs: (outputs) => set(state => ({
         dmxOutputs: { ...state.dmxOutputs, ...outputs },
@@ -800,6 +813,11 @@ export const createSmartModeSlice: StateCreator<SmartModeSlice, [], [], SmartMod
     triggerSmartPad: (pad) => {
         const { smartActiveScene: activeScene, smartPads: pads, fixtures, masterDimmer } = get();
         const isActive = activeScene === pad.qlcWidget;
+        // Moteur d'état (réglage `fixtureEngine`, désactivé par défaut) : mêmes valeurs finales
+        // que le chemin historique (garanti par les tests d'équivalence de sceneEngine).
+        const engineOn = Boolean((get() as any).fixtureEngine);
+        const engineFixtures = engineOn ? toKeyedFixtures(fixtures as any[]) : [];
+        const engineHasFrame = engineOn && engineLastFrame.writes.length > 0;
         // A9: resolution centralisee du TYPE d'un canal absolu (universe, channel) via les fixtures.
         // Utilisee a la fois pour le crossfade (continuous) et pour le master type-aware (applyMaster).
         const channelType = (universe: number, channel: number): string | undefined => {
@@ -847,13 +865,27 @@ export const createSmartModeSlice: StateCreator<SmartModeSlice, [], [], SmartMod
             const prev = pads.find((p) => p.qlcWidget === activeScene);
             if (prev) {
                 socket.emit('smart:trigger_scene', { pageId: prev.qlcPage, widgetId: prev.qlcWidget, active: false });
-                deactivatePadDmx(prev);
+                // Avec le moteur d'état la coupure se fait plus bas, une fois la nouvelle trame connue
+                // (les canaux encore pilotés ne sont pas remis à 0 puis réécrits).
+                if (!engineHasFrame) deactivatePadDmx(prev);
             }
         }
 
         socket.emit('smart:trigger_scene', { pageId: pad.qlcPage, widgetId: pad.qlcWidget, active: !isActive });
 
-        if (!isActive) {
+        if (!isActive && engineOn) {
+            const next = buildFrame([padToScene(pad, pad.qlcWidget)], engineFixtures, masterDimmer);
+            buildRelease(engineLastFrame, next, engineFixtures).forEach((w) => dmxEngine.setChannel(w.universe, w.channel, 0));
+            const fadeSeconds = Number((get() as any).fadeSeconds) || 0;
+            if (fadeSeconds > 0) {
+                const targets = toCrossfadeTargets(next.writes, isContinuousChannel) as CrossfadeTarget[];
+                if (targets.length > 0) startCrossfade(targets, fadeSeconds * 1000);
+            } else {
+                next.writes.forEach((w) => dmxEngine.setChannel(w.universe, w.channel, w.value));
+            }
+            engineLastFrame = next;
+        } else if (!isActive) {
+            engineLastFrame = { writes: [] }; // chemin historique : aucune trame du moteur à couper plus tard
             // Channel masking (A2 contract): si enabledChannels est defini, n'appliquer QUE ces canaux
             // (les canaux masques gardent leur valeur courante -> comportement "tracking" console).
             // Si enabledChannels est absent/undefined, comportement INCHANGE: tous les canaux s'appliquent.
@@ -910,6 +942,9 @@ export const createSmartModeSlice: StateCreator<SmartModeSlice, [], [], SmartMod
                     });
                 }
             }
+        } else if (engineHasFrame) {
+            buildRelease(engineLastFrame, { writes: [] }, engineFixtures).forEach((w) => dmxEngine.setChannel(w.universe, w.channel, 0));
+            engineLastFrame = { writes: [] };
         } else {
             deactivatePadDmx(pad);
         }

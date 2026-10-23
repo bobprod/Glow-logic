@@ -70,6 +70,7 @@ const useStore = create<StoreState>()(
         smartBlackout: state.smartBlackout,
         blackout: state.blackout,
         masterDimmer: state.masterDimmer,
+        fixtureEngine: state.fixtureEngine,
         smartAutoPilot: state.smartAutoPilot,
         smartActiveScene: state.smartActiveScene,
         smartZoneValues: state.smartZoneValues,

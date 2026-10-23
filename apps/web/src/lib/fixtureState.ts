@@ -306,6 +306,9 @@ export interface RawWrite {
   universe: number;
   channel: number; // adresse absolue
   value: number;
+  // D'où vient l'écriture dans la scène d'origine : `dmxValues` (univers 1 implicite) ou
+  // `dmxCommands`. Sans effet sur la conversion ; sert à la coupure historique d'une scène.
+  origin?: "values" | "command";
 }
 
 export interface KeyedFixture extends RenderFixture {
