@@ -1,5 +1,5 @@
 import { create } from "zustand";
-import { persist, createJSONStorage } from "zustand/middleware";
+import { persist, type PersistStorage } from "zustand/middleware";
 import { createUISlice, UISlice } from "./slices/uiSlice";
 import { createMidiSlice, MidiSlice, MidiMapping } from "./slices/midiSlice";
 import {
@@ -32,6 +32,48 @@ type StoreState = UISlice &
   OscillatorSlice &
   PixelMapSlice;
 
+// Persistance différée : le store est sérialisé en entier à chaque modification, ce qui devient
+// coûteux pendant un geste continu (fader MIDI, curseur). On n'écrit que la dernière valeur,
+// 250 ms après la dernière modification, et on force l'écriture à la fermeture de la page.
+const PERSIST_DELAY_MS = 250;
+const pendingWrites = new Map<string, unknown>();
+let persistTimer: ReturnType<typeof setTimeout> | null = null;
+
+function flushPersistedState() {
+  persistTimer = null;
+  pendingWrites.forEach((value, name) => {
+    try {
+      localStorage.setItem(name, JSON.stringify(value));
+    } catch {
+      /* quota ou stockage indisponible : l'état reste en mémoire */
+    }
+  });
+  pendingWrites.clear();
+}
+
+if (typeof window !== "undefined") {
+  window.addEventListener("pagehide", flushPersistedState);
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState === "hidden") flushPersistedState();
+  });
+}
+
+const debouncedStorage: PersistStorage<any> = {
+  getItem: (name) => {
+    if (typeof localStorage === "undefined") return null;
+    const raw = localStorage.getItem(name);
+    return raw ? JSON.parse(raw) : null;
+  },
+  setItem: (name, value) => {
+    pendingWrites.set(name, value);
+    if (persistTimer === null) persistTimer = setTimeout(flushPersistedState, PERSIST_DELAY_MS);
+  },
+  removeItem: (name) => {
+    pendingWrites.delete(name);
+    if (typeof localStorage !== "undefined") localStorage.removeItem(name);
+  },
+};
+
 const useStore = create<StoreState>()(
   persist(
     (set, get, api) => ({
@@ -48,7 +90,7 @@ const useStore = create<StoreState>()(
     }),
     {
       name: "glow-logic-storage",
-      storage: createJSONStorage(() => localStorage),
+      storage: debouncedStorage,
       partialize: (state) => ({
         nodes: state.nodes,
         edges: state.edges,

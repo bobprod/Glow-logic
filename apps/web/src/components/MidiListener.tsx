@@ -88,6 +88,25 @@ export default function MidiListener() {
       });
     };
     
+    // Faders : un fader physique envoie des dizaines de CC par seconde. On garde la dernière valeur
+    // par groupe et on l'applique au plus une fois par ~16 ms (store + zone serveur) pour ne pas
+    // saturer la page (persistance, abonnés du store, socket).
+    const pendingFaders = new Map<string, { group: any; percent: number }>();
+    let faderTimer: ReturnType<typeof setTimeout> | null = null;
+    const flushFaders = () => {
+      faderTimer = null;
+      const current = useStore.getState();
+      pendingFaders.forEach(({ group, percent }) => {
+        current.setGroupLevel(group.id, percent);
+        emitDmxGroupLevel(group, percent, current);
+      });
+      pendingFaders.clear();
+    };
+    const queueGroupLevel = (group: any, percent: number) => {
+      pendingFaders.set(group.id, { group, percent });
+      if (faderTimer === null) faderTimer = setTimeout(flushFaders, 16);
+    };
+
     // MIDI Clock state
     let clockTicks = 0;
     let lastClockTime = 0;
@@ -263,8 +282,7 @@ export default function MidiListener() {
             const percent = Math.round((data2 / 127) * 100);
             const group = sortedDmxGroups(state)[faderIdx];
             if (group) {
-              state.setGroupLevel(group.id, percent);
-              emitDmxGroupLevel(group, percent, state);
+              queueGroupLevel(group, percent);
             }
             return Boolean(group);
           },
@@ -291,8 +309,7 @@ export default function MidiListener() {
             if (suffix === "_level") {
               if (type !== 176) return false;
               const percent = Math.round((data2 / 127) * 100);
-              state.setGroupLevel(group.id, percent);
-              emitDmxGroupLevel(group, percent, state);
+              queueGroupLevel(group, percent);
               return true;
             }
             if (type !== 144 || data2 <= 0) return false;
