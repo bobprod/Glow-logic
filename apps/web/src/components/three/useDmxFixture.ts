@@ -89,6 +89,8 @@ export function useDmxFixtureState(
 export function useFixtureColor(state: DmxFixtureState): {
   color: THREE.Color;
   intensity: number;
+  /** Niveau lumineux 0..1 (dimmer × couleur la plus forte) : sert à l'opacité des faisceaux. */
+  level: number;
 } {
   return useMemo(() => {
     let r = (state.red ?? 255) / 255;
@@ -151,6 +153,8 @@ export function useFixtureColor(state: DmxFixtureState): {
 
     const intensity = dim * (r + g + b + w) / 4 * 50; // scale to light intensity
 
-    return { color, intensity };
+    const level = Math.min(1, dim * Math.max(r, g, b, w));
+
+    return { color, intensity, level };
   }, [state.red, state.green, state.blue, state.white, state.dimmer, state.color_wheel]);
 }

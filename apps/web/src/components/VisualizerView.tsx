@@ -1,11 +1,12 @@
 "use client";
 
-import React from "react";
-import { Eye, EyeOff } from "lucide-react";
+import React, { useState } from "react";
+import { Eye, EyeOff, Sparkles } from "lucide-react";
 import ThreeCanvas from "./three/ThreeCanvas";
 import FixtureRenderer from "./three/FixtureRenderer";
 import SafetySimulationLayer from "./three/SafetySimulationLayer";
 import useStore from "../store/useStore";
+import { hasDemoRig, installDemoRig, removeDemoRig } from "../lib/demoRigInstaller";
 
 export default function VisualizerView() {
   const {
@@ -14,7 +15,39 @@ export default function VisualizerView() {
     previewMode,
     pyroArmed,
     setPreviewMode,
+    addToast,
   } = useStore();
+  const [rigBusy, setRigBusy] = useState(false);
+  // Le hook useStore() ci-dessus re-rend ce composant à chaque changement du patch ou du plan.
+  const rigInstalled = hasDemoRig();
+
+  const toggleDemoRig = async () => {
+    if (rigBusy) return;
+    setRigBusy(true);
+    try {
+      if (rigInstalled) {
+        const result = await removeDemoRig();
+        addToast({ type: "info", message: "Rig de démo retiré", detail: `${result.fixtures} fixtures, ${result.pads} scènes`, duration: 2500 });
+      } else {
+        const result = await installDemoRig();
+        addToast({
+          type: "success",
+          message: "Rig de démo chargé",
+          detail: `${result.fixtures} fixtures (canaux 301-482) et ${result.pads} scènes « [Démo] » dans les pads`,
+          duration: 4000,
+        });
+      }
+    } catch (error) {
+      const collision = error instanceof Error && error.message === "demo_rig_address_collision";
+      addToast({
+        type: "error",
+        message: collision ? "Adresses 301-482 déjà utilisées" : "Impossible de charger le rig de démo",
+        detail: collision ? "Libérez ces canaux dans le patch (univers 1) puis réessayez." : "Vérifiez que le serveur répond.",
+      });
+    } finally {
+      setRigBusy(false);
+    }
+  };
 
   return (
     <div className="w-full h-full bg-[#0a0c10] relative overflow-hidden">
@@ -24,6 +57,16 @@ export default function VisualizerView() {
             Preview DMX
           </span>
         )}
+        <button
+          type="button"
+          onClick={toggleDemoRig}
+          disabled={rigBusy}
+          className="flex items-center gap-1.5 rounded-lg border border-white/10 bg-black/40 px-3 py-2 text-[10px] font-black uppercase tracking-widest text-slate-300 backdrop-blur hover:bg-white/5 disabled:opacity-50"
+          title="Ajoute 12 lyres, 6 PAR, 2 machines à étincelles et 6 scènes pour essayer le simulateur sans matériel"
+        >
+          <Sparkles className="h-3.5 w-3.5" />
+          {rigBusy ? "..." : rigInstalled ? "Retirer le rig de démo" : "Rig de démo"}
+        </button>
         <button
           type="button"
           onClick={() => setPreviewMode(!previewMode)}

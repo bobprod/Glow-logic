@@ -33,10 +33,25 @@ export default function StageEnvironment() {
       {/* Grid helper */}
       <gridHelper args={[30, 30, "#1e293b", "#1e293b"]} position={[0, 0.01, 0]} />
 
-      {/* Truss line (visual only) */}
-      <mesh position={[0, 5, -2]} castShadow>
+      {/* Fond noir profond : les faisceaux ressortent comme sur une vraie scène */}
+      <color attach="background" args={["#04060a"]} />
+
+      {/* Portique de truss : barre haute + deux tours (décor, sans effet sur la lumière) */}
+      <mesh position={[0, 5, -2]}>
         <boxGeometry args={[12, 0.2, 0.2]} />
         <meshStandardMaterial color="#334155" metalness={0.8} roughness={0.3} />
+      </mesh>
+      {[-6.1, 6.1].map((x) => (
+        <mesh key={x} position={[x, 2.6, -2]}>
+          <boxGeometry args={[0.22, 5.2, 0.22]} />
+          <meshStandardMaterial color="#334155" metalness={0.8} roughness={0.3} />
+        </mesh>
+      ))}
+
+      {/* Écran / mur vidéo au fond (cadre translucide) */}
+      <mesh position={[0, 2.6, -4]}>
+        <planeGeometry args={[11, 4.8]} />
+        <meshBasicMaterial color="#0b1220" transparent opacity={0.55} depthWrite={false} />
       </mesh>
 
       {/* Contact shadows for fixtures */}
