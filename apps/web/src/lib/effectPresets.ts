@@ -41,6 +41,11 @@ export const ROLE_TYPES: Record<EffectRole, string[]> = {
   gobo: ["gobo"],
 };
 
+// Cercle rond : sur une lyre standard le pan parcourt 540° et le tilt 270°. À amplitude DMX égale,
+// le pan balaierait donc deux fois plus d'angle et le cercle deviendrait une ellipse : on réduit
+// l'amplitude du pan du rapport des courses (270 / 540).
+export const PAN_TILT_CIRCLE_RATIO = 270 / 540;
+
 // Spectre : trois sinus R / V / B décalés d'un tiers de cycle, puis déphasés entre fixtures.
 const spectreLayer = (role: EffectRole, phase: number): EffectLayer => ({
   role,
@@ -59,7 +64,7 @@ export const EFFECT_PRESETS: EffectPreset[] = [
     name: "Poursuite",
     description: "Les lyres dessinent un cercle (pan + tilt en quadrature) et s'allument une par une.",
     layers: [
-      { role: "pan", config: { waveform: "sine", amount: 0.35, center: 127, speedBars: 2, chase: 1, phase: 0 } },
+      { role: "pan", config: { waveform: "sine", amount: 0.3 * PAN_TILT_CIRCLE_RATIO, center: 127, speedBars: 2, chase: 1, phase: 0 } },
       { role: "tilt", config: { waveform: "sine", amount: 0.3, center: 127, speedBars: 2, chase: 1, phase: 0.25 } },
       { role: "dimmer", config: { waveform: "square", amount: 1, center: 128, speedBars: 2, chase: 1, shape: 1 } },
     ],
@@ -86,7 +91,7 @@ export const EFFECT_PRESETS: EffectPreset[] = [
     name: "Cercle de lyres",
     description: "Toutes les lyres tournent en cercle, déphasées, avec le gobo borné pour ménager la roue.",
     layers: [
-      { role: "pan", config: { waveform: "sine", amount: 0.4, center: 127, speedBars: 4, chase: 0.5, phase: 0 } },
+      { role: "pan", config: { waveform: "sine", amount: 0.3 * PAN_TILT_CIRCLE_RATIO, center: 127, speedBars: 4, chase: 0.5, phase: 0 } },
       { role: "tilt", config: { waveform: "sine", amount: 0.3, center: 127, speedBars: 4, chase: 0.5, phase: 0.25 } },
       { role: "gobo", config: { waveform: "triangle", amount: 1, center: 128, speedBars: 8, min: 30, max: 200 } },
       FULL_DIMMER,

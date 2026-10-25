@@ -5,7 +5,13 @@
 
 import assert from "node:assert/strict";
 import { DEFAULT_OSC_CONFIG, oscillatorValue, type OscillatorConfig } from "../src/lib/oscillatorEngine";
-import { EFFECT_PRESETS, getEffectPreset, resolveEffect, type FixtureLike } from "../src/lib/effectPresets";
+import {
+  EFFECT_PRESETS,
+  PAN_TILT_CIRCLE_RATIO,
+  getEffectPreset,
+  resolveEffect,
+  type FixtureLike,
+} from "../src/lib/effectPresets";
 
 let failures = 0;
 function test(label: string, fn: () => void): void {
@@ -156,6 +162,33 @@ test("Cercle de lyres : pan, tilt et gobo (borné) sur les lyres, un canal par l
   assert.deepEqual(layers[2].channels, [9, 21]);
   assert.equal(layers[2].config.min, 30);
   assert.equal(layers[2].config.max, 200);
+});
+
+test("Presets circulaires : amplitude du pan = amplitude du tilt × 270/540, donc un cercle rond", () => {
+  assert.equal(PAN_TILT_CIRCLE_RATIO, 0.5);
+  for (const id of ["poursuite", "cercle-lyres"]) {
+    const preset = getEffectPreset(id)!;
+    const pan = preset.layers.find((l) => l.role === "pan")!.config;
+    const tilt = preset.layers.find((l) => l.role === "tilt")!.config;
+    assert.ok(Math.abs((pan.amount as number) - (tilt.amount as number) * PAN_TILT_CIRCLE_RATIO) < 1e-9, id);
+    assert.equal(pan.speedBars, tilt.speedBars, `${id}: même période`);
+    assert.equal(Math.abs((tilt.phase as number) - (pan.phase as number)), 0.25, `${id}: quadrature`);
+  }
+});
+
+test("Cercle : sur une lyre 540°/270°, les excursions angulaires du pan et du tilt sont égales", () => {
+  const preset = getEffectPreset("poursuite")!;
+  const pan = cfg(preset.layers.find((l) => l.role === "pan")!.config);
+  const tilt = cfg(preset.layers.find((l) => l.role === "tilt")!.config);
+  let panMin = 255, panMax = 0, tiltMin = 255, tiltMax = 0;
+  for (let t = 0; t < 8000; t += 10) {
+    const p = at(pan, 0, 1, t); const q = at(tilt, 0, 1, t);
+    panMin = Math.min(panMin, p); panMax = Math.max(panMax, p);
+    tiltMin = Math.min(tiltMin, q); tiltMax = Math.max(tiltMax, q);
+  }
+  const panDegrees = ((panMax - panMin) / 255) * 540;
+  const tiltDegrees = ((tiltMax - tiltMin) / 255) * 270;
+  assert.ok(Math.abs(panDegrees - tiltDegrees) <= 3, `pan ${panDegrees}° vs tilt ${tiltDegrees}°`);
 });
 
 test("Fixtures hors univers 1 : ignorées et comptées (le pilote n'écrit que dans l'univers 1)", () => {
