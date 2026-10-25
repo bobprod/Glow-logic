@@ -8,6 +8,8 @@ import { dmxEngine } from "../lib/dmxEngine";
 import { isPadActive } from "../lib/padActivity";
 import {
   LedDiffCache,
+  apcNoteToPageSlot,
+  apcPageSlotToNote,
   allLedsOffMessages,
   faderIndex,
   getControllerProfile,
@@ -151,6 +153,23 @@ export default function MidiListener() {
             ? ledNoteMessage(profile.id, note, pad.color, isActive)
             : [0x90, note, 0];
 
+          targets.forEach((output: any) => sendLed(output, `pad${note}`, msg));
+        }
+      }
+
+      // 3b. Grille par défaut (APC) : les pads sans MIDI Learn s'allument à leur place naturelle.
+      if (profile.input) {
+        const learnedNotes = new Set<number>();
+        for (const [controlId, mapping] of Object.entries(mappings)) {
+          if (controlId.startsWith("pad_") && (mapping as any).type === 144) learnedNotes.add((mapping as any).data1);
+        }
+        const learnedPads = new Set<string>(Object.keys(mappings).filter((id) => id.startsWith("pad_")));
+        for (const pad of state.smartPads || []) {
+          if (learnedPads.has(`pad_${pad.page}_${pad.slot}`) || learnedPads.has(`pad_${pad.id}`)) continue;
+          const note = apcPageSlotToNote(pad.page, pad.slot);
+          if (note === null || learnedNotes.has(note)) continue;
+          const isActive = isPadActive(activeScene, activeLayers, pad.qlcWidget);
+          const msg = ledNoteMessage(profile.id, note, pad.color, isActive);
           targets.forEach((output: any) => sendLed(output, `pad${note}`, msg));
         }
       }
@@ -432,6 +451,14 @@ export default function MidiListener() {
         ) {
           targetControlId = controlId;
           break;
+        }
+      }
+
+      // Pas de MIDI Learn pour cette note : grille matérielle par défaut (APC), pads seulement.
+      if (!targetControlId && type === 144 && isApcMini) {
+        const spot = apcNoteToPageSlot(data1);
+        if (spot && state.smartPads.some((pad: any) => pad.page === spot.page && pad.slot === spot.slot)) {
+          targetControlId = `pad_${spot.page}_${spot.slot}`;
         }
       }
 

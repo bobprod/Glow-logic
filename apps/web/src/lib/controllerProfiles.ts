@@ -295,6 +295,25 @@ export function padCoord(note: number): { row: number; col: number } | null {
   return { row: 7 - Math.floor(note / 8), col: note % 8 };
 }
 
+// Correspondance par défaut grille matérielle 8x8 <-> pads de l'application (même repère que la
+// mini-grille MIDI : rangée du haut = pads 0-7, 16 pads par page). Sert tant qu'aucun MIDI Learn
+// n'a été fait pour la note : la manette est utilisable dès le branchement.
+export const PADS_PER_PAGE = 16;
+
+export function apcNoteToPageSlot(note: number): { page: number; slot: number } | null {
+  const coord = padCoord(note);
+  if (!coord) return null;
+  const globalSlot = coord.row * 8 + coord.col;
+  return { page: Math.floor(globalSlot / PADS_PER_PAGE), slot: globalSlot % PADS_PER_PAGE };
+}
+
+export function apcPageSlotToNote(page: number, slot: number): number | null {
+  if (!Number.isInteger(page) || !Number.isInteger(slot) || page < 0 || slot < 0 || slot >= PADS_PER_PAGE) return null;
+  const globalSlot = page * PADS_PER_PAGE + slot;
+  if (globalSlot > 63) return null;
+  return (7 - Math.floor(globalSlot / 8)) * 8 + (globalSlot % 8);
+}
+
 // LED d'un bouton de piste : allumée quand le groupe est actif, éteinte/rouge
 // quand il est coupé. Bicolore (mk1) : vert=1 actif, rouge=3 coupé. Mono (mk2) :
 // 1 = allumé, 0 = éteint.

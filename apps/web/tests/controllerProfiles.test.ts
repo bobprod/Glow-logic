@@ -17,6 +17,8 @@ import {
   faderIndex,
   muteButtonIndex,
   padCoord,
+  apcNoteToPageSlot,
+  apcPageSlotToNote,
   muteLedMessage,
   allLedsOffMessages,
   LedDiffCache,
@@ -217,6 +219,31 @@ test("LedDiffCache : n'envoie que les changements, clear() renvoie tout", () => 
   assert.equal(cache.shouldSend("6", [0x90, 6, 3]), true);   // autre clé
   cache.clear();
   assert.equal(cache.shouldSend("5", [0x9a, 5, 3]), true);   // rebranchement
+});
+
+test("Grille par défaut : rangée du haut = page 0, 16 pads par page", () => {
+  assert.deepEqual(apcNoteToPageSlot(56), { page: 0, slot: 0 });   // haut gauche
+  assert.deepEqual(apcNoteToPageSlot(63), { page: 0, slot: 7 });   // haut droite
+  assert.deepEqual(apcNoteToPageSlot(48), { page: 0, slot: 8 });   // 2e rangée
+  assert.deepEqual(apcNoteToPageSlot(40), { page: 1, slot: 0 });   // 3e rangée = page 2
+  assert.deepEqual(apcNoteToPageSlot(0), { page: 3, slot: 8 });    // bas gauche
+  assert.deepEqual(apcNoteToPageSlot(7), { page: 3, slot: 15 });   // bas droite
+  assert.equal(apcNoteToPageSlot(64), null);
+  assert.equal(apcNoteToPageSlot(-1), null);
+});
+
+test("Grille par défaut : aller-retour note <-> (page, slot) sur les 64 pads", () => {
+  for (let note = 0; note < 64; note++) {
+    const spot = apcNoteToPageSlot(note)!;
+    assert.equal(apcPageSlotToNote(spot.page, spot.slot), note);
+  }
+  assert.equal(apcPageSlotToNote(4, 0), null);   // au-delà de 64 pads
+  assert.equal(apcPageSlotToNote(0, 16), null);  // slot hors page
+  assert.equal(apcPageSlotToNote(-1, 0), null);
+});
+
+test("Grille par défaut : les pads d'usine (notes 56-59) tombent sur leurs notes d'origine", () => {
+  for (const slot of [0, 1, 2, 3]) assert.equal(apcPageSlotToNote(0, slot), 56 + slot);
 });
 
 // ─── Sortie ──────────────────────────────────────────────────────────────
