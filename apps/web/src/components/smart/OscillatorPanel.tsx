@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useMemo } from "react";
-import { Activity, Plus, Power, Trash2, Waves } from "lucide-react";
+import { Activity, Plus, Power, Sparkles, Trash2, Waves } from "lucide-react";
 import useStore from "../../store/useStore";
 import {
   DEFAULT_OSC_CONFIG,
@@ -9,6 +9,11 @@ import {
   type OscillatorConfig,
 } from "../../lib/oscillatorEngine";
 import type { OscillatorAssignment } from "../../store/slices/oscillatorSlice";
+import { EFFECT_PRESETS, resolveEffect, type EffectPreset, type EffectRole } from "../../lib/effectPresets";
+
+const ROLE_LABELS: Record<EffectRole, string> = {
+  red: "rouge", green: "vert", blue: "bleu", dimmer: "dimmer", pan: "pan", tilt: "tilt", wheel: "roue", gobo: "gobo",
+};
 
 const WAVEFORMS: { value: OscWaveform; label: string }[] = [
   { value: "sine", label: "Sine" },
@@ -71,6 +76,7 @@ function OscillatorCard({ osc }: { osc: OscillatorAssignment }) {
             style={{ color: osc.enabled ? ACCENT : "#64748b" }}
           />
           <span className="truncate text-xs font-bold text-white">
+            {osc.label ? `${osc.label} · ` : ""}
             {osc.channels.length > 0 ? `${osc.channels.length} canal(aux)` : "Aucun canal"}
           </span>
         </div>
@@ -197,6 +203,45 @@ export default function OscillatorPanel(): React.JSX.Element {
     return Array.from(new Set(channels)).sort((a, b) => a - b);
   }, [fixtures, selectedFixtureIds, selectedFixtureId]);
 
+  const addToast = useStore((s) => s.addToast);
+  const removeOscillatorsByLabel = useStore((s) => s.removeOscillatorsByLabel);
+
+  // Fixtures sélectionnées (objets patchés complets, pour résoudre les rôles par fixture).
+  const selectedFixtures = useMemo(() => {
+    const ids = new Set<string>(selectedFixtureIds);
+    if (selectedFixtureId) ids.add(selectedFixtureId);
+    if (ids.size === 0) return [];
+    return (fixtures as any[]).filter((fixture) => ids.has(fixture?.nodeId || `fixture-${fixture?.id}`));
+  }, [fixtures, selectedFixtureIds, selectedFixtureId]);
+
+  const applyPreset = (preset: EffectPreset) => {
+    if (selectedFixtures.length === 0) {
+      addToast({ type: "error", message: "Sélectionnez des projecteurs", detail: "L'effet s'applique à la sélection du plan de feu." });
+      return;
+    }
+    const resolved = resolveEffect(preset, selectedFixtures as any[]);
+    if (resolved.layers.length === 0) {
+      addToast({
+        type: "error",
+        message: `${preset.name} : rien à piloter`,
+        detail: `Les projecteurs sélectionnés n'ont pas de canal ${resolved.missingRoles.map((r) => ROLE_LABELS[r]).join(", ")} dans l'univers 1.`,
+      });
+      return;
+    }
+    // Relancer un effet remplace sa version précédente au lieu de l'empiler.
+    removeOscillatorsByLabel(preset.name);
+    resolved.layers.forEach((layer) => addOscillator(layer.channels, { ...DEFAULT_OSC_CONFIG, ...layer.config }, preset.name));
+    const notes: string[] = [];
+    if (resolved.missingRoles.length > 0) notes.push(`sans ${resolved.missingRoles.map((r) => ROLE_LABELS[r]).join(", ")}`);
+    if (resolved.skippedOtherUniverse > 0) notes.push(`${resolved.skippedOtherUniverse} fixture(s) hors univers 1 ignorée(s)`);
+    addToast({
+      type: "success",
+      message: `${preset.name} lancé`,
+      detail: `${selectedFixtures.length - resolved.skippedOtherUniverse} projecteur(s)${notes.length ? " · " + notes.join(" · ") : ""}`,
+      duration: 3000,
+    });
+  };
+
   const handleAdd = () => {
     // Use the current selection if available; otherwise create an empty oscillator.
     addOscillator(selectionChannels, { ...DEFAULT_OSC_CONFIG });
@@ -222,6 +267,29 @@ export default function OscillatorPanel(): React.JSX.Element {
           Ajouter oscillateur
         </button>
       </header>
+
+      <section className="rounded-xl border border-white/5 bg-black/25 p-2.5">
+        <div className="mb-2 flex items-center gap-1.5 text-[10px] font-black uppercase tracking-widest text-slate-400">
+          <Sparkles className="h-3.5 w-3.5 text-cyan-400" />
+          Effets prêts à l&apos;emploi
+          <span className="ml-auto font-mono normal-case tracking-normal text-slate-500">
+            {selectedFixtures.length} projecteur(s) sélectionné(s)
+          </span>
+        </div>
+        <div className="grid grid-cols-2 gap-1.5">
+          {EFFECT_PRESETS.map((preset) => (
+            <button
+              key={preset.id}
+              onClick={() => applyPreset(preset)}
+              title={preset.description}
+              className="rounded-lg border border-white/10 bg-black/30 px-2 py-1.5 text-left text-[11px] font-bold text-slate-200 transition-colors hover:border-cyan-500/40 hover:bg-cyan-500/10 disabled:opacity-40"
+              disabled={selectedFixtures.length === 0}
+            >
+              {preset.name}
+            </button>
+          ))}
+        </div>
+      </section>
 
       {selectionChannels.length > 0 && (
         <div className="rounded-lg border border-white/5 bg-black/25 px-3 py-1.5 text-[10px] text-slate-500">

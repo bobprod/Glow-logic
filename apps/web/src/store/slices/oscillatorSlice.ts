@@ -6,11 +6,14 @@ export interface OscillatorAssignment {
     channels: number[];
     config: OscillatorConfig;
     enabled: boolean;
+    /** Nom de l'effet de la bibliothèque dont cette couche est issue (absent = oscillateur manuel). */
+    label?: string;
 }
 
 export interface OscillatorSlice {
     oscillators: OscillatorAssignment[];
-    addOscillator: (channels: number[], config?: Partial<OscillatorConfig>) => string;
+    addOscillator: (channels: number[], config?: Partial<OscillatorConfig>, label?: string) => string;
+    removeOscillatorsByLabel: (label: string) => void;
     updateOscillatorConfig: (id: string, patch: Partial<OscillatorConfig>) => void;
     setOscillatorEnabled: (id: string, enabled: boolean) => void;
     setOscillatorChannels: (id: string, channels: number[]) => void;
@@ -29,7 +32,7 @@ const createOscillatorId = (): string => {
 
 export const createOscillatorSlice: StateCreator<OscillatorSlice, [], [], OscillatorSlice> = (set) => ({
     oscillators: [],
-    addOscillator: (channels, config) => {
+    addOscillator: (channels, config, label) => {
         const id = createOscillatorId();
         set((state) => ({
             oscillators: [
@@ -39,6 +42,7 @@ export const createOscillatorSlice: StateCreator<OscillatorSlice, [], [], Oscill
                     channels: [...channels],
                     config: { ...DEFAULT_OSC_CONFIG, ...config },
                     enabled: true,
+                    ...(label ? { label } : {}),
                 },
             ],
         }));
@@ -61,5 +65,8 @@ export const createOscillatorSlice: StateCreator<OscillatorSlice, [], [], Oscill
     })),
     removeOscillator: (id) => set((state) => ({
         oscillators: state.oscillators.filter((osc) => osc.id !== id),
+    })),
+    removeOscillatorsByLabel: (label) => set((state) => ({
+        oscillators: state.oscillators.filter((osc) => osc.label !== label),
     })),
 });

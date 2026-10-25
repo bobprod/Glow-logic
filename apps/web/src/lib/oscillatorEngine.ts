@@ -23,6 +23,14 @@ export interface OscillatorConfig {
   center: number;
   /** Décalage de phase absolu 0..1 (défaut 0) ajouté au cycle avant fract(). */
   phase?: number;
+  /**
+   * Groupement du chase : les membres sont regroupés par paquets de `group` qui partagent la même
+   * phase (20 lyres avec group = 5 → 4 paquets qui se relaient). Absent ou ≤ 1 = un par un.
+   */
+  group?: number;
+  /** Bornes de la valeur finale 0..255 (ex. min/max d'une roue de gobos pour la ménager). */
+  min?: number;
+  max?: number;
 }
 
 export const DEFAULT_OSC_CONFIG: OscillatorConfig = {
@@ -146,7 +154,11 @@ export function oscillatorValue(
 
   let cycle = (opts.timeMs / 1000) * cyclesPerSecond;
   cycle += clamp01(cfg.phase ?? 0);
-  cycle += clamp01(cfg.chase) * (index / Math.max(1, count));
+  // Groupement : `group` membres consécutifs partagent la phase du paquet auquel ils appartiennent.
+  const group = Number.isFinite(cfg.group) && (cfg.group as number) > 1 ? Math.floor(cfg.group as number) : 1;
+  const effectiveIndex = Math.floor(index / group);
+  const effectiveCount = Math.ceil(count / group);
+  cycle += clamp01(cfg.chase) * (effectiveIndex / Math.max(1, effectiveCount));
 
   const phase = fract(cycle);
   const wave = rawWave(cfg.waveform, phase, cfg.shape);
@@ -157,5 +169,14 @@ export function oscillatorValue(
 
   if (value < 0) value = 0;
   if (value > 255) value = 255;
+
+  // Bornes optionnelles (absentes = comportement historique inchangé).
+  if (Number.isFinite(cfg.min) || Number.isFinite(cfg.max)) {
+    const low = Math.max(0, Math.min(255, Number.isFinite(cfg.min) ? (cfg.min as number) : 0));
+    const high = Math.max(0, Math.min(255, Number.isFinite(cfg.max) ? (cfg.max as number) : 255));
+    const lo = Math.min(low, high);
+    const hi = Math.max(low, high);
+    value = Math.round(Math.max(lo, Math.min(hi, value)));
+  }
   return value;
 }
