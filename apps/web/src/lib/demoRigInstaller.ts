@@ -100,6 +100,9 @@ export async function installDemoRig(): Promise<DemoRigResult> {
 }
 
 export async function removeDemoRig(): Promise<DemoRigResult> {
+  // Relire d'abord la liste du serveur : le plan local peut être en retard (rechargement, projet
+  // rechargé depuis le serveur) et des fixtures « [Démo] » orphelines resteraient dans la base.
+  await useStore.getState().fetchFixtures();
   const state = useStore.getState();
 
   const fixtureIds = new Set<number>();

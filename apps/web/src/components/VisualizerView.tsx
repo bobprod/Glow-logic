@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import { Eye, EyeOff, Sparkles } from "lucide-react";
 import ThreeCanvas from "./three/ThreeCanvas";
 import FixtureRenderer from "./three/FixtureRenderer";
@@ -16,8 +16,13 @@ export default function VisualizerView() {
     pyroArmed,
     setPreviewMode,
     addToast,
+    fetchFixtures,
   } = useStore();
   const [rigBusy, setRigBusy] = useState(false);
+  // Liste du patch à jour dès l'ouverture : le bouton « Rig de démo » en dépend.
+  useEffect(() => {
+    void fetchFixtures();
+  }, [fetchFixtures]);
   // Le hook useStore() ci-dessus re-rend ce composant à chaque changement du patch ou du plan.
   const rigInstalled = hasDemoRig();
 
