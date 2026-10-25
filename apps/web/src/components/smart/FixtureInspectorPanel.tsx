@@ -7,6 +7,7 @@ import ColorPicker from "../widgets/ColorPicker";
 import TrajectoryEditor from "./TrajectoryEditor";
 import useStore from "../../store/useStore";
 import { dmxEngine } from "../../lib/dmxEngine";
+import { isMirroredChannel, symmetricPanValues } from "../../lib/symmetry";
 import { simplifyKeyframes, type KeyframePoint } from "../../lib/simplifyKeyframes";
 import { socket } from "../../lib/socket";
 import type { DmxChannel, PatchedFixture } from "../../types/dmx";
@@ -110,6 +111,8 @@ export default function FixtureInspectorPanel({ fixtureId, layout }: FixtureInsp
   });
   const [values, setValues] = useState<Record<string, number>>({});
   const [trajectoryOpen, setTrajectoryOpen] = useState(false);
+  // Symétrie : moitié gauche en pan normal, moitié droite inversée (sélection de plusieurs lyres).
+  const [symmetry, setSymmetry] = useState(false);
   const [openSections, setOpenSections] = useState<Record<string, boolean>>({
     gobos: layout === "page",
     optics: layout === "page",
@@ -274,11 +277,15 @@ export default function FixtureInspectorPanel({ fixtureId, layout }: FixtureInsp
   };
 
   const sendChannel = (channelType: string, value: number) => {
+    const mirrored = symmetry && targets.length > 1 && isMirroredChannel(channelType)
+      ? symmetricPanValues(value, targets.map((target) => ({ id: String(target.nodeId), x: target.gridPosition?.x })))
+      : null;
     targets.forEach((target) => {
       const channel = target.channels.find((candidate) => candidate.type === channelType || (channelType === "dimmer" && candidate.type === "intensity"));
       if (!channel) return;
-      dmxEngine.setChannel(Number(target.universe || 1), absChannel(target, channel), value, { source: "manual" });
-      setValues((previous) => ({ ...previous, [`${target.nodeId}-${channel.channel}`]: value }));
+      const sent = mirrored ? mirrored[String(target.nodeId)] ?? value : value;
+      dmxEngine.setChannel(Number(target.universe || 1), absChannel(target, channel), sent, { source: "manual" });
+      setValues((previous) => ({ ...previous, [`${target.nodeId}-${channel.channel}`]: sent }));
     });
   };
 
@@ -345,6 +352,21 @@ export default function FixtureInspectorPanel({ fixtureId, layout }: FixtureInsp
             <div className="mt-2 flex items-center gap-2">
               <MidiTarget fixtureId={fixture.nodeId || fixtureId} target="pan" label="P" />
               <MidiTarget fixtureId={fixture.nodeId || fixtureId} target="tilt" label="T" />
+              {targets.length > 1 && (
+                <button
+                  type="button"
+                  onClick={() => setSymmetry((current) => !current)}
+                  aria-pressed={symmetry}
+                  className={`rounded-lg border px-2 py-1 text-[10px] font-black transition-all ${
+                    symmetry
+                      ? "border-cyan-400 bg-cyan-500/20 text-cyan-200"
+                      : "border-white/10 bg-black/30 text-slate-400 hover:border-cyan-500/40"
+                  }`}
+                  title="Symétrie : moitié gauche en pan normal, moitié droite en pan inversé"
+                >
+                  SYM
+                </button>
+              )}
               {isSidebar && (
                 <button
                   type="button"
