@@ -12,7 +12,7 @@ import WaveformView from './timeline/WaveformView';
 import SceneClipPanel from './timeline/SceneClipPanel';
 import CueClipPanel from './timeline/CueClipPanel';
 import ChaserTrackPanel from './timeline/ChaserTrackPanel';
-import VisualizerView from './VisualizerView';
+import Visualizer from './smart/Visualizer';
 import type { AiInspectorLogType } from '../store/slices/uiSlice';
 
 // ─── Types ────────────────────────────────────────────────────
@@ -1927,7 +1927,7 @@ export default function MacroTimeline() {
                                     </button>
                                 </div>
                                 <div className="min-h-0 flex-1">
-                                    <VisualizerView />
+                                    <Visualizer />
                                 </div>
                             </div>
                         )}

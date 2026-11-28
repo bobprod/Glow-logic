@@ -10,6 +10,9 @@ import FixturesPage from './FixturesPage';
 import { dmxEngine } from '../lib/dmxEngine';
 import FixtureProfileBuilder from './ui/FixtureProfileBuilder';
 import PatchEditor from './smart/PatchEditor';
+import AutoAddressDialog from './ui/AutoAddressDialog';
+import { pushHistory } from '../store/history';
+import type { AutoAddressItem, AutoAddressResult } from '../lib/autoAddress';
 
 // ─── Palette of distinct fixture colors ───────────────────────────
 const COLORS = [
@@ -2502,6 +2505,38 @@ function PlanDeFeuCanvas({
     setDraggingId(null);
   };
 
+  // ── Auto adresse : aperçu, puis application annulable (Ctrl+Z) ──
+  const [autoAddressOpen, setAutoAddressOpen] = useState(false);
+  const autoAddressItems: AutoAddressItem[] = nodes
+    .filter(n => n.type === 'fixtureNode' || n.type === 'dmxOutput' || n.type === 'artnetOut')
+    .map(n => ({
+      nodeId: n.id,
+      label: String(n.data.fixtureName ?? n.data.label ?? n.type),
+      universe: Number(n.data.universe ?? 1),
+      address: Number(n.data.startAddress ?? n.data.channel ?? 1),
+      totalChannels: Number(n.data.totalChannels ?? 1),
+      x: n.position.x,
+      y: n.position.y,
+    }));
+
+  const applyAutoAddress = (result: AutoAddressResult) => {
+    const { updateNodeData } = useStore.getState();
+    const writeAddresses = (rows: Array<{ nodeId: string; universe: number; address: number }>) => {
+      rows.forEach(row => updateNodeData(row.nodeId, { universe: row.universe, startAddress: row.address, channel: row.address }));
+    };
+    const before = result.changes.map(change => (
+      { nodeId: change.nodeId, universe: change.fromUniverse, address: change.fromAddress }
+    ));
+    const after = result.changes.map(change => ({ nodeId: change.nodeId, universe: change.universe, address: change.address }));
+    writeAddresses(after);
+    pushHistory({
+      label: 'Auto adresse',
+      undo: () => writeAddresses(before),
+      redo: () => writeAddresses(after),
+    });
+    setAutoAddressOpen(false);
+  };
+
   const alignHorizontally = () => {
     if (selectedFixtureIds.length < 2) return;
     const selectedNodes = nodes.filter(n => selectedFixtureIds.includes(n.id));
@@ -2601,6 +2636,13 @@ function PlanDeFeuCanvas({
       onMouseLeave={handleMouseUp}
       className="flex-1 flex flex-col overflow-hidden bg-[#080a0e] select-none"
     >
+      <AutoAddressDialog
+        open={autoAddressOpen}
+        items={autoAddressItems}
+        onClose={() => setAutoAddressOpen(false)}
+        onApply={applyAutoAddress}
+      />
+
       {/* Plan de feu toolbar */}
       <div className="px-4 py-2 bg-[#0c0f14] border-b border-white/5 flex flex-wrap gap-2 items-center justify-between shrink-0 font-sans">
         <div className="flex gap-1">
@@ -2635,6 +2677,14 @@ function PlanDeFeuCanvas({
         </div>
 
         <div className="flex gap-1">
+          <button
+            onClick={() => setAutoAddressOpen(true)}
+            disabled={autoAddressItems.length === 0}
+            title="Réattribuer les adresses DMX avec aperçu"
+            className="px-2 py-1 bg-cyan-500/10 border border-cyan-500/20 hover:bg-cyan-500/20 text-cyan-200 rounded-lg text-[9px] disabled:opacity-30 disabled:cursor-not-allowed"
+          >
+            Auto adresse
+          </button>
           <button
             onClick={selectAll}
             className="px-2 py-1 bg-white/5 hover:bg-white/10 text-slate-400 hover:text-white rounded-lg text-[9px]"

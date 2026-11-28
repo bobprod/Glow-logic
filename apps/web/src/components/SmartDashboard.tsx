@@ -25,15 +25,13 @@ import { Reorder, useDragControls } from "framer-motion";
 import type { SmartWidget, SmartWidgetType } from "../store/slices/smartModeSlice";
 import { socket } from "../lib/socket";
 import useStore, { type VjShaderMode } from "../store/useStore";
-import MiniOverlay from "./three/MiniOverlay";
-import VisualizerView from "./VisualizerView";
+import Visualizer from "./smart/Visualizer";
 import PatchPanel from "./PatchPanel";
 import MediaGeneratorPanel from "./MediaGeneratorPanel";
 import SmartSidebar from "./smart/SmartSidebar";
 import SmartToolsModals from "./smart/SmartToolsModals";
 import GroupStrips from "./smart/GroupStrips";
 import SceneController from "./smart/SceneController";
-import StagePlan from "./smart/StagePlan";
 import ProceduralVjCanvas from "./ui/ProceduralVjCanvas";
 import VideoProjectionWindow from "./ui/VideoProjectionWindow";
 import { dmxEngine } from "../lib/dmxEngine";
@@ -193,7 +191,6 @@ export default function SmartDashboard() {
     showSnapshots,
     saveProject,
     currentProjectName,
-    nodes,
     fixtures,
     fetchFixtures,
 
@@ -1577,7 +1574,7 @@ export default function SmartDashboard() {
       {/* ====== COLONNE CENTRALE MODULAIRE (WIDGETS) ====== */}
       <div className="flex-1 flex flex-col min-w-0 relative h-full overflow-hidden">
         {proView === "visualizer" ? (
-          <VisualizerView />
+          <Visualizer />
         ) : proView === "patch" ? (
           <PatchPanel />
         ) : (
@@ -1697,7 +1694,7 @@ export default function SmartDashboard() {
                     >
                       {widget.id === "scenePads" && <SceneController variant="widget" />}
                       {widget.id === "groupStrips" && <GroupStrips />}
-                      {widget.id === "stagePlan" && <StagePlan />}
+                      {widget.id === "stagePlan" && <Visualizer />}
                       {widget.id === "zoneControls" && renderZoneControls()}
                       {widget.id === "vjDeck" && renderVjDeck()}
                       {widget.id === "miniPlaylist" && renderMiniPlaylist()}
@@ -1721,12 +1718,6 @@ export default function SmartDashboard() {
           </div>
         )}
 
-        {/* Mini 3D Overlay (Absolute Bottom Right) */}
-        {proView === "canvas" && (
-          <div className="fixed bottom-6 right-6 z-30">
-            <MiniOverlay nodes={nodes} />
-          </div>
-        )}
       </div>
     </div>
   );
