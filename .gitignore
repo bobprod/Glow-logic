@@ -30,3 +30,5 @@ Thumbs.db
 Desktop.ini
 # Captures et videos de reference d'un logiciel tiers (pas publiees)
 mystrow/
+# Scripts locaux (contiennent des cles API) : ne jamais publier
+mcp/

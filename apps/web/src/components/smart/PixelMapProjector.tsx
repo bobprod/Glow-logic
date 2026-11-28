@@ -21,11 +21,14 @@ type PixelMapState = { enabled: boolean } & PixelMapConfig & {
   projectorOpen?: boolean;
 };
 
+// Config de repli stable (meme reference a chaque rendu) quand le slice n'expose pas encore pixelMap.
+const FALLBACK_PIXELMAP = { enabled: false, ...DEFAULT_PIXELMAP_CONFIG } as PixelMapState;
+
 export default function PixelMapProjector(): React.JSX.Element | null {
   // Accès tolérant : le slice peut ne pas encore exposer projectorOpen/setProjectorOpen
   // selon l'ordre de montage des agents. On lit avec des valeurs de repli sûres.
   const pixelMap = useStore((s) => (s as unknown as { pixelMap?: PixelMapState }).pixelMap)
-    ?? ({ enabled: false, ...DEFAULT_PIXELMAP_CONFIG } as PixelMapState);
+    ?? FALLBACK_PIXELMAP;
   const setProjectorOpen = useStore(
     (s) => (s as unknown as { setProjectorOpen?: (v: boolean) => void }).setProjectorOpen,
   );
@@ -39,7 +42,9 @@ export default function PixelMapProjector(): React.JSX.Element | null {
   const rafRef = useRef<number | null>(null);
   // Référence vivante de la config pour la boucle rAF (évite de relancer la boucle à chaque patch).
   const cfgRef = useRef<PixelMapState>(pixelMap);
-  cfgRef.current = pixelMap;
+  useEffect(() => {
+    cfgRef.current = pixelMap;
+  }, [pixelMap]);
 
   const [isFullscreen, setIsFullscreen] = useState(false);
 

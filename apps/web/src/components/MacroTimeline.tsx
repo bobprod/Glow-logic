@@ -262,6 +262,8 @@ export default function MacroTimeline() {
     // Master audio track (timeline audio clock) — ADDITIF. Pas de piste => horloge delta.
     const [audioTrackName, setAudioTrackName] = useState<string | null>(null);
     const audioObjectUrlRef = useRef<string | null>(null);
+    // Copie en state de l'URL pour l'affichage (lire une ref pendant le rendu est interdit).
+    const [audioObjectUrl, setAudioObjectUrl] = useState<string | null>(null);
 
     // Loop region
     const [loopStart, setLoopStart] = useState<number | null>(null);
@@ -695,9 +697,11 @@ export default function MacroTimeline() {
             if (audioObjectUrlRef.current) {
                 try { URL.revokeObjectURL(audioObjectUrlRef.current); } catch { /* noop */ }
                 audioObjectUrlRef.current = null;
+                setAudioObjectUrl(null);
             }
             const url = URL.createObjectURL(file);
             audioObjectUrlRef.current = url;
+            setAudioObjectUrl(url);
             showAudioEngine.loadTrack(url).then(() => {
                 if (showAudioEngine.hasTrack()) {
                     setAudioTrackName(file.name);
@@ -711,6 +715,7 @@ export default function MacroTimeline() {
                         try { URL.revokeObjectURL(audioObjectUrlRef.current); } catch { /* noop */ }
                         audioObjectUrlRef.current = null;
                     }
+                    setAudioObjectUrl(null);
                     setAudioTrackName(null);
                     addToast?.({
                         type: 'error',
@@ -730,6 +735,7 @@ export default function MacroTimeline() {
             try { URL.revokeObjectURL(audioObjectUrlRef.current); } catch { /* noop */ }
             audioObjectUrlRef.current = null;
         }
+        setAudioObjectUrl(null);
         setAudioTrackName(null);
     }, []);
 
@@ -1576,7 +1582,7 @@ export default function MacroTimeline() {
                                         viewEndMs={viewEnd}
                                         durationMs={duration}
                                         heightPx={40}
-                                        audioUrl={audioObjectUrlRef.current}
+                                        audioUrl={audioObjectUrl}
                                         onSeek={(ms) => {
                                             setElapsed(ms);
                                             if (showAudioEngine.hasTrack()) showAudioEngine.seekTrack(ms);
