@@ -28,3 +28,5 @@ __pycache__/
 # OS files
 Thumbs.db
 Desktop.ini
+# Captures et videos de reference d'un logiciel tiers (pas publiees)
+mystrow/
