@@ -3,22 +3,34 @@ import { getSetting } from "./database";
 
 // ============================================================
 // USB DMX Service — Glow Logic v2
-// Compatible DOREMiDi UTD-10 / UTD-11 (FTDI FT232R USB-DMX)
-// Protocol: DMX512 over UART @ 250000 baud, 8N2
-// Frame format: [BREAK] + [MAB] + StartCode(0x00) + 512 values
+// Transports :
+//  - "open" (défaut) : DOREMiDi UTD-10 / UTD-11 (FTDI FT232R) et Open DMX.
+//    DMX512 over UART @ 250000 baud, 8N2.
+//    Frame : [BREAK] + [MAB] + StartCode(0x00) + 512 values
+//  - "pro" : ENTTEC DMX USB Pro. Le boîtier génère le break lui-même.
+//    Frame : 0x7E + label 6 (Send DMX) + len LSB + len MSB + StartCode + 512 + 0xE7
 // ============================================================
 
 const DEFAULT_BAUD = 250000;
 const DEFAULT_DATA_BITS = 8;
 const DEFAULT_STOP_BITS = 2;
 const DEFAULT_PARITY = "none";
+// ENTTEC Pro : le débit USB est ignoré par le boîtier, on ouvre à 57600 8N1 (convention Pro).
+const PRO_BAUD = 57600;
+const PRO_STOP_BITS = 1;
+const PRO_START = 0x7e;
+const PRO_END = 0xe7;
+const PRO_LABEL_SEND_DMX = 0x06;
 const FLUSH_INTERVAL_MS = 23; // ~44 Hz
 const DMX_CHANNELS = 512;
+
+export type UsbDmxTransport = "open" | "pro";
 
 interface UsbDmxConfig {
   enabled: boolean;
   portPath: string; // e.g. "COM3" or "/dev/ttyUSB0"
   universe: number;
+  transport: UsbDmxTransport;
 }
 
 class UsbDmxService {
@@ -26,7 +38,7 @@ class UsbDmxService {
   private buffer = new Uint8Array(DMX_CHANNELS);
   private prevBuffer = new Uint8Array(DMX_CHANNELS);
   private tid: ReturnType<typeof setInterval> | null = null;
-  private config: UsbDmxConfig = { enabled: false, portPath: "", universe: 1 };
+  private config: UsbDmxConfig = { enabled: false, portPath: "", universe: 1, transport: "open" };
   private isConnecting = false;
   private isFlushing = false; // guard against overlapping async flushes
   private externalFlush = false;
@@ -37,7 +49,8 @@ class UsbDmxService {
     const enabled = getSetting("usb_dmx_enabled") === "1";
     const portPath = getSetting("usb_dmx_port") || "";
     const universe = parseInt(getSetting("usb_dmx_universe") || "1", 10);
-    this.config = { enabled, portPath, universe };
+    const transport: UsbDmxTransport = getSetting("usb_dmx_transport") === "pro" ? "pro" : "open";
+    this.config = { enabled, portPath, universe, transport };
 
     if (enabled && portPath) {
       this.connect();
@@ -46,8 +59,8 @@ class UsbDmxService {
     }
   }
 
-  updateConfig(enabled: boolean, portPath: string, universe: number) {
-    this.config = { enabled, portPath, universe };
+  updateConfig(enabled: boolean, portPath: string, universe: number, transport: UsbDmxTransport = "open") {
+    this.config = { enabled, portPath, universe, transport };
     if (enabled && portPath) {
       this.connect();
     } else {
@@ -85,13 +98,15 @@ class UsbDmxService {
     this.isConnecting = true;
     this.connectionError = null;
 
+    const isPro = this.config.transport === "pro";
+    const baudRate = isPro ? PRO_BAUD : DEFAULT_BAUD;
     let serialPort: SerialPort | null = null;
     try {
       serialPort = new SerialPort({
         path: this.config.portPath,
-        baudRate: DEFAULT_BAUD,
+        baudRate,
         dataBits: DEFAULT_DATA_BITS,
-        stopBits: DEFAULT_STOP_BITS,
+        stopBits: isPro ? PRO_STOP_BITS : DEFAULT_STOP_BITS,
         parity: DEFAULT_PARITY,
         autoOpen: false,
       });
@@ -116,7 +131,7 @@ class UsbDmxService {
         return;
       }
 
-      console.log(`🔗 [USB-DMX] Connecté sur ${this.config.portPath} @ ${DEFAULT_BAUD} baud`);
+      console.log(`🔗 [USB-DMX] Connecté sur ${this.config.portPath} @ ${baudRate} baud (${this.config.transport})`);
 
       // Guard: catch any unhandled 'error' events from the native module to prevent process crash
       serialPort.on("error", (err: Error) => {
@@ -221,6 +236,11 @@ class UsbDmxService {
   private async flush() {
     if (!this.port?.isOpen) return;
 
+    if (this.config.transport === "pro") {
+      await this.flushPro();
+      return;
+    }
+
     // Always send a full frame (force BREAK every cycle for DMX compliance)
     try {
       // 1. Assert BREAK — same as Enttec Open DMX protocol (brk + rts)
@@ -250,6 +270,33 @@ class UsbDmxService {
     } catch (err: any) {
       console.error("❌ [USB-DMX] Erreur flush:", err);
       require("./anomalyDetector").addAnomaly("USBDMX", `Erreur d'écriture sur le port DMX : ${err.message}`, "error");
+      this.connectionError = String(err);
+      this.disconnect();
+      setTimeout(() => this.connect(), 3000);
+    }
+  }
+
+  // ENTTEC DMX USB Pro : une seule trame "Send DMX" par cycle, le break est géré par le boîtier.
+  private async flushPro() {
+    try {
+      const dataLen = 1 + DMX_CHANNELS; // start code + 512 canaux
+      const frame = Buffer.alloc(5 + dataLen);
+      frame[0] = PRO_START;
+      frame[1] = PRO_LABEL_SEND_DMX;
+      frame[2] = dataLen & 0xff; // longueur LSB
+      frame[3] = (dataLen >> 8) & 0xff; // longueur MSB
+      frame[4] = 0x00; // start code DMX
+      frame.set(this.buffer, 5);
+      frame[5 + DMX_CHANNELS] = PRO_END;
+
+      await new Promise<void>((resolve, reject) =>
+        this.port!.write(frame, (err) => (err ? reject(err) : resolve()))
+      );
+
+      this.prevBuffer.set(this.buffer);
+    } catch (err: any) {
+      console.error("❌ [USB-DMX] Erreur flush Pro:", err);
+      require("./anomalyDetector").addAnomaly("USBDMX", `Erreur d'écriture sur le port ENTTEC Pro : ${err.message}`, "error");
       this.connectionError = String(err);
       this.disconnect();
       setTimeout(() => this.connect(), 3000);

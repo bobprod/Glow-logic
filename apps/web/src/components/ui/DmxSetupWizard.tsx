@@ -82,6 +82,7 @@ export default function DmxSetupWizard({ onClose, onSuccess }: DmxSetupWizardPro
   const [outputType, setOutputType] = useState<"node" | "usb">("node");
   const [comPorts, setComPorts] = useState<ComPort[]>([]);
   const [selectedComPort, setSelectedComPort] = useState<string>("");
+  const [usbTransport, setUsbTransport] = useState<"open" | "pro">("open");
   const [loadingComPorts, setLoadingComPorts] = useState(false);
   const [diagnosingCom, setDiagnosingCom] = useState(false);
   const [diagnoseReport, setDiagnoseReport] = useState<{ success: boolean; message: string } | null>(null);
@@ -253,7 +254,8 @@ export default function DmxSetupWizard({ onClose, onSuccess }: DmxSetupWizardPro
           body: JSON.stringify({
             enabled: true,
             portPath: selectedComPort,
-            universe: 1
+            universe: 1,
+            transport: usbTransport
           })
         });
 
@@ -264,7 +266,8 @@ export default function DmxSetupWizard({ onClose, onSuccess }: DmxSetupWizardPro
           body: JSON.stringify({
             usb_dmx_enabled: "1",
             usb_dmx_port: selectedComPort,
-            usb_dmx_universe: "1"
+            usb_dmx_universe: "1",
+            usb_dmx_transport: usbTransport
           })
         });
 
@@ -691,8 +694,13 @@ export default function DmxSetupWizard({ onClose, onSuccess }: DmxSetupWizardPro
                       <div className="grid grid-cols-2 gap-2">
                         <div className="space-y-1">
                           <label className="text-[10px] text-slate-500 font-semibold block">Protocole</label>
-                          <select className="w-full bg-black/30 border border-white/10 rounded-xl px-3 py-2 text-[10px] text-white focus:outline-none">
-                            <option>ENTTEC Open DMX USB</option>
+                          <select
+                            value={usbTransport}
+                            onChange={(e) => setUsbTransport(e.target.value === "pro" ? "pro" : "open")}
+                            className="w-full bg-black/30 border border-white/10 rounded-xl px-3 py-2 text-[10px] text-white focus:outline-none"
+                          >
+                            <option value="open">ENTTEC Open DMX USB / FTDI</option>
+                            <option value="pro">ENTTEC DMX USB Pro</option>
                           </select>
                         </div>
 

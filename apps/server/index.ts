@@ -1326,11 +1326,12 @@ app.get("/api/dmx/usb-status", (_req, res) => {
 
 app.post("/api/dmx/usb-config", (req, res) => {
   try {
-    const { enabled, portPath, universe } = req.body;
+    const { enabled, portPath, universe, transport } = req.body;
     usbDmx.updateConfig(
       enabled === true || enabled === "1",
       String(portPath || ""),
-      parseInt(universe || "1", 10)
+      parseInt(universe || "1", 10),
+      transport === "pro" ? "pro" : "open"
     );
     // Auto-sync router: enable serial outputs as soon as dongle is connected
     setTimeout(() => {
