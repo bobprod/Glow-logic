@@ -1,0 +1,106 @@
+# Plan maître — Glow Logic
+
+> **Fichier de référence unique.** Tout agent (Claude, Codex, humain) lit ce fichier avant de commencer, et le met à jour à la fin de chaque étape.
+> Dernière mise à jour : 2026-11-30. Source du plan : `Show Core, nettoyage, banque de looks, timeline et intégrations` (plan approuvé, copie hors dépôt dans `~/.claude/plans/`).
+
+---
+
+## 1. Règles de travail (obligatoires)
+
+1. **Base** : toute branche part de `main` à jour (`git fetch` puis `git checkout -b <nom> origin/main`).
+2. **Une branche par étape** : nommage `phaseN/<sujet-court>` (ex. `phase0/tests`, `phase1/command-bus`), ou `fix/...`, `docs/...`, `refactor/...` pour les travaux hors phase.
+3. **Une PR par étape.** Pas de commit direct sur `main`.
+4. **Fusion** : seulement quand (a) la CI GitHub est verte, (b) le propriétaire a dit oui pour cette PR précise. Jamais de fusion automatique.
+5. **Vérification locale avant PR** : `npm run verify` (racine), `npm run test:unit` (web), `npm run test:all` (server), et les tests Playwright concernés.
+6. **Mise à jour du plan** : à la fin de chaque étape, la ligne de l'étape dans ce fichier passe de ⬜ à ✅ (dans la même PR).
+7. **Secrets** : aucune clé, jeton ou mot de passe dans le dépôt. Les fichiers `.env` restent ignorés. Une clé détectée par GitHub = arrêt et signalement, jamais de contournement.
+8. **Pas de suppression** de branches, de commits ou de fichiers de données sans accord explicite.
+
+---
+
+## 2. État réel au 2026-11-30
+
+| Phase | Contenu | Statut | Preuve |
+|---|---|---|---|
+| 0.1 | Chemin de base configurable (`GLOW_DB_PATH`) | ✅ | `apps/server/services/database.ts` |
+| 0.2 | Tests branchés (serveur `test:all`, web `run-all`) | 🟡 | Scripts en place ; `test:unit` web ne lance encore que 3 fichiers ; CI verte depuis PR #9 |
+| 0.3 | Corrections bloquantes (navigation, multi-univers, événements, erreurs) | ✅ | PR #2, #8 ; navigation `designStep`, `/glow/blackout`, `/glow/bpm`, toasts |
+| 0.3b | Touche `s` (garde zones éditables) | ✅ | PR #8 |
+| 0.4 | Suppressions et découpage de `index.ts` en routeurs | ✅ | PR #2, #4, #6 ; routes `routes/{system,data,hardware,llm,fixtureScan}.ts` |
+| 0.4b | Dette : `PatchPanel.tsx` (~2 800 lignes), `SmartDashboard.tsx` (~1 800), `MacroTimeline.tsx` (~2 100) | ⬜ | À découper en phase 5 |
+| 1 | Bus de commandes, registre de sorties | ⬜ | Rien dans le dépôt |
+| 2 | Horloge musicale, adaptateurs d'entrée | ⬜ | Rien ; `oscControl` écoute toujours le port 7800 |
+| 3 | Machine à modes, phrases, banque de looks | ⬜ | `LooksBoard.tsx` existe (ancien pad), pas de `modeMachine` |
+| 4 | Fondations UI (tokens, primitives, store, raccourcis, i18n) | 🟡 | `@theme` dans `globals.css` ; pas de primitives |
+| 5 | Shell par mode, timeline par voies, ManualView, DJ Auto | ⬜ | `MacroTimeline` non réécrit |
+| 6 | Ableton Link (Carabiner) | ⬜ | Rien |
+| 7 | Intégrations vidéo (Resolume, vMix, OBS) | ⬜ | Rien |
+| 8 | Tablette et téléphones du public | ⬜ | Rien |
+| 9 | Synchro avancée (ANLZ, Pro DJ Link), show-core | ⬜ | Conditionné au test Wireshark XDJ-RX (non fait) |
+
+---
+
+## 3. Décisions utilisateur en attente (à trancher avant la phase concernée)
+
+| # | Sujet | Phase | Recommandation écrite |
+|---|---|---|---|
+| D1 | rkbx_link : source de phrases principale pour DJ AUTO ? | 2-3 | Repli audio gratuit ; ANLZ = voie long terme |
+| D2 | Ableton Link : Carabiner ou addon natif ? | 6 | Carabiner |
+| D3 | Test Wireshark XDJ-RX : qui, quand ? | 9 | Conclusion attendue : pas de Pro DJ Link |
+| D4 | Téléphones du public : priorité ou non ? | 8 | Aucune recommandation écrite |
+| D5 | Exposition réseau : localhost par défaut, « Distant / Public » opt-in | 8 | Oui (proposition du plan) |
+| D6 | Double chemin de rendu (navigateur en Manuel, serveur en DJ AUTO) | 3-9 | Oui jusqu'à la phase 9 |
+| D7 | Touche Espace : blackout déplacé vers B ou Maj+Espace ? | 4 | Aucune recommandation écrite |
+| D8 | Table phrase → look par défaut | 3 | Aucune ; valider sur un vrai set |
+| D9 | Contenu des looks préfabriqués (palettes, ambiances, mouvements) | 3 | Aucune |
+| D10 | Vidéo Rekordbox (20261129-2201-15) : introuvable dans le dépôt | 2 | À fournir |
+
+---
+
+## 4. Décisions Git à prendre (avant la reprise)
+
+| # | Sujet | État |
+|---|---|---|
+| G1 | 84 commits locaux de l'ancienne `main` | Conservés dans la branche locale `main-local-ancien`. Un commit (`4b5f538`) contient des clés API : **non poussé** (protection GitHub). |
+| G2 | Clés API exposées | OpenRouter ✅ révoquée, Mistral ✅ révoquée, **GitHub à révoquer** (propriétaire). |
+| G3 | Branches locales sans remote (42) et PR fermées sans fusion (#1, #7, #10) | À examiner, à supprimer seulement sur accord. |
+| G4 | Worktrees orphelins `.claude/worktrees/wf_506bdd72-*` | À vérifier, non supprimés. |
+
+---
+
+## 5. Séquence des prochaines étapes (ordre imposé)
+
+1. **Sécurité** : révoquer la clé GitHub (G2). Vérifier qu'aucune clé n'est dans les fichiers suivis.
+2. **Phase 0 — finir** : 0.2 (brancher toute la suite de tests web) ; décider des décisions D7.
+3. **Phase 1** : bus de commandes et registre de sorties. Ne commence qu'après accord sur ce plan.
+4. **Phase 2** : horloge musicale. Bloquée par D1 et D3 pour les adaptateurs rkbx.
+5. **Phase 3** : machine à modes et looks. Bloquée par D8 et D9.
+6. **Phase 4** : fondations UI (peut démarrer en parallèle de la phase 1, sur une autre branche).
+7. **Phases 5 à 9** : dans l'ordre, chacune après la précédente.
+
+---
+
+## 6. Répartition des agents (lanes)
+
+| Agent | Peut éditer | N'édite pas |
+|---|---|---|
+| Claude | Tests, documentation, PR de cette séquence | Code de production hors étape validée |
+| Codex | Code de production de l'étape assignée | Tests hors de son étape, ce fichier |
+| Humain (propriétaire) | Décisions D*, G*, fusions | — |
+
+Chaque agent annonce dans `COORDINATION.md` la branche et les fichiers qu'il prend (« verrou »), avant de commencer.
+
+---
+
+## 7. Gabarit de fin d'étape
+
+À ajouter dans `COORDINATION.md` et à cocher dans ce fichier :
+
+```
+- [ ] Étape : <nom> (branche <nom>, PR #<n>)
+- Fichiers touchés : <liste>
+- Vérif locale : verify / test:unit / test:all / playwright : <résultat>
+- CI : <vert/rouge>
+- Fusion : <oui le JJ/MM par <propriétaire> / en attente>
+- Décisions prises : <ids D*>
+```
