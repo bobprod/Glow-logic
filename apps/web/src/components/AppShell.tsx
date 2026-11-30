@@ -397,14 +397,16 @@ export default function AppShell({ routeMode }: AppShellProps = {}) {
     addToast({ type: "success", message: "Appareil appaire" });
   };
 
-  // Mode keyboard shortcuts: S = Smart, C = Creator, L = Live
+  // Raccourcis de mode : S = Smart, C = Creator (la touche L n'existe pas).
+  // Ignorés pendant la saisie (champs de formulaire et zones éditables).
   useEffect(() => {
     const handler = (e: KeyboardEvent) => {
       if (e.ctrlKey || e.metaKey || e.altKey) return;
       if (
         document.activeElement?.tagName === "INPUT" ||
         document.activeElement?.tagName === "TEXTAREA" ||
-        document.activeElement?.tagName === "SELECT"
+        document.activeElement?.tagName === "SELECT" ||
+        (document.activeElement as HTMLElement | null)?.isContentEditable
       ) return;
       if (e.key === "s") setAppMode("smart");
       if (e.key === "c") setAppMode("creator");
