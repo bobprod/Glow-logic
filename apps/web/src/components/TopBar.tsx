@@ -5,7 +5,6 @@ import { useRouter, usePathname } from "next/navigation";
 import {
   Settings,
   Play,
-  Radio,
   Activity,
   StopCircle,
   PanelLeftClose,
@@ -17,17 +16,22 @@ import {
   Library,
   Wifi,
   WifiOff,
+  Wrench,
   Save,
   Link2,
   RadioTower,
+  MoreHorizontal,
+  Sun,
+  Timer,
+  Gauge,
 } from "lucide-react";
 import useStore from "../store/useStore";
 import { socket } from "../lib/socket";
 import { SettingsModal } from "./ui/SettingsModal";
 import { ProjectModal } from "./ui/ProjectModal";
 import { HelpCenterModal } from "./ui/HelpCenterModal";
-import { LibraryModal } from "./ui/LibraryModal";
 import { SupportCenterModal } from "./ui/SupportCenterModal";
+import DmxStatusBadge from "./smart/DmxStatusBadge";
 import { calcBPM, MAX_TAPS } from "../utils/bpm";
 import { useOfflineReadiness } from "../hooks/useOfflineReadiness";
 import { API_BASE } from "../lib/config";
@@ -44,6 +48,14 @@ interface SyncStatus {
   online: boolean;
 }
 
+function formatOfflineAge(timestamp: number | null | undefined) {
+  if (!timestamp) return "-";
+  const ageMs = Date.now() - timestamp;
+  if (ageMs < 60_000) return "<1 min";
+  if (ageMs < 60 * 60_000) return `${Math.round(ageMs / 60_000)} min`;
+  return `${Math.round(ageMs / 60 / 60_000)} h`;
+}
+
 export default function TopBar() {
   const {
     appMode,
@@ -54,6 +66,15 @@ export default function TopBar() {
     setIsSidebarVisible,
     smartBlackout,
     setSmartBlackout,
+    masterDimmer,
+    setMasterDimmer,
+    fadeSeconds,
+    setFadeSeconds,
+    effectSpeed,
+    setEffectSpeed,
+    smartActiveScene,
+    smartPads,
+    previewMode,
     laserArmed,
     pyroArmed,
     setLaserArmed,
@@ -63,8 +84,12 @@ export default function TopBar() {
     currentProjectName,
     proView,
     setProView,
+    setDesignStep,
+    setOpenTool,
+    setSmartSidebarPanel,
     addToast,
     saveProject,
+    setLivePerformanceMode,
   } = useStore();
 
   const pathname = usePathname();
@@ -76,38 +101,103 @@ export default function TopBar() {
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
   const [isProjectOpen, setIsProjectOpen] = useState(false);
   const [isHelpOpen, setIsHelpOpen] = useState(false);
-  const [isLibraryOpen, setIsLibraryOpen] = useState(false);
   const [isSupportOpen, setIsSupportOpen] = useState(false);
   const [showOfflinePanel, setShowOfflinePanel] = useState(false);
   const [showSyncPanel, setShowSyncPanel] = useState(false);
+  const [showToolsPanel, setShowToolsPanel] = useState(false);
+  const [showMorePanel, setShowMorePanel] = useState(false);
+  const toolsPanelRef = useRef<HTMLDivElement>(null);
+  const morePanelRef = useRef<HTMLDivElement>(null);
+  const previousSafetyRef = useRef<{ laserArmed: boolean; pyroArmed: boolean } | null>(null);
+  const [backendConnected, setBackendConnected] = useState(false);
   const [syncStatus, setSyncStatus] = useState<SyncStatus | null>(null);
   const [syncSource, setSyncSource] = useState("manual");
   const [syncBusy, setSyncBusy] = useState(false);
-  const [qlcStatus, setQlcStatus] = useState<"offline"|"launching"|"configuring"|"ready"|"error">("offline");
   const offline = useOfflineReadiness();
+  const activeSceneName = smartPads.find((pad) => pad.qlcWidget === smartActiveScene)?.name || "-";
 
-  // Poll QLC+ engine status every 3s
   useEffect(() => {
-    const check = async () => {
-      try {
-        const r = await fetch("http://localhost:3005/api/qlc/engine-status");
-        const d = await r.json();
-        setQlcStatus(d.status);
-      } catch { setQlcStatus("offline"); }
-    };
-    check();
-    const t = setInterval(check, 3000);
-    return () => clearInterval(t);
+    const openProjectModal = () => setIsProjectOpen(true);
+    window.addEventListener("glowlogic:open-project-modal", openProjectModal);
+    return () => window.removeEventListener("glowlogic:open-project-modal", openProjectModal);
   }, []);
 
   useEffect(() => {
+    setBackendConnected(socket.connected);
+    const onConnect = () => setBackendConnected(true);
+    const onDisconnect = () => setBackendConnected(false);
+    socket.on("connect", onConnect);
+    socket.on("disconnect", onDisconnect);
+    return () => {
+      socket.off("connect", onConnect);
+      socket.off("disconnect", onDisconnect);
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!showToolsPanel) return;
+    const onPointerDown = (event: PointerEvent) => {
+      if (!toolsPanelRef.current?.contains(event.target as Node)) {
+        setShowToolsPanel(false);
+      }
+    };
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setShowToolsPanel(false);
+    };
+    window.addEventListener("pointerdown", onPointerDown);
+    window.addEventListener("keydown", onKeyDown);
+    return () => {
+      window.removeEventListener("pointerdown", onPointerDown);
+      window.removeEventListener("keydown", onKeyDown);
+    };
+  }, [showToolsPanel]);
+
+  useEffect(() => {
+    if (!showMorePanel) return;
+    const onPointerDown = (event: PointerEvent) => {
+      if (!morePanelRef.current?.contains(event.target as Node)) {
+        setShowMorePanel(false);
+      }
+    };
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setShowMorePanel(false);
+    };
+    window.addEventListener("pointerdown", onPointerDown);
+    window.addEventListener("keydown", onKeyDown);
+    return () => {
+      window.removeEventListener("pointerdown", onPointerDown);
+      window.removeEventListener("keydown", onKeyDown);
+    };
+  }, [showMorePanel]);
+
+  const openSmartTool = (tool: "diagnostic" | "preflight" | "recovery") => {
+    setOpenTool(tool);
+    setShowToolsPanel(false);
+  };
+
+  useEffect(() => {
+    const applySafetyStatus = (status: { laserArmed?: boolean; pyroArmed?: boolean }) => {
+      const next = {
+        laserArmed: Boolean(status.laserArmed),
+        pyroArmed: Boolean(status.pyroArmed),
+      };
+      const previous = previousSafetyRef.current;
+      if (previous?.laserArmed && !next.laserArmed) {
+        addToast({ type: "info", message: "Laser desarme", detail: "Armement desactive ou expire.", duration: 3500 });
+      }
+      if (previous?.pyroArmed && !next.pyroArmed) {
+        addToast({ type: "info", message: "Pyro desarme", detail: "Armement desactive ou expire.", duration: 3500 });
+      }
+      previousSafetyRef.current = next;
+      setLaserArmed(next.laserArmed);
+      setPyroArmed(next.pyroArmed);
+    };
+
     const refreshSafetyStatus = async () => {
       try {
         const response = await fetch(`${API_BASE}/api/safety/status`);
         if (!response.ok) return;
-        const status = await response.json() as { laserArmed?: boolean; pyroArmed?: boolean };
-        setLaserArmed(Boolean(status.laserArmed));
-        setPyroArmed(Boolean(status.pyroArmed));
+        applySafetyStatus(await response.json() as { laserArmed?: boolean; pyroArmed?: boolean });
       } catch {
         // The local store remains the source of truth if the backend is offline.
       }
@@ -115,8 +205,12 @@ export default function TopBar() {
 
     refreshSafetyStatus();
     const timer = setInterval(refreshSafetyStatus, 3000);
-    return () => clearInterval(timer);
-  }, [setLaserArmed, setPyroArmed]);
+    socket.on("safety_status", applySafetyStatus);
+    return () => {
+      clearInterval(timer);
+      socket.off("safety_status", applySafetyStatus);
+    };
+  }, [addToast, setLaserArmed, setPyroArmed]);
 
   useEffect(() => {
     const applySyncStatus = (state: SyncStatus) => {
@@ -281,9 +375,9 @@ export default function TopBar() {
   };
 
   return (
-    <div className="h-16 bg-[#0a0c10]/95 backdrop-blur-xl border-b border-white/5 grid grid-cols-[1fr_auto_1fr] items-center px-4 z-50 shrink-0 sticky top-0">
+    <div className="h-16 bg-[#0a0c10]/95 backdrop-blur-xl border-b border-white/5 flex items-center gap-3 px-4 z-50 shrink-0 sticky top-0">
       {/* LEFT : Mode & Toggle */}
-      <div className="flex items-center gap-2 min-w-0">
+      <div className="flex items-center gap-2 shrink-0">
         {/* Sidebar toggle */}
         <button
           onClick={() => setIsSidebarVisible(!isSidebarVisible)}
@@ -322,10 +416,10 @@ export default function TopBar() {
             }`}
           >
             <Play className="w-3 h-3" />
-            SMART
+            PERFORM
           </button>
           <button
-            onClick={() => { setAppMode("creator"); setProView("canvas"); goHome(); }}
+            onClick={() => { setAppMode("creator"); setDesignStep("patch"); goHome(); }}
             className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold transition-all ${
               appMode === "creator"
                 ? "bg-purple-500/20 text-purple-400 shadow-[0_0_15px_rgba(168,85,247,0.2)]"
@@ -333,13 +427,23 @@ export default function TopBar() {
             }`}
           >
             <Settings className="w-3 h-3" />
-            CREATOR
+            DESIGN
           </button>
         </div>
+
+        <button
+          type="button"
+          onClick={() => setLivePerformanceMode(true)}
+          className="flex items-center gap-1.5 rounded-xl border border-red-500/25 bg-red-500/10 px-3 py-2 text-[10px] font-black uppercase tracking-widest text-red-200 transition-all hover:border-red-400/45 hover:bg-red-500/20"
+          title="Mode Live Performance (F10)"
+        >
+          <Play className="h-3.5 w-3.5" />
+          LIVE
+        </button>
       </div>
 
       {/* MIDDLE: Global Controls */}
-      <div className="flex items-center gap-2">
+      <div className="flex min-w-0 flex-1 items-center justify-center gap-2 overflow-hidden">
         {/* BPM */}
         <div className="flex items-center gap-0 bg-black/40 rounded-xl border border-white/5 overflow-hidden">
           <button
@@ -465,43 +569,90 @@ export default function TopBar() {
           BLACKOUT
         </button>
 
-        {/* CANVAS / FIXTURES / 3D — always visible */}
         <div className="h-5 w-px bg-white/10 shrink-0" />
-        <div className="flex bg-black/40 rounded-xl p-1 border border-white/5 shrink-0">
-          <button
-            onClick={() => setProView("canvas")}
-            className={`px-2.5 py-1.5 rounded-lg text-xs font-bold transition-all ${
-              proView === "canvas"
-                ? "bg-purple-500/20 text-purple-400"
-                : "text-slate-500 hover:text-slate-300"
-            }`}
-          >
-            CANVAS
-          </button>
-          <button
-            onClick={() => setProView("patch")}
-            className={`px-2.5 py-1.5 rounded-lg text-xs font-bold transition-all ${
-              proView === "patch"
-                ? "bg-cyan-500/20 text-cyan-400"
-                : "text-slate-500 hover:text-slate-300"
-            }`}
-          >
-            FIXTURES
-          </button>
-          <button
-            onClick={() => setProView("visualizer")}
-            className={`flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-bold transition-all ${
-              proView === "visualizer"
-                ? "bg-purple-500/20 text-purple-400"
-                : "text-slate-500 hover:text-slate-300"
-            }`}
-          >
-            <Radio className="w-3 h-3" />
-            3D
-          </button>
-        </div>
-      </div>
 
+        {/* MASTER : Global Dimmer + Fade + Speed */}
+        <div className="flex items-center gap-0 bg-black/40 rounded-xl border border-white/5 overflow-hidden shrink-0">
+          {/* Master Dimmer (global, distinct des dimmers de zone) */}
+          <div
+            className="flex items-center gap-2 px-3 py-1.5 border-r border-white/5"
+            title="Master Dimmer global (atténue toutes les sorties DMX)"
+          >
+            <Sun className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+            <input
+              type="range"
+              min={0}
+              max={255}
+              step={1}
+              value={masterDimmer}
+              onChange={(event) => setMasterDimmer(Number(event.target.value))}
+              className="w-16 h-1 accent-amber-400 cursor-pointer"
+              aria-label="Master Dimmer"
+            />
+            <span className="text-amber-300 font-mono text-xs leading-none font-bold min-w-[32px] text-right">
+              {Math.round((masterDimmer / 255) * 100)}%
+            </span>
+          </div>
+
+          {/* Fade / Crossfade (secondes) */}
+          <div
+            className="flex items-center gap-1.5 px-3 py-1.5"
+            title="Temps de fondu (secondes)"
+          >
+            <Timer className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+            <input
+              type="number"
+              min={0}
+              step={0.1}
+              value={fadeSeconds}
+              onChange={(event) => setFadeSeconds(Number(event.target.value))}
+              className="w-12 bg-transparent text-cyan-400 font-mono text-xs leading-none font-bold focus:outline-none [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
+              aria-label="Fade en secondes"
+            />
+            <span className="text-[10px] text-slate-500 font-bold tracking-widest leading-none">S</span>
+          </div>
+
+          {/* SPEED : multiplicateur global de vitesse des oscillateurs (effets) */}
+          <div
+            className="flex items-center gap-2 px-3 py-1.5 border-l border-white/5"
+            title="Vitesse globale des effets (oscillateurs) — 1.00x = vitesse normale"
+          >
+            <Gauge className="w-3.5 h-3.5 text-purple-400 shrink-0" />
+            <input
+              type="range"
+              min={0.25}
+              max={4}
+              step={0.05}
+              value={effectSpeed}
+              onChange={(event) => setEffectSpeed(Number(event.target.value))}
+              className="w-16 h-1 accent-purple-400 cursor-pointer"
+              aria-label="Vitesse des effets"
+            />
+            <span className="text-purple-300 font-mono text-xs leading-none font-bold min-w-[36px] text-right">
+              {effectSpeed.toFixed(2)}x
+            </span>
+          </div>
+        </div>
+
+        <div className="h-5 w-px bg-white/10 shrink-0" />
+        {appMode === "smart" && (
+          <div className="flex items-center gap-2 shrink-0">
+            <div
+              title={backendConnected ? "Backend connecté" : "Backend déconnecté"}
+              className="flex items-center gap-1.5 rounded-xl border border-white/5 bg-black/40 px-2.5 py-1.5 text-[10px] font-black uppercase tracking-widest text-slate-400"
+            >
+              <span className={`h-2 w-2 rounded-full ${backendConnected ? "bg-green-400 shadow-[0_0_7px_#4ade80]" : "bg-red-400 shadow-[0_0_7px_#f87171]"}`} />
+              Backend
+            </div>
+            <div
+              title={`Scène active: ${activeSceneName}`}
+              className="max-w-[120px] truncate rounded-xl border border-white/5 bg-black/40 px-2.5 py-1.5 text-[10px] font-mono font-black text-cyan-300"
+            >
+              {activeSceneName}
+            </div>
+          </div>
+        )}
+      </div>
       {/* RIGHT : User & System */}
       <div className="flex items-center gap-2 justify-end flex-shrink-0">
         {/* Digital Clock + Timeline toggle merged */}
@@ -518,29 +669,10 @@ export default function TopBar() {
           <span className="text-xs font-mono tracking-wider font-semibold">{currentTime}</span>
         </button>
 
-        {/* QLC+ Engine indicator */}
-        <div
-          title={`QLC+ Engine: ${qlcStatus}`}
-          className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl border text-[10px] font-bold transition-all cursor-default"
-          style={{
-            background: qlcStatus === "ready" ? "rgba(34,197,94,0.1)" : qlcStatus === "error" ? "rgba(239,68,68,0.1)" : "rgba(255,255,255,0.03)",
-            borderColor: qlcStatus === "ready" ? "rgba(34,197,94,0.3)" : qlcStatus === "error" ? "rgba(239,68,68,0.3)" : "rgba(255,255,255,0.07)",
-            color: qlcStatus === "ready" ? "#22c55e" : qlcStatus === "error" ? "#ef4444" : "#64748b",
-          }}
-        >
-          <div
-            className="w-1.5 h-1.5 rounded-full"
-            style={{
-              backgroundColor: qlcStatus === "ready" ? "#22c55e" : qlcStatus === "launching" || qlcStatus === "configuring" ? "#f59e0b" : qlcStatus === "error" ? "#ef4444" : "#475569",
-              boxShadow: qlcStatus === "ready" ? "0 0 6px #22c55e" : qlcStatus === "launching" ? "0 0 6px #f59e0b" : "none",
-              animation: (qlcStatus === "launching" || qlcStatus === "configuring") ? "pulse 1s infinite" : "none",
-            }}
-          />
-          DMX
-        </div>
+        <DmxStatusBadge backendConnected={backendConnected} previewMode={previewMode} onConfigure={() => setIsSettingsOpen(true)} />
 
         <div
-          title={`Laser ${laserArmed ? "arme" : "desarme"}`}
+          title={`Laser ${laserArmed ? "armé" : "désarmé"}`}
           className={`hidden md:flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl border text-[10px] font-bold transition-all cursor-default ${
             laserArmed
               ? "bg-red-500/10 border-red-500/35 text-red-300"
@@ -554,7 +686,7 @@ export default function TopBar() {
         </div>
 
         <div
-          title={`Pyro ${pyroArmed ? "arme" : "desarme"}`}
+          title={`Pyro ${pyroArmed ? "armé" : "désarmé"}`}
           className={`hidden md:flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl border text-[10px] font-bold transition-all cursor-default ${
             pyroArmed
               ? "bg-red-500/10 border-red-500/35 text-red-300"
@@ -566,6 +698,47 @@ export default function TopBar() {
           />
           PYRO
         </div>
+
+        {appMode === "smart" && (
+          <div className="relative" ref={toolsPanelRef}>
+            <button
+              onClick={() => setShowToolsPanel((open) => !open)}
+              title="Outils SMART"
+              aria-label="Outils SMART"
+              className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl border text-[10px] font-bold transition-all ${
+                showToolsPanel
+                  ? "bg-cyan-500/10 border-cyan-500/30 text-cyan-300"
+                  : "bg-black/40 border-white/5 text-slate-400 hover:bg-white/5 hover:text-white"
+              }`}
+            >
+              <Wrench className="w-3.5 h-3.5" />
+              <span className="hidden lg:inline">Outils</span>
+            </button>
+
+            {showToolsPanel && (
+              <div className="absolute right-0 top-11 z-[120] w-60 rounded-2xl border border-white/10 bg-[#12141A] p-2 shadow-2xl">
+                <button
+                  onClick={() => openSmartTool("diagnostic")}
+                  className="w-full rounded-xl px-3 py-2.5 text-left text-xs font-bold text-slate-300 transition-colors hover:bg-cyan-500/10 hover:text-cyan-300"
+                >
+                  Diagnostic IA du DMX
+                </button>
+                <button
+                  onClick={() => openSmartTool("preflight")}
+                  className="w-full rounded-xl px-3 py-2.5 text-left text-xs font-bold text-slate-300 transition-colors hover:bg-cyan-500/10 hover:text-cyan-300"
+                >
+                  Vérification avant show
+                </button>
+                <button
+                  onClick={() => openSmartTool("recovery")}
+                  className="w-full rounded-xl px-3 py-2.5 text-left text-xs font-bold text-slate-300 transition-colors hover:bg-cyan-500/10 hover:text-cyan-300"
+                >
+                  Récupération de show
+                </button>
+              </div>
+            )}
+          </div>
+        )}
 
         <div className="relative">
           <button
@@ -600,6 +773,22 @@ export default function TopBar() {
                   ["Licence offline", offline.licenseOfflineReady === null ? "..." : offline.licenseOfflineReady ? "OK" : "Non pret", offline.licenseOfflineReady !== false],
                   ["Bibliotheque locale", offline.libraryReady === null ? "..." : offline.libraryReady ? "OK" : "Vide", offline.libraryReady !== false],
                   ["Show/pads", offline.projectReady ? "OK" : "A sauvegarder", offline.projectReady],
+                  [
+                    "Snapshot local",
+                    offline.offlineProjectBackup
+                      ? `${formatOfflineAge(offline.offlineProjectBackup.updatedAt)} - ${offline.offlineProjectBackup.pads} pads`
+                      : "Absent",
+                    Boolean(offline.offlineProjectBackup),
+                  ],
+                  [
+                    "Queue DMX",
+                    offline.dmxQueue.pending > 0
+                      ? `${offline.dmxQueue.pending} en attente`
+                      : offline.dmxQueue.lastFlushedAt
+                        ? `Sync ${formatOfflineAge(offline.dmxQueue.lastFlushedAt)}`
+                        : "Vide",
+                    true,
+                  ],
                 ].map(([label, value, ok]) => (
                   <div key={String(label)} className="flex items-center justify-between bg-black/30 border border-white/5 rounded-xl px-3 py-2">
                     <span className="text-slate-400 font-semibold">{label}</span>
@@ -614,53 +803,72 @@ export default function TopBar() {
           )}
         </div>
 
-        {/* Quick Save */}
-        <button
-          onClick={handleQuickSave}
-          title="Sauvegarder le projet courant (Ctrl+S)"
-          className="p-2 bg-black/40 hover:bg-green-500/10 rounded-xl border border-white/5 hover:border-green-500/30 transition-all text-slate-400 hover:text-green-400"
+        {/* Hotkeys hint badge */}
+        <div
+          title={"Raccourcis clavier Smart Mode:\nEspace / B → Blackout\n← → → Piste précédente / suivante\nL → Verrou show\nÉchap → Quitter mode édition\n1-9 → Déclencher pad N"}
+          className="hidden md:flex items-center gap-1 px-2 py-1 rounded-lg border border-white/5 bg-black/30 text-[10px] font-mono text-slate-500 cursor-default select-none"
         >
-          <Save className="w-4 h-4" />
-        </button>
+          ⌨ Hotkeys
+        </div>
 
-        {/* Help Center */}
-        <button
-          onClick={() => setIsHelpOpen(true)}
-          title="Aide et tutoriels"
-          className="p-2 bg-black/40 hover:bg-cyan-500/10 rounded-xl border border-white/5 hover:border-cyan-500/30 transition-all text-slate-400 hover:text-cyan-400"
-        >
-          <HelpCircle className="w-4 h-4" />
-        </button>
+        {/* More … menu — Save / Library / Help / Tour / Support */}
+        <div className="relative" ref={morePanelRef}>
+          <button
+            onClick={() => setShowMorePanel((open) => !open)}
+            title="Plus d'options"
+            className={`flex items-center gap-1 p-2 rounded-xl border text-[10px] font-bold transition-all ${
+              showMorePanel
+                ? "bg-white/10 border-white/20 text-white"
+                : "bg-black/40 border-white/5 text-slate-400 hover:bg-white/5 hover:text-white"
+            }`}
+          >
+            <MoreHorizontal className="w-4 h-4" />
+          </button>
 
-        {/* Interactive Tour */}
-        <button
-          onClick={() => {
-            goSmartView();
-            window.setTimeout(() => window.dispatchEvent(new Event("glowlogic:start-tour")), 80);
-          }}
-          title="Guide interactif"
-          className="p-2 bg-black/40 hover:bg-blue-500/10 rounded-xl border border-white/5 hover:border-blue-500/30 transition-all text-slate-400 hover:text-blue-400"
-        >
-          <RadioTower className="w-4 h-4" />
-        </button>
-
-        {/* Local Library */}
-        <button
-          onClick={() => setIsLibraryOpen(true)}
-          title="Bibliotheque locale"
-          className="p-2 bg-black/40 hover:bg-purple-500/10 rounded-xl border border-white/5 hover:border-purple-500/30 transition-all text-slate-400 hover:text-purple-400"
-        >
-          <Library className="w-4 h-4" />
-        </button>
-
-        {/* Support Center */}
-        <button
-          onClick={() => setIsSupportOpen(true)}
-          title="Centre support"
-          className="p-2 bg-black/40 hover:bg-amber-500/10 rounded-xl border border-white/5 hover:border-amber-500/30 transition-all text-slate-400 hover:text-amber-400"
-        >
-          <LifeBuoy className="w-4 h-4" />
-        </button>
+          {showMorePanel && (
+            <div className="absolute right-0 top-11 z-[120] w-52 rounded-2xl border border-white/10 bg-[#12141A] p-2 shadow-2xl">
+              <button
+                onClick={() => { handleQuickSave(); setShowMorePanel(false); }}
+                className="flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left text-xs font-bold text-slate-300 transition-colors hover:bg-green-500/10 hover:text-green-300"
+              >
+                <Save className="h-3.5 w-3.5" />
+                Sauvegarder
+              </button>
+              <button
+                onClick={() => { setIsSidebarVisible(true); setSmartSidebarPanel("library"); setShowMorePanel(false); }}
+                className="flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left text-xs font-bold text-slate-300 transition-colors hover:bg-purple-500/10 hover:text-purple-300"
+              >
+                <Library className="h-3.5 w-3.5" />
+                Bibliothèque
+              </button>
+              <button
+                onClick={() => { setIsHelpOpen(true); setShowMorePanel(false); }}
+                className="flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left text-xs font-bold text-slate-300 transition-colors hover:bg-cyan-500/10 hover:text-cyan-300"
+              >
+                <HelpCircle className="h-3.5 w-3.5" />
+                Aide
+              </button>
+              <button
+                onClick={() => {
+                  goSmartView();
+                  window.setTimeout(() => window.dispatchEvent(new Event("glowlogic:start-tour")), 80);
+                  setShowMorePanel(false);
+                }}
+                className="flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left text-xs font-bold text-slate-300 transition-colors hover:bg-blue-500/10 hover:text-blue-300"
+              >
+                <RadioTower className="h-3.5 w-3.5" />
+                Guide interactif
+              </button>
+              <button
+                onClick={() => { setIsSupportOpen(true); setShowMorePanel(false); }}
+                className="flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left text-xs font-bold text-slate-300 transition-colors hover:bg-amber-500/10 hover:text-amber-300"
+              >
+                <LifeBuoy className="h-3.5 w-3.5" />
+                Support
+              </button>
+            </div>
+          )}
+        </div>
 
         {/* Settings Toggle */}
         <button
@@ -709,9 +917,6 @@ export default function TopBar() {
           onGoSettings={() => setIsSettingsOpen(true)}
           onGoVisualizer={goVisualizerView}
         />
-      )}
-      {isLibraryOpen && (
-        <LibraryModal onClose={() => setIsLibraryOpen(false)} />
       )}
       {isSupportOpen && (
         <SupportCenterModal onClose={() => setIsSupportOpen(false)} />

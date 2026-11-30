@@ -2,7 +2,6 @@ import { SerialPort } from "serialport";
 import { getSetting } from "./database";
 import { pythonDmx } from "./pythonDmx";
 import { usbDmx } from "./usbDmx";
-import { qlcWs } from "./qlcWsService";
 import { addSupportLog, getSupportLogPath, getSupportLogs } from "./supportLog";
 
 export interface Anomaly {
@@ -52,10 +51,6 @@ export interface DiagnosticStatus {
     connected: boolean;
     portPath: string;
     error: string | null;
-  };
-  qlcWs: {
-    connected: boolean;
-    wsUrl: string;
   };
   recentAnomalies: Anomaly[];
   supportLogs: ReturnType<typeof getSupportLogs>;
@@ -288,7 +283,6 @@ export async function diagnoseSystem(): Promise<SystemDiagnosis> {
 
   const pythonStatus = pythonDmx.getStatus();
   const usbDmxStatus = usbDmx.getStatus();
-  const qlcWsStatus = qlcWs.getStatus();
 
   const status = {
     serialPorts: ports.map(p => ({
@@ -305,10 +299,6 @@ export async function diagnoseSystem(): Promise<SystemDiagnosis> {
       connected: usbDmxStatus.connected,
       portPath: usbDmxStatus.portPath,
       error: usbDmxStatus.error,
-    },
-    qlcWs: {
-      connected: qlcWsStatus.running,
-      wsUrl: qlcWsStatus.wsUrl,
     },
     recentAnomalies: getAnomalies().slice(0, 10),
     supportLogs: getSupportLogs(25),
@@ -338,7 +328,6 @@ Voici le rapport d'état technique de l'application DMX Glow Logic :
 --- RAPPORTS DE CONNEXION ---
 - Pont DMX Python : ${status.pythonDmx.active ? 'ACTIF' : 'INACTIF'} (Port cible : ${status.pythonDmx.port}, PID : ${status.pythonDmx.pid})
 - Connexion native USB-DMX : ${status.usbDmx.connected ? 'CONNECTÉ' : 'DÉCONNECTÉ'} (Port configuré : ${status.usbDmx.portPath}, Erreur : ${status.usbDmx.error || 'Aucune'})
-- WebSocket QLC+ : ${status.qlcWs.connected ? 'CONNECTÉ' : 'DÉCONNECTÉ'}
 
 --- PORTS COM VISIBLES SUR LE SYSTÈME ---
 ${status.serialPorts.map(p => `  * ${p.path} (${p.manufacturer} - ${p.friendlyName})`).join("\n") || "  Aucun port COM détecté."}

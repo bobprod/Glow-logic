@@ -7,8 +7,10 @@ import useStore from "../../store/useStore";
 import DmxSetupWizard from "./DmxSetupWizard";
 import ApcMiniMapper from "./ApcMiniMapper";
 import { testLLMKey, type LLMProvider } from "../../services/llm";
-import { API_BASE } from "../../lib/config";
+import { API_BASE, setAuthToken } from "../../lib/config";
 import { dmxEngine } from "../../lib/dmxEngine";
+import { socket } from "../../lib/socket";
+import GamepadSettings from "./GamepadSettings";
 import type { DmxOutputsConfig } from "../../types/dmx";
 import {
   Settings,
@@ -35,18 +37,26 @@ import {
 } from "lucide-react";
 
 export type Config = {
-  qlcHost: string;
-  qlcPort: number;
-  oscPort: number;
+  artnetHost: string;
   artnetUniverse: number;
 };
 
 const DEFAULT_CONFIG: Config = {
-  qlcHost: "127.0.0.1",
-  qlcPort: 9999,
-  oscPort: 7700,
+  artnetHost: "127.0.0.1",
   artnetUniverse: 1,
 };
+
+// Relit une config stockée. Les anciennes versions utilisaient `qlcHost` (et des
+// ports QLC+/OSC aujourd'hui inutilisés) : on reprend l'hôte, on ignore le reste.
+function normalizeConfig(raw: unknown): Config {
+  const r = (raw && typeof raw === "object" ? raw : {}) as Record<string, unknown>;
+  const host = [r.artnetHost, r.qlcHost].find((v) => typeof v === "string" && v.trim() !== "");
+  const universe = Number(r.artnetUniverse);
+  return {
+    artnetHost: typeof host === "string" ? host : DEFAULT_CONFIG.artnetHost,
+    artnetUniverse: Number.isFinite(universe) ? universe : DEFAULT_CONFIG.artnetUniverse,
+  };
+}
 
 type ProviderId =
   | "openai"
@@ -57,7 +67,14 @@ type ProviderId =
   | "nvidia"
   | "huggingface"
   | "openrouter"
-  | "opencode";
+  | "opencode"
+  | "opencode-zen";
+
+type AuthInfo = {
+  token: string;
+  masked: string;
+  allowedOrigins: string[];
+};
 
 type Provider = {
   id: ProviderId;
@@ -200,6 +217,28 @@ const LLM_PROVIDERS: Provider[] = [
     apiFormat: "openai-compatible",
     note: "1. Connectez-vous sur opencode.ai/auth  2. Copiez votre clé API  3. Collez-la ci-dessus",
   },
+  {
+    id: "opencode-zen",
+    name: "OpenCode Zen",
+    color: "teal",
+    keyPlaceholder: "oc-...",
+    docsUrl: "https://opencode.ai/auth",
+    // Endpoint Zen actuel (OpenAI-compatible). Modèles gratuits = suffixe -free.
+    models: [
+      "deepseek-v4-flash-free",
+      "mimo-v2.5-free",
+      "qwen3.6-plus-free",
+      "deepseek-v4-pro",
+      "qwen3.6-plus",
+      "kimi-k2.6",
+      "glm-5.1",
+      "minimax-m2.7",
+    ],
+    defaultModel: "deepseek-v4-flash-free",
+    baseURL: "https://opencode.ai/zen/v1/chat/completions",
+    apiFormat: "openai-compatible",
+    note: "Endpoint Zen actuel. Modèles gratuits (suffixe -free) : deepseek-v4-flash-free, mimo-v2.5-free, qwen3.6-plus-free. Clé sur opencode.ai/auth.",
+  },
 ];
 
 const PROVIDER_THEMES: Record<ProviderId, {
@@ -282,6 +321,14 @@ const PROVIDER_THEMES: Record<ProviderId, {
     activeBorder: "border-teal-500/50",
     activeBg: "bg-teal-500/10",
   },
+  "opencode-zen": {
+    border: "border-teal-500/10",
+    bg: "bg-teal-500/[0.02]",
+    text: "text-teal-400",
+    glow: "shadow-[0_0_15px_rgba(20,184,166,0.1)]",
+    activeBorder: "border-teal-500/50",
+    activeBg: "bg-teal-500/10",
+  },
 };
 
 type LlmKeys = Record<string, { key: string; model: string }>;
@@ -304,6 +351,7 @@ type MidiConfig = {
   channel: number;
   clockOut: boolean;
   controllerId: string;
+  enableLedFeedback: boolean;
 };
 
 const DEFAULT_MIDI: MidiConfig = {
@@ -312,6 +360,7 @@ const DEFAULT_MIDI: MidiConfig = {
   channel: 1,
   clockOut: false,
   controllerId: "",
+  enableLedFeedback: true,
 };
 
 type ControllerProfile = {
@@ -493,8 +542,6 @@ function normalizeDmxOutputs(raw: unknown, fallback: DmxOutputsConfig): DmxOutpu
   if (!raw || typeof raw !== "object") return fallback;
   const data = raw as Partial<Record<keyof DmxOutputsConfig, unknown>>;
   return {
-    qlcOsc: Boolean(data.qlcOsc ?? fallback.qlcOsc),
-    qlcWs: Boolean(data.qlcWs ?? fallback.qlcWs),
     artNet: Boolean(data.artNet ?? fallback.artNet),
     usbDmx: Boolean(data.usbDmx ?? fallback.usbDmx),
   };
@@ -560,6 +607,10 @@ export function SettingsModal({ onClose }: { onClose: () => void }) {
   const addToast = useStore((s) => s.addToast);
   const setMidiArmed = useStore((s) => s.setMidiArmed);
   const dmxOutputs = useStore((s) => s.dmxOutputs);
+  const fixtureEngine = useStore((s) => s.fixtureEngine);
+  const setFixtureEngine = useStore((s) => s.setFixtureEngine);
+  const fixtureEngineLayered = useStore((s) => s.fixtureEngineLayered);
+  const setFixtureEngineLayered = useStore((s) => s.setFixtureEngineLayered);
   const setDmxOutputs = useStore((s) => s.setDmxOutputs);
   const [mounted, setMounted] = useState(false);
   const [scanningMidi, setScanningMidi] = useState(false);
@@ -575,6 +626,9 @@ export function SettingsModal({ onClose }: { onClose: () => void }) {
   const [licenseSaving, setLicenseSaving] = useState(false);
   const [safetyState, setSafetyState] = useState<SafetyState | null>(null);
   const [safetyConfirmation, setSafetyConfirmation] = useState("");
+  const [authInfo, setAuthInfo] = useState<AuthInfo | null>(null);
+  const [authVisible, setAuthVisible] = useState(false);
+  const [authBusy, setAuthBusy] = useState(false);
   const [testStatus, setTestStatus] = useState<
     null | "testing" | "ok" | "err"
   >(null);
@@ -583,9 +637,7 @@ export function SettingsModal({ onClose }: { onClose: () => void }) {
   const [cfg, setCfg] = useState<Config>(() => {
     if (typeof window === "undefined") return DEFAULT_CONFIG;
     try {
-      return JSON.parse(
-        localStorage.getItem("glowlogic_config") ?? "",
-      ) as Config;
+      return normalizeConfig(JSON.parse(localStorage.getItem("glowlogic_config") ?? ""));
     } catch {
       return DEFAULT_CONFIG;
     }
@@ -659,11 +711,22 @@ export function SettingsModal({ onClose }: { onClose: () => void }) {
     dmxEngine.setOutputGate(dmxOutputs);
   }, [dmxOutputs]);
 
+  // Sortie "Bridge Python" : flag serveur uniquement (dispatch série), lu/écrit via /api/dmx/router
+  const [pythonOutput, setPythonOutput] = useState(false);
+  useEffect(() => {
+    fetch(`${API_BASE}/api/dmx/router`)
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data) => {
+        if (data && typeof data.python === "boolean") setPythonOutput(data.python);
+      })
+      .catch(() => {});
+  }, []);
+
   const updateDmxOutputs = useCallback((outputs: Partial<DmxOutputsConfig>) => {
-    const nextOutputs = { ...dmxOutputs, ...outputs };
+    const nextOutputs = { ...useStore.getState().dmxOutputs, ...outputs };
     setDmxOutputs(outputs);
     dmxEngine.setOutputGate(nextOutputs);
-  }, [dmxOutputs, setDmxOutputs]);
+  }, [setDmxOutputs]);
 
   const [backup, setBackup] = useState<BackupConfig>(() => {
     if (typeof window === "undefined") return DEFAULT_BACKUP;
@@ -679,7 +742,7 @@ export function SettingsModal({ onClose }: { onClose: () => void }) {
     }
   });
 
-  const scanMidi = () => {
+  const scanMidi = useCallback(() => {
     if (
       typeof navigator === "undefined" ||
       !("requestMIDIAccess" in navigator)
@@ -722,14 +785,14 @@ export function SettingsModal({ onClose }: { onClose: () => void }) {
         }
       })
       .catch(() => setMidiReady(false));
-  };
+  }, []);
 
-  const refreshDmxAndUsbSettings = () => {
+  const refreshDmxAndUsbSettings = useCallback(() => {
     // Load DMX router config
     fetch(`${API_BASE}/api/dmx/router`)
       .then((r) => (r.ok ? r.json() : null))
       .then((data) => {
-        if (data) updateDmxOutputs(normalizeDmxOutputs(data, dmxOutputs));
+        if (data) updateDmxOutputs(normalizeDmxOutputs(data, useStore.getState().dmxOutputs));
       })
       .catch(() => {});
 
@@ -760,7 +823,7 @@ export function SettingsModal({ onClose }: { onClose: () => void }) {
         );
       })
       .catch(() => {});
-  };
+  }, [updateDmxOutputs]);
 
   const refreshSafetyState = useCallback(() => {
     fetch(`${API_BASE}/api/safety`)
@@ -774,6 +837,15 @@ export function SettingsModal({ onClose }: { onClose: () => void }) {
       })
       .catch(() => setSafetyState(null));
   }, [setMidiArmed]);
+
+  const refreshAuthInfo = useCallback(() => {
+    fetch(`${API_BASE}/api/auth/token`)
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data) => {
+        if (data?.token) setAuthInfo(data as AuthInfo);
+      })
+      .catch(() => setAuthInfo(null));
+  }, []);
 
   useEffect(() => {
     // Check backend connectivity
@@ -790,6 +862,7 @@ export function SettingsModal({ onClose }: { onClose: () => void }) {
 
     refreshDmxAndUsbSettings();
     refreshSafetyState();
+    refreshAuthInfo();
 
     // Hydrate defaults for providers without a stored model
     setLlmKeys((prev) => {
@@ -808,7 +881,26 @@ export function SettingsModal({ onClose }: { onClose: () => void }) {
     });
     scanMidi();
     setMounted(true);
-  }, [refreshSafetyState]);
+  }, [refreshAuthInfo, refreshDmxAndUsbSettings, refreshSafetyState, scanMidi]);
+
+  async function handleRegenerateToken() {
+    if (!window.confirm("Regenerer le token de pairing et deconnecter les appareils distants ?")) return;
+    setAuthBusy(true);
+    try {
+      const res = await fetch(`${API_BASE}/api/auth/regenerate`, { method: "POST" });
+      const data = await res.json();
+      if (!res.ok || !data?.token) throw new Error(data?.error || "Regeneration impossible");
+      setAuthToken(data.token);
+      setAuthInfo(data as AuthInfo);
+      socket.disconnect();
+      socket.connect();
+      addToast({ type: "warning", message: "Token regenere", detail: "Les appareils distants doivent etre reappaires." });
+    } catch (error: any) {
+      addToast({ type: "error", message: "Token non regenere", detail: error.message });
+    } finally {
+      setAuthBusy(false);
+    }
+  }
 
   async function handleActivateLicense() {
     if (!licenseKey.trim()) return;
@@ -900,9 +992,7 @@ export function SettingsModal({ onClose }: { onClose: () => void }) {
 
       // Push to server (keys flattened)
       const flat: Record<string, string> = {
-        qlc_host: cfg.qlcHost,
-        qlc_port: String(cfg.qlcPort),
-        osc_port: String(cfg.oscPort),
+        artnet_host: cfg.artnetHost,
         artnet_universe: String(cfg.artnetUniverse),
         default_llm_provider: ui.defaultProvider,
         midi_input_id: midi.inputId,
@@ -928,11 +1018,11 @@ export function SettingsModal({ onClose }: { onClose: () => void }) {
       });
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
 
-      // Save DMX router config
+      // Save DMX router config (python = flag serveur, hors gate frontend)
       await fetch(`${API_BASE}/api/dmx/router`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(dmxOutputs),
+        body: JSON.stringify({ ...dmxOutputs, python: pythonOutput }),
       });
 
       // Save USB DMX config (enabled flag comes from router toggle)
@@ -1170,42 +1260,18 @@ export function SettingsModal({ onClose }: { onClose: () => void }) {
                   <div className="space-y-6 max-w-xl">
                     <div className="bg-white/[0.02] border border-white/5 rounded-2xl p-5 space-y-4">
                       <p className="text-xs text-cyan-400/80 font-bold uppercase tracking-wider">
-                        QLC+ / OSC
+                        Destination Art-Net
                       </p>
-                      <div className="space-y-4">
-                        <Field label="Adresse QLC+ Host">
-                          <input
-                            type="text"
-                            value={cfg.qlcHost}
-                            onChange={(e) =>
-                              setCfg((c) => ({ ...c, qlcHost: e.target.value }))
-                            }
-                            className={inputCls}
-                          />
-                        </Field>
-                        <div className="grid grid-cols-2 gap-4">
-                          <Field label="Port Entrée OSC">
-                            <input
-                              type="number"
-                              value={cfg.oscPort}
-                              onChange={(e) =>
-                                setCfg((c) => ({ ...c, oscPort: +e.target.value }))
-                              }
-                              className={inputCls}
-                            />
-                          </Field>
-                          <Field label="Port Web API">
-                            <input
-                              type="number"
-                              value={cfg.qlcPort}
-                              onChange={(e) =>
-                                setCfg((c) => ({ ...c, qlcPort: +e.target.value }))
-                              }
-                              className={inputCls}
-                            />
-                          </Field>
-                        </div>
-                      </div>
+                      <Field label="Adresse IP du nœud (ou broadcast)">
+                        <input
+                          type="text"
+                          value={cfg.artnetHost}
+                          onChange={(e) =>
+                            setCfg((c) => ({ ...c, artnetHost: e.target.value }))
+                          }
+                          className={inputCls}
+                        />
+                      </Field>
                     </div>
 
                     <div className="bg-white/[0.02] border border-white/5 rounded-2xl p-5 space-y-4">
@@ -1244,7 +1310,7 @@ export function SettingsModal({ onClose }: { onClose: () => void }) {
                         <span className="relative flex h-2 w-2">
                           <span className="relative inline-flex rounded-full h-2 w-2 bg-green-500"></span>
                         </span>
-                        <span>QLC+ OSC → {cfg.qlcHost}:{cfg.oscPort}</span>
+                        <span>Art-Net → {cfg.artnetHost}:6454</span>
                       </div>
                     </div>
                   </div>
@@ -1274,6 +1340,48 @@ export function SettingsModal({ onClose }: { onClose: () => void }) {
                       </div>
                     </div>
 
+                    {/* Moteur de scènes (expérimental) */}
+                    <div className="bg-white/[0.02] border border-white/5 rounded-2xl p-5 space-y-3">
+                      <p className="text-xs text-amber-300/80 font-bold uppercase tracking-wider">
+                        Moteur de scènes (expérimental)
+                      </p>
+                      <label className="flex items-start gap-3 cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={fixtureEngine}
+                          onChange={(e) => setFixtureEngine(e.target.checked)}
+                          className="mt-0.5 w-4 h-4 accent-amber-500 rounded border-slate-600 bg-slate-800"
+                        />
+                        <div className="flex-1">
+                          <p className="text-sm text-white font-medium">État par fixture</p>
+                          <p className="text-[10px] text-slate-500">
+                            Les scènes passent par une couche d'état (niveau, couleur, pan/tilt) puis sont rendues en DMX.
+                            Résultat identique à l'actuel ; prépare le mélange de plusieurs scènes. Désactivé par défaut.
+                          </p>
+                        </div>
+                      </label>
+                    </div>
+
+                    {fixtureEngine && (
+                      <div className="bg-white/[0.02] border border-white/5 rounded-2xl p-5 space-y-3">
+                        <label className="flex items-start gap-3 cursor-pointer">
+                          <input
+                            type="checkbox"
+                            checked={fixtureEngineLayered}
+                            onChange={(e) => setFixtureEngineLayered(e.target.checked)}
+                            className="mt-0.5 w-4 h-4 accent-amber-500 rounded border-slate-600 bg-slate-800"
+                          />
+                          <div className="flex-1">
+                            <p className="text-sm text-white font-medium">Scènes superposables</p>
+                            <p className="text-[10px] text-slate-500">
+                              Plusieurs scènes actives à la fois : les couleurs s'additionnent (rouge + bleu = rose),
+                              pan/tilt et paramètres suivent la dernière scène lancée. Désactivé = une seule scène à la fois.
+                            </p>
+                          </div>
+                        </label>
+                      </div>
+                    )}
+
                     {/* DMX Router Outputs */}
                     <div className="bg-white/[0.02] border border-white/5 rounded-2xl p-5 space-y-4">
                       <p className="text-xs text-cyan-400/80 font-bold uppercase tracking-wider">
@@ -1283,24 +1391,6 @@ export function SettingsModal({ onClose }: { onClose: () => void }) {
                         Active les sorties simultanées. Toutes les valeurs DMX sont dispatchées en parallèle.
                       </p>
                       <div className="space-y-3">
-                        <label className="flex items-center gap-3 cursor-pointer group">
-                          <input
-                            type="checkbox"
-                            checked={dmxOutputs.qlcOsc}
-                            onChange={(e) =>
-                              updateDmxOutputs({ qlcOsc: e.target.checked })
-                            }
-                            className="w-4 h-4 accent-cyan-500 rounded border-slate-600 bg-slate-800"
-                          />
-                          <div className="flex-1">
-                            <p className="text-sm text-white font-medium">QLC+ OSC</p>
-                            <p className="text-[10px] text-slate-500">UDP vers QLC+ sur le port 7700</p>
-                          </div>
-                          {dmxOutputs.qlcOsc && (
-                            <span className="text-[10px] text-green-400 font-mono bg-green-500/10 px-2 py-0.5 rounded">ACTIF</span>
-                          )}
-                        </label>
-
                         <label className="flex items-center gap-3 cursor-pointer group">
                           <input
                             type="checkbox"
@@ -1336,6 +1426,27 @@ export function SettingsModal({ onClose }: { onClose: () => void }) {
                             <span className="text-[10px] text-green-400 font-mono bg-green-500/10 px-2 py-0.5 rounded">ACTIF</span>
                           )}
                         </label>
+
+                        <label className="flex items-center gap-3 cursor-pointer group">
+                          <input
+                            type="checkbox"
+                            checked={pythonOutput}
+                            onChange={(e) => setPythonOutput(e.target.checked)}
+                            className="w-4 h-4 accent-cyan-500 rounded border-slate-600 bg-slate-800"
+                          />
+                          <div className="flex-1">
+                            <p className="text-sm text-white font-medium">Bridge Python (port COM)</p>
+                            <p className="text-[10px] text-slate-500">Sortie série via le bridge Python (SetCommBreak)</p>
+                          </div>
+                          {pythonOutput && (
+                            <span className="text-[10px] text-green-400 font-mono bg-green-500/10 px-2 py-0.5 rounded">ACTIF</span>
+                          )}
+                        </label>
+                        {pythonOutput && dmxOutputs.usbDmx && (
+                          <p className="text-[10px] text-amber-400 bg-amber-500/10 border border-amber-500/20 rounded-lg px-3 py-2">
+                            ⚠ Bridge Python et USB DMX visent le même port COM : un seul peut le tenir. Désactivez l&apos;un des deux.
+                          </p>
+                        )}
                       </div>
                     </div>
 
@@ -1572,6 +1683,23 @@ export function SettingsModal({ onClose }: { onClose: () => void }) {
                           </label>
                         </div>
                       </div>
+
+                      <label className="flex items-center justify-between bg-black/20 border border-white/5 rounded-xl px-3.5 py-3 cursor-pointer hover:border-white/10 transition-colors">
+                        <span className="text-xs text-slate-300">
+                          Feedback LED (allumer les pads du contrôleur)
+                        </span>
+                        <input
+                          type="checkbox"
+                          checked={midi.enableLedFeedback}
+                          onChange={(e) =>
+                            setMidi((m) => ({
+                              ...m,
+                              enableLedFeedback: e.target.checked,
+                            }))
+                          }
+                          className="accent-cyan-500 w-4 h-4"
+                        />
+                      </label>
                     </div>
 
                     {/* Controller Profile */}
@@ -1686,6 +1814,7 @@ export function SettingsModal({ onClose }: { onClose: () => void }) {
                           );
                         })()}
                     </div>
+                    <GamepadSettings />
                   </div>
                 )}
 
@@ -2023,6 +2152,61 @@ export function SettingsModal({ onClose }: { onClose: () => void }) {
 
                 {activeTab === "safety" && (
                   <div className="space-y-6 max-w-2xl">
+                    <div className="bg-white/[0.02] border border-white/5 rounded-2xl p-5 space-y-4">
+                      <div className="flex items-center justify-between gap-3">
+                        <p className="text-xs text-cyan-400/80 font-bold uppercase tracking-wider">
+                          Appairage API locale
+                        </p>
+                        <span className="text-[10px] text-slate-500 font-bold uppercase tracking-widest">
+                          Bearer token
+                        </span>
+                      </div>
+                      <div className="bg-black/25 border border-white/5 rounded-xl p-4 text-xs text-slate-400 flex gap-2">
+                        <KeyRound className="w-4 h-4 text-cyan-400 shrink-0 mt-0.5" />
+                        <span>
+                          Utilise ce token pour appairer une tablette sur le meme reseau. Le token complet n'est affiche qu'ici, sur la machine regie authentifiee.
+                        </span>
+                      </div>
+                      <div className="flex gap-2">
+                        <input
+                          readOnly
+                          value={authVisible ? authInfo?.token || "" : authInfo?.masked || ""}
+                          className={`${inputCls} font-mono`}
+                          placeholder="Token indisponible"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => setAuthVisible((visible) => !visible)}
+                          className="shrink-0 rounded-xl border border-white/10 bg-black/30 px-3 text-slate-300 hover:text-white hover:bg-white/5"
+                          title={authVisible ? "Masquer" : "Afficher"}
+                        >
+                          {authVisible ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                        </button>
+                      </div>
+                      <div className="flex flex-wrap gap-2">
+                        <button
+                          type="button"
+                          onClick={refreshAuthInfo}
+                          className="flex items-center gap-2 rounded-xl border border-white/10 bg-black/30 px-3 py-2 text-xs font-bold text-slate-300 hover:bg-white/5 hover:text-white"
+                        >
+                          <RefreshCw className="w-4 h-4" />
+                          Actualiser
+                        </button>
+                        <button
+                          type="button"
+                          onClick={handleRegenerateToken}
+                          disabled={authBusy}
+                          className="flex items-center gap-2 rounded-xl border border-red-500/25 bg-red-500/10 px-3 py-2 text-xs font-black text-red-300 hover:bg-red-500/20 disabled:opacity-50"
+                        >
+                          {authBusy ? <Loader2 className="w-4 h-4 animate-spin" /> : <KeyRound className="w-4 h-4" />}
+                          Regenerer le token
+                        </button>
+                      </div>
+                      <div className="text-[11px] text-slate-500">
+                        Origines navigateur autorisees: {(authInfo?.allowedOrigins || ["http://localhost:3000"]).join(", ")}
+                      </div>
+                    </div>
+
                     <div className="bg-white/[0.02] border border-white/5 rounded-2xl p-5 space-y-4">
                       <p className="text-xs text-amber-400/90 font-bold uppercase tracking-wider">
                         Role operateur

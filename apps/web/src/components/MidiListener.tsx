@@ -4,63 +4,111 @@
 import { useEffect } from "react";
 import useStore from "../store/useStore";
 import { socket } from "../lib/socket";
+import { dmxEngine } from "../lib/dmxEngine";
+import { isPadActive } from "../lib/padActivity";
+import {
+  LedDiffCache,
+  apcNoteToPageSlot,
+  apcPageSlotToNote,
+  allLedsOffMessages,
+  faderIndex,
+  getControllerProfile,
+  inputProfileFor,
+  ledNoteMessage,
+  matchControllerByPortName,
+  muteButtonIndex,
+  muteLedMessage,
+} from "../lib/controllerProfiles";
 
 export default function MidiListener() {
   useEffect(() => {
     let midiAccess: any = null;
     // Keep track of outputs for feedback
     let midiOutputs: any[] = [];
-
-    // Load controller profile for LED colors
-    let ledColors: Record<string, number> = {
-      off: 0,
-      green: 1,
-      red: 3,
-      yellow: 5,
-    };
-    try {
-      const midiCfg = JSON.parse(
-        localStorage.getItem("glowlogic_midi") ?? "{}",
-      );
-      if (midiCfg.controllerId) {
-        // Known profiles LED colors
-        const profiles: Record<string, Record<string, number>> = {
-          "akai-apc-mini": {
-            off: 0,
-            green: 1,
-            "green-blink": 2,
-            red: 3,
-            "red-blink": 4,
-            yellow: 5,
-          },
-          "akai-apc-40": { off: 0, green: 1, red: 3, yellow: 5 },
-          "novation-launchpad-mini": {
-            off: 12,
-            red: 15,
-            green: 60,
-            yellow: 62,
-            amber: 63,
-          },
-          "novation-launch-control-xl": {
-            off: 12,
-            red: 15,
-            green: 60,
-            yellow: 62,
-          },
-          "arturia-minilab": { off: 0, on: 127 },
-          "behringer-x-touch-mini": { off: 0, on: 127 },
-        };
-        if (profiles[midiCfg.controllerId]) {
-          ledColors = profiles[midiCfg.controllerId];
-        }
+    // Dernier message LED envoyé par (sortie, note) : on n'envoie que les changements.
+    const ledCache = new LedDiffCache();
+    const sendLed = (output: any, key: string, msg: number[]) => {
+      if (!ledCache.shouldSend(`${output.id}:${key}`, msg)) return;
+      try {
+        output.send(msg);
+      } catch {
+        /* ignore send failures */
       }
-    } catch {
-      /* ignore */
-    }
+    };
 
-    const getActiveColor = () => ledColors["green"] ?? ledColors["on"] ?? 1;
-    const getOffColor = () => ledColors["off"] ?? 0;
+    // Lecture défensive de la config MIDI persistée (clé "glowlogic_midi").
+    const readMidiConfig = (): any => {
+      try {
+        return JSON.parse(localStorage.getItem("glowlogic_midi") ?? "{}") || {};
+      } catch {
+        return {};
+      }
+    };
+
+    const findPadByControlId = (state: any, controlId: string) => {
+      const parts = controlId.split("_");
+      if (parts.length === 3) {
+        const page = Number(parts[1]);
+        const slot = Number(parts[2]);
+        return state.smartPads.find((pad: any) => pad.page === page && pad.slot === slot);
+      }
+      if (parts.length === 2) {
+        const legacyId = Number(parts[1]);
+        return state.smartPads.find((pad: any) => pad.id === legacyId);
+      }
+      return null;
+    };
+
+    const resolveFixtureControl = (state: any, controlId: string) => {
+      const parts = controlId.split("_");
+      const target = parts.at(-1);
+      const nodeId = parts.slice(1, -1).join("_");
+      if (!nodeId || !["pan", "tilt", "dimmer"].includes(String(target))) return null;
+      const fixture = state.fixtures.find((candidate: any) => candidate.nodeId === nodeId);
+      if (!fixture) return null;
+      const channelType = target === "dimmer" ? ["dimmer", "intensity"] : [target];
+      const channelDef = fixture.channels?.find((candidate: any) => channelType.includes(candidate.type));
+      if (!channelDef) return null;
+      const startAddress = fixture.startAddress || fixture.start_address || 1;
+      return {
+        fixture,
+        channelType: String(target),
+        universe: Number(fixture.universe || 1),
+        channel: Number(startAddress + channelDef.channel - 1),
+      };
+    };
+
+    const sortedDmxGroups = (state: any) => [...(state.dmxGroups || [])].sort((a: any, b: any) => a.order - b.order);
+
+    const emitDmxGroupLevel = (group: any, percent: number, state: any) => {
+      if (!group?.backendZone) return;
+      const zoneIds: Record<string, number> = { Face: 1, Piste: 2, Bar: 3, Dancefloor: 4 };
+      socket.emit("smart:zone_intensity", {
+        zoneId: zoneIds[group.backendZone],
+        groupName: group.backendZone,
+        value: Math.round(((percent / 100) * 255) * ((state.masterDimmer ?? 255) / 255)),
+      });
+    };
     
+    // Faders : un fader physique envoie des dizaines de CC par seconde. On garde la dernière valeur
+    // par groupe et on l'applique au plus une fois par ~16 ms (store + zone serveur) pour ne pas
+    // saturer la page (persistance, abonnés du store, socket).
+    const pendingFaders = new Map<string, { group: any; percent: number }>();
+    let faderTimer: ReturnType<typeof setTimeout> | null = null;
+    const flushFaders = () => {
+      faderTimer = null;
+      const current = useStore.getState();
+      pendingFaders.forEach(({ group, percent }) => {
+        current.setGroupLevel(group.id, percent);
+        emitDmxGroupLevel(group, percent, current);
+      });
+      pendingFaders.clear();
+    };
+    const queueGroupLevel = (group: any, percent: number) => {
+      pendingFaders.set(group.id, { group, percent });
+      if (faderTimer === null) faderTimer = setTimeout(flushFaders, 16);
+    };
+
     // MIDI Clock state
     let clockTicks = 0;
     let lastClockTime = 0;
@@ -69,50 +117,119 @@ export default function MidiListener() {
     const updateLEDFeedback = (state: any) => {
       if (!midiOutputs || midiOutputs.length === 0) return;
 
+      const cfg = readMidiConfig();
+
+      // 4. Garde : ne rien envoyer si le feedback LED est désactivé.
+      // Défaut true si le flag est absent (ne pas casser l'existant).
+      if (cfg.enableLedFeedback === false) return;
+
+      // 2. Output(s) cible(s) : un seul si outputId défini, sinon tous.
+      let targets: any[] = midiOutputs;
+      if (cfg.outputId) {
+        const found = midiOutputs.find((o: any) => o.id === cfg.outputId);
+        targets = found ? [found] : [];
+      }
+      if (targets.length === 0) return;
+
+      // 1. Profil contrôleur : le NOM DU PORT matériel fait foi (l'id du menu
+      //    Settings n'utilise pas les mêmes clés que notre lib). Fallback sur
+      //    controllerId puis "generic".
+      const portName = targets[0]?.name ?? midiOutputs[0]?.name ?? "";
+      const profile = matchControllerByPortName(portName) ?? getControllerProfile(cfg.controllerId);
+
       const activeScene = state.smartActiveScene;
+      const activeLayers = (state as unknown as { smartActiveLayers?: number[] }).smartActiveLayers;
       const mappings = state.midiMappings;
 
-      // 1. Update standard learned mappings
+      // 3. Pads : vraie couleur du Look + clignotement du pad actif.
       for (const [controlId, mapping] of Object.entries(mappings)) {
         if (controlId.startsWith("pad_") && (mapping as any).type === 144) {
-          const padId = parseInt(controlId.split("_")[1]);
-          const pad = state.smartPads.find((p: any) => p.id === padId);
+          const pad = findPadByControlId(state, controlId);
+          const isActive = pad ? isPadActive(activeScene, activeLayers, pad.qlcWidget) : false;
+          const note = (mapping as any).data1;
+          // Message complet : status (canal = comportement fixe/pulsé pour RGB)
+          // + note + couleur. Pad introuvable → éteint.
+          const msg = pad
+            ? ledNoteMessage(profile.id, note, pad.color, isActive)
+            : [0x90, note, 0];
 
-          if (pad) {
-            const isActive = activeScene === pad.qlcWidget;
-            const velocity = isActive ? getActiveColor() : getOffColor();
-
-            midiOutputs.forEach((output: any) => {
-              output.send([144, (mapping as any).data1, velocity]);
-            });
-          }
+          targets.forEach((output: any) => sendLed(output, `pad${note}`, msg));
         }
       }
 
-      // 2. Auto feedback for AKAI APC mini mutes (Note 64-69)
+      // 3b. Grille par défaut (APC) : les pads sans MIDI Learn s'allument à leur place naturelle.
+      if (profile.input) {
+        const learnedNotes = new Set<number>();
+        for (const [controlId, mapping] of Object.entries(mappings)) {
+          if (controlId.startsWith("pad_") && (mapping as any).type === 144) learnedNotes.add((mapping as any).data1);
+        }
+        const learnedPads = new Set<string>(Object.keys(mappings).filter((id) => id.startsWith("pad_")));
+        for (const pad of state.smartPads || []) {
+          if (learnedPads.has(`pad_${pad.page}_${pad.slot}`) || learnedPads.has(`pad_${pad.id}`)) continue;
+          const note = apcPageSlotToNote(pad.page, pad.slot);
+          if (note === null || learnedNotes.has(note)) continue;
+          const isActive = isPadActive(activeScene, activeLayers, pad.qlcWidget);
+          const msg = ledNoteMessage(profile.id, note, pad.color, isActive);
+          targets.forEach((output: any) => sendLed(output, `pad${note}`, msg));
+        }
+      }
+
+      // 5. Feedback des boutons de piste (mutes) : notes propres au modèle
+      //    (mk1 64–71, mk2 100–107). Profil sans carte d'entrée = rien.
       const groupMutes = state.groupMutes || {};
-      const groups = ['Face', 'Douche 1', 'Douche 2', 'Douche 3', 'Latéral', 'Contre'];
-      
-      groups.forEach((g, idx) => {
-        const isMuted = groupMutes[g] === true;
-        const note = 64 + idx; 
-        const velocity = isMuted ? 3 : 1; 
-        
-        midiOutputs.forEach((output: any) => {
-          output.send([144, note, velocity]);
-        });
+      const groups = sortedDmxGroups(state).slice(0, 8);
+
+      // Même profil d'entrée que pour la lecture des boutons : entrée et LED restent cohérentes.
+      const muteProfile = inputProfileFor(portName);
+      groups.forEach((group, idx) => {
+        if (!muteProfile) return;
+        const msg = muteLedMessage(muteProfile, idx, groupMutes[group.id] === true);
+        if (!msg) return;
+        targets.forEach((output: any) => sendLed(output, `mute${idx}`, msg));
       });
+    };
+
+    // Éteint tous les voyants du contrôleur et oublie l'état envoyé.
+    const clearAllLeds = (outputs: any[]) => {
+      for (const output of outputs) {
+        const profile = matchControllerByPortName(output?.name ?? "");
+        if (!profile) continue;
+        for (const msg of allLedsOffMessages(profile)) {
+          try {
+            output.send(msg);
+          } catch {
+            /* port déjà fermé */
+          }
+        }
+      }
+      ledCache.clear();
     };
 
     let unsubscribeStore: (() => void) | null = null;
 
-    const onMIDISuccess = (access: any) => {
-      midiAccess = access;
-      for (const input of access.inputs.values()) {
+    const bindPorts = () => {
+      if (!midiAccess) return;
+      for (const input of midiAccess.inputs.values()) {
         input.onmidimessage = (msg: any) => getMIDIMessage(msg, input.name);
       }
+      midiOutputs = Array.from(midiAccess.outputs.values()).filter((o: any) => o.state !== "disconnected");
+    };
 
-      midiOutputs = Array.from(access.outputs.values());
+    const onMIDISuccess = (access: any) => {
+      midiAccess = access;
+      bindPorts();
+
+      // Hot-plug : (re)branchement / débranchement d'un contrôleur sans recharger la page.
+      // Un périphérique qui (re)apparaît a perdu son état LED : on repart de zéro.
+      access.onstatechange = (event: any) => {
+        const port = event?.port;
+        if (!port) return;
+        bindPorts();
+        if (port.type === "output") ledCache.clear();
+        if (port.type === "output" && port.state === "connected") {
+          setTimeout(() => updateLEDFeedback(useStore.getState()), 300);
+        }
+      };
 
       // Initial feedback
       setTimeout(() => updateLEDFeedback(useStore.getState()), 500);
@@ -156,56 +273,169 @@ export default function MidiListener() {
         return;
       }
 
-      const type = command & 0xf0;
+      let type = command & 0xf0;
       const channel = command & 0x0f;
-      
-      if (type !== 144 && type !== 176) return;
+
+      if (type !== 128 && type !== 144 && type !== 176) return;
 
       const data1 = data[1];
-      const data2 = data[2];
+      let data2 = data[2];
+      // Note Off (0x8n) = Note On de vélocité 0 : un seul chemin de relâchement.
+      if (type === 128) {
+        type = 144;
+        data2 = 0;
+      }
       const state = useStore.getState();
 
-      const isApcMini = deviceName.toLowerCase().includes("apc") || deviceName.toLowerCase().includes("akai");
+      // Carte d'entrée selon le MODÈLE (mk1 ≠ mk2). Repli sur l'APC mini d'origine
+      // pour un port "APC/Akai" non reconnu précisément (comportement historique).
+      const inputProfile = inputProfileFor(deviceName);
+      const isApcMini = Boolean(inputProfile?.input);
+      const midiRoutes = [
+        {
+          match: (controlId: string) => controlId === "apc_group_faders",
+          handle: () => {
+            if (!isApcMini || !inputProfile || type !== 176) return false;
+            const faderIdx = faderIndex(inputProfile, data1);
+            if (faderIdx < 0) return false;
+            const percent = Math.round((data2 / 127) * 100);
+            const group = sortedDmxGroups(state)[faderIdx];
+            if (group) {
+              queueGroupLevel(group, percent);
+            }
+            return Boolean(group);
+          },
+        },
+        {
+          match: (controlId: string) => controlId === "apc_group_mutes",
+          handle: () => {
+            if (!isApcMini || !inputProfile || type !== 144 || data2 <= 0) return false;
+            const muteIdx = muteButtonIndex(inputProfile, data1);
+            if (muteIdx < 0) return false;
+            const group = sortedDmxGroups(state)[muteIdx];
+            if (group) state.setGroupMute(group.id, state.groupMutes[group.id] !== true);
+            return Boolean(group);
+          },
+        },
+        {
+          match: (controlId: string) => controlId.startsWith("group_"),
+          handle: (controlId: string) => {
+            const suffix = controlId.endsWith("_level") ? "_level" : controlId.endsWith("_mute") ? "_mute" : "";
+            if (!suffix) return false;
+            const groupId = controlId.slice("group_".length, -suffix.length);
+            const group = (state.dmxGroups || []).find((candidate: any) => candidate.id === groupId);
+            if (!group) return false;
+            if (suffix === "_level") {
+              if (type !== 176) return false;
+              const percent = Math.round((data2 / 127) * 100);
+              queueGroupLevel(group, percent);
+              return true;
+            }
+            if (type !== 144 || data2 <= 0) return false;
+            state.setGroupMute(group.id, state.groupMutes[group.id] !== true);
+            return true;
+          },
+        },
+        {
+          match: (controlId: string) => controlId.startsWith("pad_"),
+          handle: (controlId: string) => {
+            if (type !== 144) return false;
+            const pad = findPadByControlId(state, controlId);
+            if (!pad) return false;
+            const flashActions = state as unknown as {
+              flashPadOn?: (sceneId: number) => void;
+              flashPadOff?: (sceneId: number) => void;
+            };
+            if (pad.flash === true) {
+              // Mode flash : actif tant que le pad est tenu, restauré au relâchement.
+              if (data2 > 0) flashActions.flashPadOn?.(pad.id);
+              else flashActions.flashPadOff?.(pad.id);
+              return true;
+            }
+            if (data2 <= 0) return false;
+            state.triggerSmartPad(pad);
+            return true;
+          },
+        },
+        {
+          match: (controlId: string) => controlId.startsWith("fixture_"),
+          handle: (controlId: string) => {
+            if (type !== 176) return false;
+            const resolved = resolveFixtureControl(state, controlId);
+            if (!resolved) return false;
+            dmxEngine.setChannel(resolved.universe, resolved.channel, Math.round((data2 * 255) / 127), { source: "manual" });
+            return true;
+          },
+        },
+        {
+          match: (controlId: string) => controlId.startsWith("fader_"),
+          handle: (controlId: string) => {
+            if (type !== 176) return false;
+            const zoneName = controlId.replace("fader_", "");
+            const percent = Math.round((data2 / 127) * 100);
+            state.setSmartZoneValue(zoneName, percent);
+            let zoneId = 0;
+            if (zoneName === "Master") zoneId = 1;
+            if (zoneName === "Stage") zoneId = 2;
+            if (zoneName === "Dancefloor") zoneId = 4;
+            if (zoneId) socket.emit("smart:zone_intensity", { zoneId, value: Math.round((percent / 100) * 255) });
+            return true;
+          },
+        },
+        {
+          match: (controlId: string) => controlId === "crossfader_main",
+          handle: () => {
+            // Crossfader non branché : aucun consommateur serveur ni client n'existe encore.
+            // Le message MIDI est consommé pour ne pas être réinterprété ailleurs.
+            if (type !== 176) return false;
+            return true;
+          },
+        },
+        {
+          match: (controlId: string) => controlId === "topbar_blackout",
+          handle: () => {
+            if (type !== 144 || data2 <= 0) return false;
+            const isActive = !state.smartBlackout;
+            state.setSmartBlackout(isActive);
+            socket.emit("smart:blackout", { active: isActive });
+            return true;
+          },
+        },
+        {
+          match: (controlId: string) => controlId === "topbar_autopilot",
+          handle: () => {
+            if (type !== 144 || data2 <= 0) return false;
+            state.setSmartAutoPilot(!state.smartAutoPilot);
+            return true;
+          },
+        },
+      ];
 
-      // --- AKAI APC MINI AUTO-MAP ROUTING ---
-      if (isApcMini) {
-        if (type === 176 && data1 >= 48 && data1 <= 56) {
-          const percent = Math.round((data2 / 127) * 100);
-          
-          if (data1 === 48) state.setGroupLevel('Face', percent);
-          else if (data1 === 49) state.setGroupLevel('Douche 1', percent);
-          else if (data1 === 50) state.setGroupLevel('Douche 2', percent);
-          else if (data1 === 51) state.setGroupLevel('Douche 3', percent);
-          else if (data1 === 52) state.setGroupLevel('Latéral', percent);
-          else if (data1 === 53) state.setGroupLevel('Contre', percent);
-          else if (data1 === 55) {
-            state.setSmartZoneValue('Master', percent);
-            if (socket) socket.emit("smart:zone_intensity", { zoneId: 1, value: Math.round((percent/100)*255) });
-          }
-          return;
-        }
-
-        if (type === 144 && data2 > 0 && data1 >= 64 && data1 <= 71) {
-          const groups = ['Face', 'Douche 1', 'Douche 2', 'Douche 3', 'Latéral', 'Contre'];
-          const groupIdx = data1 - 64;
-          if (groupIdx >= 0 && groupIdx < groups.length) {
-            const g = groups[groupIdx];
-            const currentMute = state.groupMutes[g] === true;
-            state.setGroupMute(g, !currentMute);
-            return;
-          }
-        }
+      for (const routeId of ["apc_group_faders", "apc_group_mutes"]) {
+        const route = midiRoutes.find((candidate) => candidate.match(routeId));
+        if (route?.handle(routeId)) return;
       }
-
       // --- MIDI LEARN MODE ---
       if (state.midiLearnMode && state.midiLearnActiveControl) {
         if (type === 144 && data2 === 0) return;
+        if (state.midiLearnActiveControl.startsWith("fixture_") && type !== 176) return;
+        if (state.midiLearnActiveControl.startsWith("group_") && state.midiLearnActiveControl.endsWith("_level") && type !== 176) return;
+        if (state.midiLearnActiveControl.startsWith("group_") && state.midiLearnActiveControl.endsWith("_mute") && type !== 144) return;
 
         state.setMidiMapping(state.midiLearnActiveControl, {
           type,
           channel,
           data1,
         });
+        if (state.midiLearnActiveControl.startsWith("pad_")) {
+          const pad = findPadByControlId(state, state.midiLearnActiveControl);
+          if (pad) {
+            state.updateSmartPad(pad.id, {
+              midiNote: data1,
+              midiChannel: channel + 1,
+            });
+          }
+        }
         state.setMidiLearnActiveControl(null);
         return;
       }
@@ -225,65 +455,17 @@ export default function MidiListener() {
         }
       }
 
-      if (!targetControlId) return;
-
-      if (targetControlId.startsWith("pad_")) {
-        if (type === 144 && data2 > 0) {
-          const padId = parseInt(targetControlId.split("_")[1]);
-          const pad = state.smartPads.find((p: any) => p.id === padId);
-          if (pad) {
-            const currentActive = state.smartActiveScene;
-            const isActive = currentActive === pad.qlcWidget;
-            if (pad.qlcWidget && socket) {
-              socket.emit("smart:trigger_scene", {
-                pageId: pad.qlcPage || 1,
-                widgetId: pad.qlcWidget,
-                active: !isActive,
-              });
-            }
-            state.setSmartActiveScene(
-              !isActive && pad.qlcWidget ? pad.qlcWidget : null,
-            );
-          }
-        }
-      } else if (targetControlId.startsWith("fader_")) {
-        if (type === 176) {
-          const zoneName = targetControlId.replace("fader_", "");
-          const percent = Math.round((data2 / 127) * 100);
-          state.setSmartZoneValue(zoneName, percent);
-
-          let zoneId = 0;
-          if (zoneName === "Master") zoneId = 1;
-          if (zoneName === "Stage") zoneId = 2;
-          if (zoneName === "Dancefloor") zoneId = 4;
-
-          if (zoneId && socket) {
-            const val255 = Math.round((percent / 100) * 255);
-            socket.emit("smart:zone_intensity", { zoneId, value: val255 });
-          }
-        }
-      } else if (targetControlId === "crossfader_main") {
-        if (type === 176) {
-          const percent = Math.round((data2 / 127) * 100);
-          if (socket) {
-            socket.emit("smart:crossfader", { value: percent });
-          }
-        }
-      } else if (targetControlId === "topbar_blackout") {
-        if (type === 144 && data2 > 0) {
-          const isActive = !state.smartBlackout;
-          state.setSmartBlackout(isActive);
-          if (socket) {
-            socket.emit("smart:blackout", { active: isActive });
-          }
-        }
-      } else if (targetControlId === "topbar_autopilot") {
-        if (type === 144 && data2 > 0) {
-          const isActive = !state.smartAutoPilot;
-          state.setSmartAutoPilot(isActive);
+      // Pas de MIDI Learn pour cette note : grille matérielle par défaut (APC), pads seulement.
+      if (!targetControlId && type === 144 && isApcMini) {
+        const spot = apcNoteToPageSlot(data1);
+        if (spot && state.smartPads.some((pad: any) => pad.page === spot.page && pad.slot === spot.slot)) {
+          targetControlId = `pad_${spot.page}_${spot.slot}`;
         }
       }
-    };
+
+      if (!targetControlId) return;
+      const route = midiRoutes.find((candidate) => candidate.match(targetControlId));
+      route?.handle(targetControlId);    };
 
     const nav = navigator as any;
     if (nav.requestMIDIAccess) {
@@ -295,9 +477,12 @@ export default function MidiListener() {
     return () => {
       if (unsubscribeStore) unsubscribeStore();
       if (midiAccess) {
+        midiAccess.onstatechange = null;
         for (const input of midiAccess.inputs.values()) {
           input.onmidimessage = null;
         }
+        // Ne pas laisser les pads allumés après fermeture de l'application.
+        clearAllLeds(midiOutputs);
       }
     };
   }, []);

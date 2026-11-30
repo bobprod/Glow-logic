@@ -1,10 +1,12 @@
 "use client";
 
-import React, { useRef } from "react";
+import React, { useEffect, useMemo, useRef } from "react";
 import * as THREE from "three";
 import { useFrame } from "@react-three/fiber";
 import { useDmxFixtureState, useFixtureColor } from "../useDmxFixture";
 import GoboProjector from "../GoboProjector";
+import { createBeamMaterial, getBeamGeometry, getFloorSpotTexture } from "../beamVisuals";
+import { beamFloorHit, beamHalfAngle, beamLength, beamOpacity, headDirection } from "../../../lib/beamGeometry";
 
 interface MovingHeadFixtureProps {
   fixtureId: string;
@@ -13,6 +15,10 @@ interface MovingHeadFixtureProps {
   startAddress: number;
   channels: { channel: number; type: string }[];
 }
+
+// Une lyre accrochée en hauteur (truss) pointe vers le bas à tilt 0 ; posée au sol, vers le haut.
+const HANGING_MIN_HEIGHT = 2.5;
+const FALLBACK_BEAM_LENGTH = 14;
 
 export default function MovingHeadFixture({
   position = [0, 5, 0],
@@ -23,119 +29,139 @@ export default function MovingHeadFixture({
   const state = useDmxFixtureState(universe, startAddress, channels);
   const headRef = useRef<THREE.Group>(null);
   const lightRef = useRef<THREE.SpotLight>(null);
-  const meshRef = useRef<THREE.Mesh>(null);
+  const faceRef = useRef<THREE.Mesh>(null);
   const beamRef = useRef<THREE.Mesh>(null);
+  const spotGroupRef = useRef<THREE.Group>(null);
+  const spotRef = useRef<THREE.Mesh>(null);
 
-  const { color, intensity } = useFixtureColor(state);
+  const { color, intensity, level } = useFixtureColor(state);
+  const hanging = position[1] >= HANGING_MIN_HEIGHT;
+  const side: 1 | -1 = hanging ? -1 : 1;
+  const pivotY = hanging ? -0.35 : 0.5; // hauteur de la tête par rapport au support
 
-  // DMX pan/tilt: 0-255 → degrees
-  const panDeg = ((state.pan ?? 127) / 255) * 540 - 270; // -270 to +270
-  const tiltDeg = ((state.tilt ?? 127) / 255) * 270 - 135; // -135 to +135
+  const beamMaterial = useMemo(() => createBeamMaterial(), []);
+  const beamGeo = useMemo(() => getBeamGeometry(), []);
+  const spotTexture = useMemo(() => getFloorSpotTexture(), []);
+  useEffect(() => () => beamMaterial.dispose(), [beamMaterial]);
 
-  // Map DMX zoom channel (0-255) to spotlight angle. Standard range: 0.15 (narrow) to 1.2 (wide)
-  const zoomVal = state.zoom ?? 127;
-  const beamAngle = 0.15 + (zoomVal / 255) * 1.05;
+  // Pan DMX 0-255 → ±270°, tilt → ±135° (127 ≈ centre).
+  const panRad = (((state.pan ?? 127) / 255) * 540 - 270) * (Math.PI / 180);
+  const tiltRad = (((state.tilt ?? 127) / 255) * 270 - 135) * (Math.PI / 180);
+  const halfAngle = beamHalfAngle(state.zoom);
 
-  // Map DMX gobo value to GoboProjector shapes
+  // Le projecteur doit suivre la tête : sa cible est un enfant de la tête, devant elle.
+  useEffect(() => {
+    const light = lightRef.current;
+    const head = headRef.current;
+    if (!light || !head) return;
+    head.rotation.order = "YXZ";
+    head.add(light.target);
+    light.target.position.set(0, side * 5, 0);
+    return () => {
+      head.remove(light.target);
+    };
+  }, [side]);
+
+  // Gobo → forme projetée
   const goboVal = state.gobo ?? 0;
   let goboType: "circle" | "triangle" | "star" | "cross" | "wave" | "ring" | "rings" | "flower" = "circle";
-  if (goboVal >= 10 && goboVal < 20) {
-    goboType = "triangle";
-  } else if (goboVal >= 20 && goboVal < 30) {
-    goboType = "star";
-  } else if (goboVal >= 30 && goboVal < 40) {
-    goboType = "cross";
-  } else if (goboVal >= 40 && goboVal < 50) {
-    goboType = "wave";
-  } else if (goboVal >= 50 && goboVal < 60) {
-    goboType = "ring";
-  } else if (goboVal >= 60 && goboVal < 70) {
-    goboType = "rings";
-  } else if (goboVal >= 70) {
-    goboType = "flower";
-  }
+  if (goboVal >= 10 && goboVal < 20) goboType = "triangle";
+  else if (goboVal >= 20 && goboVal < 30) goboType = "star";
+  else if (goboVal >= 30 && goboVal < 40) goboType = "cross";
+  else if (goboVal >= 40 && goboVal < 50) goboType = "wave";
+  else if (goboVal >= 50 && goboVal < 60) goboType = "ring";
+  else if (goboVal >= 60 && goboVal < 70) goboType = "rings";
+  else if (goboVal >= 70) goboType = "flower";
 
   useFrame(() => {
-    if (headRef.current) {
-      const targetPan = (panDeg * Math.PI) / 180;
-      const targetTilt = (tiltDeg * Math.PI) / 180;
-      headRef.current.rotation.y = THREE.MathUtils.lerp(
-        headRef.current.rotation.y,
-        targetPan,
-        0.08
-      );
-      headRef.current.rotation.x = THREE.MathUtils.lerp(
-        headRef.current.rotation.x,
-        targetTilt,
-        0.08
-      );
-    }
+    const head = headRef.current;
+    if (!head) return;
+    head.rotation.y = THREE.MathUtils.lerp(head.rotation.y, panRad, 0.1);
+    head.rotation.x = THREE.MathUtils.lerp(head.rotation.x, tiltRad, 0.1);
+
+    // Direction et impact calculés sur la position ACTUELLE de la tête (mouvement fluide).
+    const dir = headDirection(head.rotation.y, head.rotation.x, side);
+    const origin: [number, number, number] = [position[0], position[1] + pivotY, position[2]];
+    const hit = beamFloorHit(origin, dir, halfAngle);
+    const length = beamLength(hit, FALLBACK_BEAM_LENGTH);
+    const opacity = beamOpacity(level);
+
     if (lightRef.current) {
       lightRef.current.color.copy(color);
       lightRef.current.intensity = intensity;
-      lightRef.current.angle = beamAngle;
+      lightRef.current.angle = Math.min(halfAngle * 1.2, 1.2);
     }
-    if (meshRef.current) {
-      const mat = meshRef.current.material as THREE.MeshStandardMaterial;
+    if (faceRef.current) {
+      const mat = faceRef.current.material as THREE.MeshStandardMaterial;
       mat.emissive.copy(color);
-      mat.emissiveIntensity = intensity / 20;
+      mat.emissiveIntensity = level * 2.5;
     }
     if (beamRef.current) {
-      const scaleVal = beamAngle / 0.7; // standard angle reference is 0.7
-      beamRef.current.scale.set(scaleVal, 1, scaleVal);
+      const radius = length * Math.tan(halfAngle);
+      beamRef.current.scale.set(radius, length, radius);
+      beamMaterial.uniforms.uColor.value.copy(color);
+      beamMaterial.uniforms.uOpacity.value = opacity;
+      beamRef.current.visible = opacity > 0;
+    }
+    if (spotGroupRef.current && spotRef.current) {
+      const visible = Boolean(hit) && opacity > 0;
+      spotGroupRef.current.visible = visible;
+      if (hit && visible) {
+        spotGroupRef.current.position.set(hit.x - position[0], 0.03 - position[1], hit.z - position[2]);
+        spotGroupRef.current.rotation.y = hit.yaw;
+        spotRef.current.scale.set(hit.radius, hit.radius * hit.stretch, 1);
+        const mat = spotRef.current.material as THREE.MeshBasicMaterial;
+        mat.color.copy(color);
+        mat.opacity = Math.min(1, level * 0.95);
+      }
     }
   });
 
   return (
     <group position={position}>
-      {/* Base (fixed) */}
-      <mesh position={[0, -0.3, 0]} castShadow>
-        <cylinderGeometry args={[0.35, 0.4, 0.6, 16]} />
+      {/* Embase fixe */}
+      <mesh position={[0, hanging ? 0.1 : -0.3, 0]}>
+        <cylinderGeometry args={[0.28, 0.32, hanging ? 0.3 : 0.6, 16]} />
         <meshStandardMaterial color="#1e293b" metalness={0.7} roughness={0.3} />
       </mesh>
 
-      {/* Yoke */}
-      <mesh position={[0, 0.2, 0]} castShadow>
-        <boxGeometry args={[0.6, 0.1, 0.6]} />
+      {/* Fourche */}
+      <mesh position={[0, hanging ? -0.12 : 0.2, 0]}>
+        <boxGeometry args={[0.56, 0.08, 0.5]} />
         <meshStandardMaterial color="#334155" metalness={0.6} roughness={0.4} />
       </mesh>
 
-      {/* Rotating head group */}
-      <group ref={headRef} position={[0, 0.5, 0]}>
-        {/* Head body */}
-        <mesh castShadow>
-          <sphereGeometry args={[0.3, 16, 16]} />
+      {/* Tête mobile (pan/tilt) */}
+      <group ref={headRef} position={[0, pivotY, 0]}>
+        <mesh>
+          <sphereGeometry args={[0.26, 16, 16]} />
           <meshStandardMaterial color="#1e293b" metalness={0.7} roughness={0.3} />
         </mesh>
 
-        {/* Emissive face */}
-        <mesh ref={meshRef} position={[0, 0, 0.28]}>
-          <circleGeometry args={[0.2, 32]} />
+        {/* Lentille : sur l'axe du faisceau */}
+        <mesh ref={faceRef} position={[0, side * 0.24, 0]} rotation={[side === -1 ? Math.PI / 2 : -Math.PI / 2, 0, 0]}>
+          <circleGeometry args={[0.18, 32]} />
           <meshStandardMaterial color="#000" emissive="#000" emissiveIntensity={0} />
         </mesh>
 
-        {/* SpotLight inside head */}
-        <spotLight
-          ref={lightRef}
-          position={[0, 0, 0.3]}
-          angle={beamAngle}
-          penumbra={0.3}
-          distance={25}
-          castShadow
-          shadow-mapSize={[512, 512]}
-        >
+        <spotLight ref={lightRef} position={[0, 0, 0]} angle={halfAngle} penumbra={0.4} distance={30} decay={1.6}>
           <GoboProjector goboType={goboType} color={color} prism={state.prism ?? 0} />
         </spotLight>
 
-        {/* Beam cone */}
-        <mesh ref={beamRef} position={[0, 0, -2.5]} rotation={[Math.PI / 2, 0, 0]}>
-          <coneGeometry args={[0.9, 5, 32, 1, true]} />
+        {/* Faisceau volumétrique : sommet sur la lyre, base vers le sol */}
+        <group rotation={[hanging ? 0 : Math.PI, 0, 0]}>
+          <mesh ref={beamRef} geometry={beamGeo} material={beamMaterial} renderOrder={2} />
+        </group>
+      </group>
+
+      {/* Tache de lumière au sol (repère monde, posée sur y = 0) */}
+      <group ref={spotGroupRef} visible={false}>
+        <mesh ref={spotRef} rotation={[-Math.PI / 2, 0, 0]} renderOrder={1}>
+          <planeGeometry args={[2, 2]} />
           <meshBasicMaterial
-            color={color}
+            map={spotTexture ?? undefined}
             transparent
-            opacity={0.12}
             depthWrite={false}
-            side={THREE.DoubleSide}
             blending={THREE.AdditiveBlending}
           />
         </mesh>

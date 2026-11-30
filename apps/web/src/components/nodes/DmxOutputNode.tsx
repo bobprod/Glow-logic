@@ -37,17 +37,6 @@ export default function DmxOutputNode({ data, selected }: { data: NodeData, sele
                         </div>
                     </div>
 
-                    {/* Sparkline / Mock Data */}
-                    <div className="mt-3 text-[9px] flex justify-between items-center px-1 font-mono uppercase tracking-widest">
-                        <div className="flex gap-1.5 items-center">
-                            <span className="text-white/40">Temp</span>
-                            <span className="text-emerald-400 bg-emerald-900/40 px-1 py-0.5 rounded border border-emerald-500/20">42°C</span>
-                        </div>
-                        <div className="flex gap-1.5 items-center">
-                            <span className="text-white/40">Mode</span>
-                            <span className="text-cyan-100/70">32CH EX</span>
-                        </div>
-                    </div>
 
                     {/* Bar */}
                     <div className="mt-2 h-1.5 w-full bg-black/60 rounded-full shadow-inner border border-white/5 overflow-hidden flex relative">

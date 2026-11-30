@@ -1,4 +1,7 @@
-export const CURRENT_PROJECT_SCHEMA_VERSION = 3;
+import { migratePadMidiMappings, normalizeSmartPads, normalizeSmartWidgets } from "../store/slices/smartModeSlice";
+import { migrateGroupState } from "../store/slices/showPlayerSlice";
+
+export const CURRENT_PROJECT_SCHEMA_VERSION = 5;
 
 function asArray<T = any>(value: unknown, fallback: T[] = []): T[] {
   return Array.isArray(value) ? value as T[] : fallback;
@@ -12,6 +15,18 @@ function asRecord<T = unknown>(value: unknown, fallback: Record<string, T> = {})
 
 function asNumber(value: unknown, fallback: number) {
   return typeof value === "number" && Number.isFinite(value) ? value : fallback;
+}
+
+function resolveBlackout(input: any, fallback: any) {
+  return Boolean(input?.blackout || input?.smartBlackout || fallback.blackout || fallback.smartBlackout || false);
+}
+
+function normalizeDmxOutputs(input: unknown, fallback: unknown) {
+  const source = asRecord<boolean>(input, asRecord<boolean>(fallback, {}));
+  return {
+    artNet: Boolean(source.artNet ?? true),
+    usbDmx: Boolean(source.usbDmx ?? false),
+  };
 }
 
 function normalizePlaylist(value: unknown) {
@@ -48,17 +63,39 @@ export function normalizeProjectState(
     migrations.push("Pads absents ou invalides remplaces par une liste vide.");
   }
 
+  const smartPads = normalizeSmartPads(input?.smartPads);
+  const midiMappings = migratePadMidiMappings(input?.midiMappings ?? fallback.midiMappings, smartPads);
+  const migratedGroups = migrateGroupState({
+    dmxGroups: input?.dmxGroups ?? fallback.dmxGroups,
+    groupLevels: asRecord<number>(input?.groupLevels, asRecord(fallback.groupLevels)),
+    groupMutes: asRecord<boolean>(input?.groupMutes, asRecord(fallback.groupMutes)),
+    groupColors: asRecord<string>(input?.groupColors, asRecord(fallback.groupColors)),
+    groupPresets: input?.groupPresets ?? fallback.groupPresets,
+  });
+  const blackoutActive = resolveBlackout(input, fallback);
+
   const normalized = {
     version: CURRENT_PROJECT_SCHEMA_VERSION,
     nodes: asArray(input?.nodes, asArray(fallback.nodes)),
     edges: asArray(input?.edges, asArray(fallback.edges)),
-    smartPads: asArray(input?.smartPads, []),
+    smartPads,
     smartZoneValues: asRecord(input?.smartZoneValues, asRecord(fallback.smartZoneValues)),
     smartZoneMappings: asRecord(input?.smartZoneMappings, asRecord(fallback.smartZoneMappings)),
-    smartWidgets: asArray(input?.smartWidgets, asArray(fallback.smartWidgets)),
+    smartWidgets: normalizeSmartWidgets(Array.isArray(input?.smartWidgets) ? input.smartWidgets : undefined),
     smartPadColumns: asNumber(input?.smartPadColumns, asNumber(fallback.smartPadColumns, 4)),
-    midiMappings: asRecord(input?.midiMappings, asRecord(fallback.midiMappings)),
-    dmxOutputs: asRecord(input?.dmxOutputs, asRecord(fallback.dmxOutputs, { qlcOsc: true, qlcWs: false, artNet: true, usbDmx: false })),
+    vjShaderMode: (["gradient","waves","strobe","laser","drone","pyro","gobo","prism"] as string[]).includes(input?.vjShaderMode) ? input.vjShaderMode : (["gradient","waves","strobe","laser","drone","pyro","gobo","prism"] as string[]).includes(fallback.vjShaderMode) ? fallback.vjShaderMode : "gradient",
+    vjShaderIntensity: asNumber(input?.vjShaderIntensity, asNumber(fallback.vjShaderIntensity, 0.72)),
+    projectionActive: Boolean(input?.projectionActive ?? fallback.projectionActive ?? false),
+    resolumeHost: typeof input?.resolumeHost === "string" ? input.resolumeHost : (typeof fallback.resolumeHost === "string" ? fallback.resolumeHost : "127.0.0.1"),
+    resolumePort: asNumber(input?.resolumePort, asNumber(fallback.resolumePort, 7000)),
+    resolumeLayer: asNumber(input?.resolumeLayer, asNumber(fallback.resolumeLayer, 1)),
+    resolumeClip: asNumber(input?.resolumeClip, asNumber(fallback.resolumeClip, 1)),
+    resolumeOpacity: asNumber(input?.resolumeOpacity, asNumber(fallback.resolumeOpacity, 1)),
+    activePadPage: asNumber(input?.activePadPage, asNumber(fallback.activePadPage, 0)),
+    smartPadViewMode: input?.smartPadViewMode === "midi" ? "midi" : "visual",
+    stagePlanHidden: asArray<string>(input?.stagePlanHidden, asArray(fallback.stagePlanHidden)).map(String),
+    midiMappings,
+    dmxOutputs: normalizeDmxOutputs(input?.dmxOutputs, fallback.dmxOutputs),
     networkState: {
       adapters: asArray(input?.networkState?.adapters, asArray(fallback.networkState?.adapters)),
       activeAdapter: input?.networkState?.activeAdapter ?? fallback.networkState?.activeAdapter ?? null,
@@ -77,12 +114,14 @@ export function normalizeProjectState(
     isPlaying: Boolean(input?.isPlaying ?? fallback.isPlaying ?? false),
     masterVolume: asNumber(input?.masterVolume, asNumber(fallback.masterVolume, 0.8)),
     masterDimmer: asNumber(input?.masterDimmer, asNumber(fallback.masterDimmer, 255)),
-    blackout: Boolean(input?.blackout ?? input?.smartBlackout ?? fallback.blackout ?? fallback.smartBlackout ?? false),
-    smartBlackout: Boolean(input?.smartBlackout ?? input?.blackout ?? fallback.smartBlackout ?? fallback.blackout ?? false),
+    blackout: blackoutActive,
+    smartBlackout: blackoutActive,
     audioSource: input?.audioSource === "mic" ? "mic" : "player",
-    groupLevels: asRecord<number>(input?.groupLevels, asRecord(fallback.groupLevels)),
-    groupMutes: asRecord<boolean>(input?.groupMutes, asRecord(fallback.groupMutes)),
-    groupColors: asRecord<string>(input?.groupColors, asRecord(fallback.groupColors)),
+    dmxGroups: migratedGroups.dmxGroups,
+    groupPresets: migratedGroups.groupPresets,
+    groupLevels: migratedGroups.groupLevels,
+    groupMutes: migratedGroups.groupMutes,
+    groupColors: migratedGroups.groupColors,
     showLock: Boolean(input?.showLock ?? fallback.showLock ?? false),
     laserArmed: Boolean(input?.laserArmed ?? fallback.laserArmed ?? false),
     pyroArmed: Boolean(input?.pyroArmed ?? fallback.pyroArmed ?? false),

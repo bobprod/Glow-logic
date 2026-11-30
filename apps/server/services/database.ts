@@ -1,10 +1,18 @@
 import Database from "better-sqlite3";
 import path from "path";
 
-// Local database file path
-const dbPath = path.resolve(__dirname, "../../glow_logic.db");
+// Local database file path. GLOW_DB_PATH overrides it (used by tests so they never touch the real database).
+const dbPath = process.env.GLOW_DB_PATH
+  ? path.resolve(process.env.GLOW_DB_PATH)
+  : path.resolve(__dirname, "../../glow_logic.db");
 const db = new Database(dbPath);
 export const getDatabasePath = () => dbPath;
+
+// Performance + safety pragmas — must be set before any DDL
+db.pragma("journal_mode = WAL");   // crash-safe, concurrent reads don't block writes
+db.pragma("synchronous = NORMAL"); // safe with WAL, faster than FULL
+db.pragma("foreign_keys = ON");    // enforce FK constraints
+db.pragma("busy_timeout = 5000");  // wait up to 5s instead of failing on SQLITE_BUSY
 
 // Initialize schema
 db.exec(`
@@ -29,7 +37,9 @@ db.exec(`
     total_channels INTEGER NOT NULL DEFAULT 0,
     notes TEXT,
     start_address INTEGER NOT NULL DEFAULT 1,
+    grid_position TEXT,
     modes TEXT,
+    category TEXT,
     created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
     updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
   );
@@ -83,7 +93,9 @@ for (const sql of [
   `UPDATE projects SET created_at = COALESCE(created_at, updated_at, CURRENT_TIMESTAMP)`,
   `CREATE UNIQUE INDEX IF NOT EXISTS idx_projects_name_unique ON projects(name)`,
   `ALTER TABLE fixtures ADD COLUMN start_address INTEGER NOT NULL DEFAULT 1`,
+  `ALTER TABLE fixtures ADD COLUMN grid_position TEXT`,
   `ALTER TABLE fixtures ADD COLUMN modes TEXT`,
+  `ALTER TABLE fixtures ADD COLUMN category TEXT`,
 ]) {
   try { db.exec(sql); } catch { /* colonne deja presente */ }
 }
@@ -145,17 +157,19 @@ export const saveProject = (name: string, data: any) => {
   const normalizedData = normalizeProjectData(data);
   const schemaVersion = Number(normalizedData.version || 1);
   const jsonData = JSON.stringify(normalizedData);
-  const existing = db.prepare("SELECT id FROM projects WHERE name = ? ORDER BY updated_at DESC, id DESC LIMIT 1").get(cleanName) as { id: number } | undefined;
-  if (existing) {
-    db.prepare(
-      "UPDATE projects SET data = ?, schema_version = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?",
-    ).run(jsonData, schemaVersion, existing.id);
-    return existing.id;
-  }
-  const result = db.prepare(
-    "INSERT INTO projects (name, data, schema_version, created_at, updated_at) VALUES (?, ?, ?, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)",
-  ).run(cleanName, jsonData, schemaVersion);
-  return Number(result.lastInsertRowid);
+  return db.transaction(() => {
+    const existing = db.prepare("SELECT id FROM projects WHERE name = ? ORDER BY updated_at DESC, id DESC LIMIT 1").get(cleanName) as { id: number } | undefined;
+    if (existing) {
+      db.prepare(
+        "UPDATE projects SET data = ?, schema_version = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?",
+      ).run(jsonData, schemaVersion, existing.id);
+      return existing.id;
+    }
+    const result = db.prepare(
+      "INSERT INTO projects (name, data, schema_version, created_at, updated_at) VALUES (?, ?, ?, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)",
+    ).run(cleanName, jsonData, schemaVersion);
+    return Number(result.lastInsertRowid);
+  })();
 };
 
 export const getProjects = (): ProjectListing[] => {
@@ -316,7 +330,9 @@ export interface FixtureRecord {
   total_channels: number;
   notes: string | null;
   start_address: number;
+  gridPosition: { x: number; y: number; z: number } | null;
   modes: FixtureMode[] | null;
+  category: string | null;
   created_at: string;
   updated_at: string;
 }
@@ -328,7 +344,26 @@ export interface FixtureListing {
   channels: DmxChannelRecord[];
   total_channels: number;
   start_address: number;
+  gridPosition: { x: number; y: number; z: number } | null;
+  category: string | null;
   updated_at: string;
+}
+
+function parseGridPosition(raw: unknown): { x: number; y: number; z: number } | null {
+  if (!raw || typeof raw !== "string") return null;
+  try {
+    const parsed = JSON.parse(raw) as { x?: unknown; y?: unknown; z?: unknown };
+    const x = typeof parsed.x === "number" && Number.isFinite(parsed.x) ? parsed.x : 50;
+    const y = typeof parsed.y === "number" && Number.isFinite(parsed.y) ? parsed.y : 50;
+    const z = typeof parsed.z === "number" && Number.isFinite(parsed.z) ? parsed.z : 0;
+    return {
+      x: Math.max(0, Math.min(100, x)),
+      y: Math.max(0, Math.min(100, y)),
+      z,
+    };
+  } catch {
+    return null;
+  }
 }
 
 
@@ -340,27 +375,31 @@ export const saveFixture = (
   id?: number,
   startAddress?: number,
   modes?: any[],
+  gridPosition?: { x: number; y: number; z?: number } | null,
+  category?: string | null,
 ): number => {
   const jsonChannels = JSON.stringify(channels);
   const jsonModes    = modes ? JSON.stringify(modes) : null;
+  const jsonGrid     = gridPosition ? JSON.stringify(gridPosition) : null;
   const total        = channels.length;
   const addr         = startAddress ?? 1;
+  const cat          = category ?? null;
 
   if (id) {
     db.prepare(
-      "UPDATE fixtures SET name=?, manufacturer=?, channels=?, total_channels=?, notes=?, start_address=?, modes=?, updated_at=CURRENT_TIMESTAMP WHERE id=?",
-    ).run(name, manufacturer ?? null, jsonChannels, total, notes ?? null, addr, jsonModes, id);
+      "UPDATE fixtures SET name=?, manufacturer=?, channels=?, total_channels=?, notes=?, start_address=?, modes=?, grid_position=COALESCE(?, grid_position), category=COALESCE(?, category), updated_at=CURRENT_TIMESTAMP WHERE id=?",
+    ).run(name, manufacturer ?? null, jsonChannels, total, notes ?? null, addr, jsonModes, jsonGrid, cat, id);
     return id;
   }
   const result = db.prepare(
-    "INSERT INTO fixtures (name, manufacturer, channels, total_channels, notes, start_address, modes) VALUES (?, ?, ?, ?, ?, ?, ?)",
-  ).run(name, manufacturer ?? null, jsonChannels, total, notes ?? null, addr, jsonModes);
+    "INSERT INTO fixtures (name, manufacturer, channels, total_channels, notes, start_address, modes, grid_position, category) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+  ).run(name, manufacturer ?? null, jsonChannels, total, notes ?? null, addr, jsonModes, jsonGrid, cat);
   return Number(result.lastInsertRowid);
 };
 
 export const getFixtures = (): FixtureListing[] => {
   const rows = db.prepare(
-    "SELECT id, name, manufacturer, channels, total_channels, start_address, updated_at FROM fixtures ORDER BY updated_at DESC",
+    "SELECT id, name, manufacturer, channels, total_channels, start_address, grid_position, category, updated_at FROM fixtures ORDER BY updated_at DESC",
   ).all() as any[];
   return rows.map(r => {
     try {
@@ -368,6 +407,8 @@ export const getFixtures = (): FixtureListing[] => {
     } catch {
       r.channels = [];
     }
+    r.gridPosition = parseGridPosition(r.grid_position);
+    delete r.grid_position;
     return r;
   }) as FixtureListing[];
 };
@@ -377,6 +418,8 @@ export const getFixtureById = (id: number): FixtureRecord | null => {
   if (!row) return null;
   row.channels = JSON.parse(row.channels);
   row.modes    = row.modes ? JSON.parse(row.modes) : null;
+  row.gridPosition = parseGridPosition(row.grid_position);
+  delete row.grid_position;
   return row as FixtureRecord;
 };
 

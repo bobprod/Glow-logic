@@ -1,3 +1,5 @@
+import type { FixtureCategoryId } from "../lib/fixtureCategories";
+
 export type DmxChannelType =
   | "dimmer"
   | "pan"
@@ -62,6 +64,9 @@ export interface PatchedFixture {
   totalChannels?: number;
   color?: string;
   nodeType?: string;
+  // Famille d'équipement (lyre/laser/fumigène…) — cf. lib/fixtureCategories.
+  // Optionnel : absent = catégorie à inférer/non renseignée (rétro-compatible).
+  category?: FixtureCategoryId;
   channels: DmxChannel[];
 }
 
@@ -97,10 +102,26 @@ export interface TimelineProject {
 }
 
 export type DmxOutputsConfig = {
-  qlcOsc: boolean;
-  qlcWs: boolean;
   artNet: boolean;
   usbDmx: boolean;
+};
+
+export type DmxOutputId = "python" | "artNet" | "usbDmx";
+
+export type DmxOutputHealthState = "ok" | "degraded" | "error" | "off";
+
+export type DmxOutputState = {
+  enabled: boolean;
+  state: DmxOutputHealthState;
+  lastOkAt: number | null;
+  lastErrorAt: number | null;
+  lastErrorMessage: string | null;
+  errorCount: number;
+};
+
+export type DmxOutputHealthSnapshot = {
+  outputs: Record<DmxOutputId, DmxOutputState>;
+  at: number;
 };
 
 export type NetworkState = {

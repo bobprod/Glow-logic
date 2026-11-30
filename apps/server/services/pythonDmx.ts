@@ -10,19 +10,26 @@ import { EventEmitter } from "events";
 
 const BRIDGE_SCRIPT = path.join(__dirname, "..", "dmx_bridge.py");
 export const DEFAULT_PYTHON_DMX_PORT = "COM5";
+const RETRY_MIN_MS = 3_000;
+const RETRY_MAX_MS = 60_000;
 
 export class PythonDmxBridge extends EventEmitter {
   private proc:      ChildProcess | null = null;
   private ready      = false;
   private portPath   = DEFAULT_PYTHON_DMX_PORT;
   private retryTimer: NodeJS.Timeout | null = null;
+  private stopped    = false;
+  private retryDelayMs = RETRY_MIN_MS;
 
   start(port = DEFAULT_PYTHON_DMX_PORT): void {
     this.portPath = port;
+    this.stopped = false;
+    this.retryDelayMs = RETRY_MIN_MS;
     this.launch();
   }
 
   stop(): void {
+    this.stopped = true;
     if (this.retryTimer) { clearTimeout(this.retryTimer); this.retryTimer = null; }
     if (this.proc) {
       this.send({ cmd: "quit" });
@@ -68,6 +75,7 @@ export class PythonDmxBridge extends EventEmitter {
           const msg = JSON.parse(line);
           if (msg.status === "ready") {
             this.ready = true;
+            this.retryDelayMs = RETRY_MIN_MS;
             console.log(`✅ [Python DMX] Bridge prêt sur ${this.portPath} — DMX flows !`);
             this.emit("ready");
           }
@@ -89,23 +97,34 @@ export class PythonDmxBridge extends EventEmitter {
     });
 
     proc.on("exit", (code) => {
+      // Un processus déjà remplacé (launch() l'a tué) ne doit ni toucher l'état ni
+      // programmer une relance : sinon deux boucles de relance se disputent le port.
+      if (this.proc !== proc) return;
       this.ready = false;
       this.proc  = null;
-      console.warn(`⚠️  [Python DMX] Bridge arrêté (code ${code}) — relance dans 3s`);
+      if (this.stopped) return;
+      console.warn(`⚠️  [Python DMX] Bridge arrêté (code ${code}) — relance dans ${Math.round(this.retryDelayMs / 1000)}s`);
       if (code !== 0 && code !== null) {
         require("./anomalyDetector").addAnomaly("PythonDMX", `Le pont Python s'est arrêté avec le code ${code}`, "warning");
       }
-      this.retryTimer = setTimeout(() => this.launch(), 3000);
+      this.scheduleRetry();
     });
 
     proc.on("error", (err) => {
       console.error(`❌ [Python DMX] Spawn error: ${err.message}`);
       require("./anomalyDetector").addAnomaly("PythonDMX", `Échec du lancement du pont Python : ${err.message}`, "error");
       this.ready = false;
-      this.retryTimer = setTimeout(() => this.launch(), 3000);
+      if (!this.stopped) this.scheduleRetry();
     });
 
     this.proc = proc;
+  }
+
+  /** Exponential backoff (3s → 60s) so an absent COM port cannot flood the logs. */
+  private scheduleRetry(): void {
+    if (this.retryTimer) clearTimeout(this.retryTimer);
+    this.retryTimer = setTimeout(() => this.launch(), this.retryDelayMs);
+    this.retryDelayMs = Math.min(this.retryDelayMs * 2, RETRY_MAX_MS);
   }
 
   private send(obj: object): void {

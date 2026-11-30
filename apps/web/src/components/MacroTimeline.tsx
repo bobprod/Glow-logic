@@ -1,32 +1,34 @@
 "use client";
 
 import React, { useState, useEffect, useRef, useCallback } from 'react';
-import { Play, Pause, SkipBack, SkipForward, Terminal, Trash2, X, ZoomIn, ZoomOut, Flag, Plus, SlidersHorizontal } from 'lucide-react';
+import { Box, Maximize2, Play, Pause, SkipBack, SkipForward, Trash2, X, ZoomIn, ZoomOut, Flag, Plus, SlidersHorizontal, GripHorizontal, Magnet, Music, Crosshair, ChevronDown, ChevronRight } from 'lucide-react';
 import { socket } from '../lib/socket';
 import { dmxEngine } from '../lib/dmxEngine';
+import { showAudioEngine } from '../lib/ShowAudioEngine';
+import { startCrossfade, isContinuousChannel, type CrossfadeTarget } from '../lib/crossfadeEngine';
 import useStore from '../store/useStore';
-import { AutomationChannelType, AutomationTrack, TimelineClip } from '../store/slices/timelineSlice';
+import { AutomationChannelType, AutomationEasing, AutomationTrack, CueMarker, TimelineClip } from '../store/slices/timelineSlice';
+import WaveformView from './timeline/WaveformView';
 import SceneClipPanel from './timeline/SceneClipPanel';
 import CueClipPanel from './timeline/CueClipPanel';
 import ChaserTrackPanel from './timeline/ChaserTrackPanel';
+import Visualizer from './smart/Visualizer';
+import type { AiInspectorLogType } from '../store/slices/uiSlice';
 
 // ─── Types ────────────────────────────────────────────────────
-type LogEntry = { id: number; type: 'sys' | 'ai' | 'warn' | 'osc' | 'info'; text: string };
+export type TimelineInspectorLogEntry = { id: number; type: 'sys' | 'ai' | 'warn' | 'osc' | 'info'; text: string };
 
-const INIT_LOGS: LogEntry[] = [
-    { id: 1, type: 'sys',  text: '[SYS] Art-Net Broadcast OK (Uni 1)' },
-    { id: 2, type: 'ai',   text: '[AI] Drop in 4 beats. Queuing Scene "MAIN DROP STROBE".' },
-    { id: 3, type: 'warn', text: '[WARN] Fixture "Moving Head 2" missed RDM ping.' },
-    { id: 4, type: 'osc',  text: '[OSC] /qlc/button/1/2 1.0 → 127.0.0.1:7700' },
-];
+export const TIMELINE_INSPECTOR_INIT_LOGS: TimelineInspectorLogEntry[] = [];
 
-const LOG_COLOR: Record<LogEntry['type'], string> = {
+export const TIMELINE_INSPECTOR_LOG_COLOR: Record<TimelineInspectorLogEntry['type'], string> = {
     sys: 'text-green-400', ai: 'text-cyan-400', warn: 'text-yellow-400',
     osc: 'text-slate-400', info: 'text-blue-400',
 };
 
-const TRACKS = ['lights', 'visuals', 'fx'] as const;
-const TRACK_LABELS: Record<string, string> = { lights: 'LIGHTS', visuals: 'VISUALS', fx: 'FX (LASER)' };
+type TimelineTrackId = TimelineClip['track'];
+
+const TRACKS: TimelineTrackId[] = ['lights', 'visuals', 'fx'];
+const TRACK_LABELS: Record<TimelineTrackId, string> = { lights: 'LIGHTS', visuals: 'VISUALS', fx: 'FX (LASER)' };
 
 const CLIP_COLORS = [
     { color: 'bg-cyan-500',   text: 'text-cyan-300' },
@@ -42,6 +44,7 @@ const MARKER_COLORS = ['#22d3ee', '#f43f5e', '#a78bfa', '#4ade80', '#fb923c', '#
 const AUTOMATION_COLORS = ['#22d3ee', '#a78bfa', '#4ade80', '#f43f5e', '#fb923c', '#38bdf8'];
 const AUTOMATION_TYPES: AutomationChannelType[] = ['dimmer', 'pan', 'tilt', 'red', 'green', 'blue', 'strobe', 'color', 'custom'];
 const TRACK_LABEL_WIDTH_PX = 56;
+const LANE_H = 36;
 
 // ─── Helpers ─────────────────────────────────────────────────
 function formatTime(ms: number): string {
@@ -52,8 +55,29 @@ function formatTime(ms: number): string {
     return `${min}:${sec}.${msFmt}`;
 }
 
+function parseTimeInput(value: string): number | null {
+    const normalized = value.trim().replace(',', '.');
+    if (!normalized) return null;
+    if (!normalized.includes(':')) {
+        const seconds = Number(normalized);
+        return Number.isFinite(seconds) ? Math.max(0, seconds * 1000) : null;
+    }
+    const [minRaw, secRaw = '0'] = normalized.split(':');
+    const minutes = Number(minRaw);
+    const seconds = Number(secRaw);
+    if (!Number.isFinite(minutes) || !Number.isFinite(seconds)) return null;
+    return Math.max(0, (minutes * 60 + seconds) * 1000);
+}
 function clampDmx(value: number) {
     return Math.max(0, Math.min(255, Math.round(value)));
+}
+
+function applyEasing(t: number, easing: AutomationEasing = 'linear') {
+    if (easing === 'hold') return 0;
+    if (easing === 'easeIn') return t * t;
+    if (easing === 'easeOut') return 1 - (1 - t) * (1 - t);
+    if (easing === 'easeInOut') return t < 0.5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2;
+    return t;
 }
 
 function getAutomationValueAtTime(track: AutomationTrack, timeMs: number): number | null {
@@ -69,7 +93,8 @@ function getAutomationValueAtTime(track: AutomationTrack, timeMs: number): numbe
         if (timeMs >= a.timeMs && timeMs <= b.timeMs) {
             const span = Math.max(1, b.timeMs - a.timeMs);
             const t = (timeMs - a.timeMs) / span;
-            return clampDmx(a.value + (b.value - a.value) * t);
+            const eased = applyEasing(t, a.easing ?? 'linear');
+            return clampDmx(a.value + (b.value - a.value) * eased);
         }
     }
 
@@ -78,7 +103,7 @@ function getAutomationValueAtTime(track: AutomationTrack, timeMs: number): numbe
 
 // ─── New Clip Modal ───────────────────────────────────────────
 function NewClipModal({ track, startTime, onConfirm, onCancel }: {
-    track: string; startTime: number;
+    track: TimelineTrackId; startTime: number;
     onConfirm: (name: string, color: string, textColor: string) => void;
     onCancel: () => void;
 }) {
@@ -171,13 +196,38 @@ function NewMarkerModal({ time, onConfirm, onCancel }: {
     );
 }
 
+/**
+ * Resolve the DMX channel *type* (dimmer, pan, gobo…) for an absolute
+ * universe/channel pair from the patched fixtures. Used to decide if a
+ * crossfade should interpolate (continuous) or snap (discrete).
+ * Returns undefined when no fixture covers that channel (=> continuous by default).
+ */
+function resolveType(fixtures: any[] | undefined, universe: number, channel: number): string | undefined {
+    if (!Array.isArray(fixtures)) return undefined;
+    for (const fixture of fixtures) {
+        const fxUniverse = Number(fixture?.universe ?? 1);
+        if (fxUniverse !== universe) continue;
+        const start = Number(fixture?.startAddress ?? fixture?.start_address ?? 1);
+        const fixtureChannels = Array.isArray(fixture?.channels) ? fixture.channels : [];
+        for (const ch of fixtureChannels) {
+            const offset = Number(ch?.channel ?? 1);
+            if (start + offset - 1 === channel) {
+                return ch?.type != null ? String(ch.type) : undefined;
+            }
+        }
+    }
+    return undefined;
+}
+
 // ─── Main Component ───────────────────────────────────────────
 export default function MacroTimeline() {
     const {
         isTimelineVisible,
         clips, duration, zoom,
         addClip, updateClip, deleteClip,
-        markers, addMarker, deleteMarker,
+        markers, addMarker, updateMarker, deleteMarker,
+        addMarkers, moveMarkers, deleteMarkers,
+        markerClipboard, setMarkerClipboard,
         automationTracks,
         addAutomationTrack,
         updateAutomationTrack,
@@ -186,13 +236,34 @@ export default function MacroTimeline() {
         updateAutomationKeyframe,
         deleteAutomationKeyframe,
         setDuration, setZoom,
+        automationRecArmed,
+        recTargetFixtureId,
+        timelinePlaying,
+        setTimelinePlaybackState,
+        setProView,
         smartPads,
         addToast,
+        addAiInspectorLog,
+        timelineHeight,
+        setTimelineHeight,
+        snapEnabled,
+        setSnapEnabled,
+        bpmGridVisible,
+        setBpmGridVisible,
+        bpm,
+        setBpm,
+        fixtures,
     } = useStore();
 
     // Playback
     const [isPlaying, setIsPlaying] = useState(false);
     const [elapsed, setElapsed] = useState(0);
+
+    // Master audio track (timeline audio clock) — ADDITIF. Pas de piste => horloge delta.
+    const [audioTrackName, setAudioTrackName] = useState<string | null>(null);
+    const audioObjectUrlRef = useRef<string | null>(null);
+    // Copie en state de l'URL pour l'affichage (lire une ref pendant le rendu est interdit).
+    const [audioObjectUrl, setAudioObjectUrl] = useState<string | null>(null);
 
     // Loop region
     const [loopStart, setLoopStart] = useState<number | null>(null);
@@ -205,6 +276,10 @@ export default function MacroTimeline() {
     const [selectedAutomationTrackId, setSelectedAutomationTrackId] = useState<string | null>(null);
     const [selectedKeyframe, setSelectedKeyframe] = useState<{ trackId: string; keyframeId: string } | null>(null);
     const [draggingKeyframe, setDraggingKeyframe] = useState<{ trackId: string; keyframeId: string } | null>(null);
+    const [keyframeMenu, setKeyframeMenu] = useState<{ trackId: string; keyframeId: string; x: number; y: number } | null>(null);
+    const [markerEditor, setMarkerEditor] = useState<{ id: string; x: number; y: number } | null>(null);
+    const [expandedTrackId, setExpandedTrackId] = useState<string | null>(null);
+    const [followPlayhead, setFollowPlayhead] = useState(true);
 
     // Drag / Resize
     const [draggedClipId, setDraggedClipId] = useState<string | null>(null);
@@ -212,21 +287,48 @@ export default function MacroTimeline() {
     const [resizingClipId, setResizingClipId] = useState<string | null>(null);
 
     // Ruler interaction
-    const [rulerDragMode, setRulerDragMode] = useState<'playhead' | 'loop' | null>(null);
+    const [rulerDragMode, setRulerDragMode] = useState<'playhead' | 'loop' | 'box' | null>(null);
     const [loopAnchorMs, setLoopAnchorMs] = useState(0);
+    const [draggingMarkerId, setDraggingMarkerId] = useState<string | null>(null);
+
+    // ── Group marker editing (A4 — additif) ──
+    // selectedMarkerIds : sélection de groupe locale. Vide => comportement single inchangé.
+    const [selectedMarkerIds, setSelectedMarkerIds] = useState<Set<string>>(new Set());
+    // markerClipboard + setMarkerClipboard viennent DU STORE (timelineSlice, B5) afin de
+    // SURVIVRE au changement de morceau (loadActiveTimeline ne touche pas markerClipboard).
+    // L'ancien state local A4 est remplacé : la copie/colle reste identique, mais le presse-papier
+    // persiste désormais après un switch de song.
+    // Box-select (Ctrl/Cmd+drag sur règle, zone vide) : intervalle de temps en ms.
+    const [markerBox, setMarkerBox] = useState<{ startMs: number; currentMs: number } | null>(null);
+    // Drag de groupe : ancre = id tiré + temps initial, et flag duplication.
+    const groupDragRef = useRef<{ anchorId: string; anchorStartMs: number; ids: string[]; duplicate: boolean; dupIds: string[] | null; lastDelta: number } | null>(null);
+    const [markerGroupDragActive, setMarkerGroupDragActive] = useState(false);
+
+
+    // Resize handle
+    const [isResizingPanel, setIsResizingPanel] = useState(false);
+    const [tracksBodyWidth, setTracksBodyWidth] = useState(800);
+    const resizeStartY = useRef(0);
+    const resizeStartH = useRef(288);
 
     // Modals
-    const [newClipPending, setNewClipPending] = useState<{ track: string; startTime: number } | null>(null);
+    const [newClipPending, setNewClipPending] = useState<{ track: TimelineTrackId; startTime: number } | null>(null);
     const [newMarkerPending, setNewMarkerPending] = useState<number | null>(null);
-    const [arrangementTab, setArrangementTab] = useState<'inspector' | 'scenes' | 'cues' | 'chasers' | 'automations'>('inspector');
+    // Onglets regroupés : "blocs" = blocs réutilisables (scènes statiques +
+    // chasers animés, même famille) ; "cues" = structure/séquence du show
+    // (niveau différent, gardé à part) ; automations/visualizer = modes d'affichage.
+    const [arrangementTab, setArrangementTab] = useState<'blocs' | 'cues' | 'automations' | 'visualizer'>('blocs');
+    // Sous-vue de l'onglet "Blocs" : un seul panneau à la fois (Scènes OU Chasers)
+    // pour éviter un scroll trop chargé.
+    const [blocsView, setBlocsView] = useState<'scenes' | 'chasers'>('scenes');
 
     // Refs
     const tracksBodyRef = useRef<HTMLDivElement>(null); // zone tracks (sans labels)
     const rulerRef = useRef<HTMLDivElement>(null);
-    const logEndRef = useRef<HTMLDivElement>(null);
-    const intervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
-    const logCountRef = useRef(100);
-    const [logs, setLogs] = useState<LogEntry[]>(INIT_LOGS);
+    const rafRef = useRef<number | null>(null);
+    const lastTickRef = useRef<number>(0);
+    const keyframeLaneTopRef = useRef(0);
+    const tapTimesRef = useRef<number[]>([]);
 
     // Zoom window: viewDuration = how many ms are visible
     const viewDuration = duration / zoom;
@@ -238,6 +340,44 @@ export default function MacroTimeline() {
     const pxToMs = useCallback((px: number, containerWidth: number) =>
         viewStart + (px / containerWidth) * viewDuration,
         [viewStart, viewDuration]);
+    // Snap helper
+    const snapMs = useCallback((ms: number) => {
+        if (!snapEnabled) return ms;
+        const beatMs = bpm > 0 && bpmGridVisible ? 60000 / bpm : 0;
+        const gridRes = viewDuration <= 30000 ? 100 : viewDuration <= 120000 ? 500 : 1000;
+        const snapRes = beatMs > 0 ? beatMs : gridRes;
+        return Math.round(ms / snapRes) * snapRes;
+    }, [snapEnabled, bpm, bpmGridVisible, viewDuration]);
+
+    // Panel resize handlers
+    const handlePanelResizeStart = useCallback((e: React.MouseEvent) => {
+        e.preventDefault();
+        setIsResizingPanel(true);
+        resizeStartY.current = e.clientY;
+        resizeStartH.current = timelineHeight;
+    }, [timelineHeight]);
+
+    useEffect(() => {
+        if (!isResizingPanel) return;
+        const onMove = (e: MouseEvent) => {
+            const delta = resizeStartY.current - e.clientY;
+            setTimelineHeight(resizeStartH.current + delta);
+        };
+        const onUp = () => setIsResizingPanel(false);
+        window.addEventListener('mousemove', onMove);
+        window.addEventListener('mouseup', onUp);
+        return () => { window.removeEventListener('mousemove', onMove); window.removeEventListener('mouseup', onUp); };
+    }, [isResizingPanel, setTimelineHeight]);
+    useEffect(() => {
+        const element = tracksBodyRef.current;
+        if (!element) return;
+        const updateWidth = () => setTracksBodyWidth(element.clientWidth || 800);
+        updateWidth();
+        const observer = new ResizeObserver(updateWidth);
+        observer.observe(element);
+        return () => observer.disconnect();
+    }, [timelineHeight]);
+
     const selectedAutomationTrack = automationTracks.find(track => track.id === selectedAutomationTrackId)
         ?? (selectedKeyframe ? automationTracks.find(track => track.id === selectedKeyframe.trackId) : null)
         ?? automationTracks[0]
@@ -246,39 +386,73 @@ export default function MacroTimeline() {
         ? automationTracks.find(track => track.id === selectedKeyframe.trackId)?.keyframes.find(keyframe => keyframe.id === selectedKeyframe.keyframeId) ?? null
         : null;
 
-    // ── Timer ──────────────────────────────────────────────────
     useEffect(() => {
-        if (isPlaying) {
-            intervalRef.current = setInterval(() => {
+        if (timelinePlaying !== isPlaying) {
+            setIsPlaying(timelinePlaying);
+        }
+    }, [isPlaying, timelinePlaying]);
+
+    useEffect(() => {
+        setTimelinePlaybackState(useStore.getState().timelinePlaying, elapsed);
+    }, [elapsed, setTimelinePlaybackState]);
+
+    // -- Timer (requestAnimationFrame, drift-free) ----------------
+    useEffect(() => {
+        if (!isPlaying) {
+            if (rafRef.current !== null) {
+                cancelAnimationFrame(rafRef.current);
+                rafRef.current = null;
+            }
+            return;
+        }
+        lastTickRef.current = performance.now();
+        const loop = (now: number) => {
+            const delta = now - lastTickRef.current;
+            lastTickRef.current = now;
+            // Horloge maitre = position audio quand une piste joue ; sinon delta RAF.
+            if (showAudioEngine.hasTrack() && showAudioEngine.isTrackPlaying()) {
+                const audioMs = showAudioEngine.getAudioPositionMs();
+                setElapsed(() => {
+                    if (isLoopEnabled && loopStart !== null && loopEnd !== null && audioMs >= loopEnd) {
+                        // Boucle : on reseek l'audio (qui pilote l'horloge) au point de depart.
+                        showAudioEngine.seekTrack(loopStart);
+                        return loopStart;
+                    }
+                    return audioMs > duration ? duration : audioMs;
+                });
+            } else {
                 setElapsed(prev => {
-                    const next = prev + 50;
+                    const next = prev + delta;
                     if (isLoopEnabled && loopStart !== null && loopEnd !== null && next >= loopEnd) return loopStart;
                     return next > duration ? duration : next;
                 });
-            }, 50);
-        } else {
-            if (intervalRef.current) clearInterval(intervalRef.current);
-        }
-        return () => { if (intervalRef.current) clearInterval(intervalRef.current); };
+            }
+            rafRef.current = requestAnimationFrame(loop);
+        };
+        rafRef.current = requestAnimationFrame(loop);
+        return () => {
+            if (rafRef.current !== null) {
+                cancelAnimationFrame(rafRef.current);
+                rafRef.current = null;
+            }
+        };
     }, [isPlaying, duration, isLoopEnabled, loopStart, loopEnd]);
 
-    // Auto-scroll playhead into view
+    // Auto-scroll playhead into view (only when follow is on)
     useEffect(() => {
+        if (!followPlayhead) return;
         if (elapsed < viewStart || elapsed > viewEnd) {
             setViewStart(Math.max(0, Math.min(elapsed, duration - viewDuration)));
         }
-    }, [duration, elapsed, viewDuration, viewEnd, viewStart]);
+    }, [followPlayhead, duration, elapsed, viewDuration, viewEnd, viewStart]);
 
     // ── AI Inspector ───────────────────────────────────────────
     useEffect(() => {
         if (!socket) return;
-        const addLog = (type: LogEntry['type'], text: string) => {
-            logCountRef.current += 1;
-            setLogs(prev => [...prev.slice(-49), { id: logCountRef.current, type, text }]);
-        };
+        const addLog = (type: AiInspectorLogType, text: string) => addAiInspectorLog(type, text);
         socket.on('connect', () => addLog('sys', '[SYS] Socket.IO connecté.'));
         socket.on('disconnect', () => addLog('warn', '[WARN] Déconnecté du backend.'));
-        socket.on('timeline_log', (data: { type: LogEntry['type']; text: string }) => {
+        socket.on('timeline_log', (data: { type: AiInspectorLogType; text: string }) => {
             addLog(data.type || 'info', data.text);
         });
         return () => {
@@ -286,9 +460,7 @@ export default function MacroTimeline() {
             socket?.off('disconnect');
             socket?.off('timeline_log');
         };
-    }, []);
-
-    useEffect(() => { logEndRef.current?.scrollIntoView({ behavior: 'smooth' }); }, [logs]);
+    }, [addAiInspectorLog]);
 
     // Sync playback playhead with DMX scenes
     const activeWidgetsRef = useRef<Set<string>>(new Set());
@@ -332,6 +504,13 @@ export default function MacroTimeline() {
             }
         });
 
+
+        const sameSet = (a: Set<string>, b: Set<string>) =>
+            a.size === b.size && [...a].every((item) => b.has(item));
+        if (sameSet(newActiveKeys, activeWidgetsRef.current) &&
+            sameSet(newActiveDmxClipIds, activeDmxClipsRef.current)) {
+            return;
+        }
         // Create a lookup map for clip names to make logging nice
         const clipNameMap: Record<string, string> = {};
         clips.forEach((c) => {
@@ -376,22 +555,79 @@ export default function MacroTimeline() {
             if (activeDmxClipsRef.current.has(clipId)) return;
             const clip = clips.find((candidate) => candidate.id === clipId);
             if (!clip?.dmxCommands?.length) return;
-            clip.dmxCommands.forEach((command) => {
-                dmxEngine.setChannel(command.universe, command.channel, command.value, { source: 'timeline' });
-            });
+            // Masking A2: absent enabledChannels => all channels; [] => none.
+            const mask = clip.enabledChannels;
+            const commands = mask
+                ? clip.dmxCommands.filter((command) => mask.includes(command.channel))
+                : clip.dmxCommands;
+            // Crossfade A3: build targets, continuity resolved from the patched fixtures.
+            const targets: CrossfadeTarget[] = commands.map((command) => ({
+                universe: command.universe,
+                channel: command.channel,
+                value: command.value,
+                continuous: isContinuousChannel(resolveType(fixtures, command.universe, command.channel)),
+            }));
+            // fadeSeconds absent/0 => durationMs 0 => instant application (= current behaviour).
+            startCrossfade(targets, (clip.fadeSeconds ?? 0) * 1000, { source: 'timeline' });
             socket.emit('timeline_log', {
                 type: 'sys',
-                text: `[Timeline] Clip DMX "${clip.name}" (${clip.dmxCommands.length} canaux)`,
+                text: `[Timeline] Clip DMX "${clip.name}" (${commands.length} canaux)`,
             });
         });
 
         activeWidgetsRef.current = newActiveKeys;
         activeDmxClipsRef.current = newActiveDmxClipIds;
-    }, [elapsed, clips, isPlaying, automationTracks]);
+    }, [elapsed, clips, isPlaying, automationTracks, fixtures]);
+
+    // ── Group MARKER keyboard shortcuts (A4) — prioritaire si markers selectionnes ──
+    useEffect(() => {
+        const handler = (e: KeyboardEvent) => {
+            const tag = (document.activeElement as HTMLElement)?.tagName;
+            if (tag === 'INPUT' || tag === 'TEXTAREA') return;
+            // Echap : deselection (toujours dispo des qu'il y a une selection).
+            if (e.key === 'Escape' && selectedMarkerIds.size > 0) {
+                setSelectedMarkerIds(new Set());
+                return;
+            }
+            if (selectedMarkerIds.size === 0) return;
+            const ids = Array.from(selectedMarkerIds);
+            // Suppr / Backspace => deleteMarkers (1 undo).
+            if (e.key === 'Delete' || e.key === 'Backspace') {
+                e.preventDefault();
+                deleteMarkers(ids);
+                setSelectedMarkerIds(new Set());
+                return;
+            }
+            // Ctrl/Cmd+C => copie des marqueurs selectionnes.
+            if ((e.ctrlKey || e.metaKey) && (e.key === 'c' || e.key === 'C')) {
+                e.preventDefault();
+                setMarkerClipboard(markers.filter((m) => selectedMarkerIds.has(m.id)));
+                return;
+            }
+            // Ctrl/Cmd+V => colle au playhead (offsets relatifs au 1er), 1 undo via addMarkers.
+            if ((e.ctrlKey || e.metaKey) && (e.key === 'v' || e.key === 'V')) {
+                if (markerClipboard.length === 0) return;
+                e.preventDefault();
+                const minTime = Math.min(...markerClipboard.map((m) => m.time));
+                const stamp = Date.now();
+                const pasted = markerClipboard.map((m, i) => ({
+                    ...m,
+                    id: `mkr-${stamp}-${i}-${Math.random().toString(36).slice(2, 6)}`,
+                    time: Math.max(0, Math.min(m.time - minTime + elapsed, duration)),
+                }));
+                addMarkers(pasted);
+                setSelectedMarkerIds(new Set(pasted.map((m) => m.id)));
+            }
+        };
+        window.addEventListener('keydown', handler);
+        return () => window.removeEventListener('keydown', handler);
+    }, [selectedMarkerIds, markerClipboard, markers, deleteMarkers, addMarkers, elapsed, duration]);
 
     // ── Multi-select keyboard shortcuts ────────────────────────
     useEffect(() => {
         const handler = (e: KeyboardEvent) => {
+            // Si des marqueurs sont selectionnes, ils ont la priorite (handler dedie ci-dessus).
+            if (selectedMarkerIds.size > 0) return;
             if (selectedClipIds.length === 0 && clipboard.length === 0) return;
             const tag = (document.activeElement as HTMLElement)?.tagName;
             if (tag === 'INPUT' || tag === 'TEXTAREA') return;
@@ -416,27 +652,135 @@ export default function MacroTimeline() {
         };
         window.addEventListener('keydown', handler);
         return () => window.removeEventListener('keydown', handler);
-    }, [selectedClipIds, clipboard, clips, deleteClip, addClip, elapsed]);
+    }, [selectedClipIds, clipboard, clips, deleteClip, addClip, elapsed, selectedMarkerIds]);
 
     // ── Playback helpers ───────────────────────────────────────
-    const handlePlayPause = useCallback(() => setIsPlaying(p => !p), []);
-    const handleSkipBack = useCallback(() => { setElapsed(0); setIsPlaying(false); }, []);
-    const handleSkipForward = useCallback(() => setElapsed(p => Math.min(p + 10000, duration)), [duration]);
+    const handlePlayPause = useCallback(() => {
+        const next = !isPlaying;
+        if (showAudioEngine.hasTrack()) {
+            if (next) {
+                // Cale l'audio sur le playhead courant avant de lancer.
+                showAudioEngine.seekTrack(elapsed);
+                showAudioEngine.playTrack();
+            } else {
+                showAudioEngine.pauseTrack();
+            }
+        }
+        setIsPlaying(next);
+        setTimelinePlaybackState(next, elapsed);
+    }, [elapsed, isPlaying, setTimelinePlaybackState]);
+    const handleSkipBack = useCallback(() => {
+        setElapsed(0);
+        if (showAudioEngine.hasTrack()) {
+            showAudioEngine.pauseTrack();
+            showAudioEngine.seekTrack(0);
+        }
+        setIsPlaying(false);
+        setTimelinePlaybackState(false, 0);
+    }, [setTimelinePlaybackState]);
+    const handleSkipForward = useCallback(() => {
+        const next = Math.min(elapsed + 10000, duration);
+        setElapsed(next);
+        if (showAudioEngine.hasTrack()) showAudioEngine.seekTrack(next);
+        setTimelinePlaybackState(useStore.getState().timelinePlaying, next);
+    }, [duration, elapsed, setTimelinePlaybackState]);
 
-    // ── Zoom (scroll wheel) ────────────────────────────────────
+    // ── Master audio track (timeline clock) ────────────────────
+    const handleLoadAudio = useCallback(() => {
+        const input = document.createElement('input');
+        input.type = 'file';
+        input.accept = 'audio/*';
+        input.onchange = () => {
+            const file = input.files?.[0];
+            if (!file) return;
+            // Révoque l'objectURL précédent éventuel.
+            if (audioObjectUrlRef.current) {
+                try { URL.revokeObjectURL(audioObjectUrlRef.current); } catch { /* noop */ }
+                audioObjectUrlRef.current = null;
+                setAudioObjectUrl(null);
+            }
+            const url = URL.createObjectURL(file);
+            audioObjectUrlRef.current = url;
+            setAudioObjectUrl(url);
+            showAudioEngine.loadTrack(url).then(() => {
+                if (showAudioEngine.hasTrack()) {
+                    setAudioTrackName(file.name);
+                    // Caler la timeline + l'audio sur le playhead courant.
+                    showAudioEngine.seekTrack(elapsed);
+                    const durMs = showAudioEngine.getAudioDurationMs();
+                    if (durMs > 0) setDuration(durMs);
+                } else {
+                    // Load échoué : on nettoie, comportement = pas de piste.
+                    if (audioObjectUrlRef.current) {
+                        try { URL.revokeObjectURL(audioObjectUrlRef.current); } catch { /* noop */ }
+                        audioObjectUrlRef.current = null;
+                    }
+                    setAudioObjectUrl(null);
+                    setAudioTrackName(null);
+                    addToast?.({
+                        type: 'error',
+                        message: 'Audio illisible',
+                        detail: 'Le fichier audio n\'a pas pu etre charge.',
+                    });
+                }
+            });
+        };
+        input.click();
+    }, [elapsed, setDuration, addToast]);
+
+    const handleRemoveAudio = useCallback(() => {
+        showAudioEngine.stopTrack();
+        showAudioEngine.removeTrack();
+        if (audioObjectUrlRef.current) {
+            try { URL.revokeObjectURL(audioObjectUrlRef.current); } catch { /* noop */ }
+            audioObjectUrlRef.current = null;
+        }
+        setAudioObjectUrl(null);
+        setAudioTrackName(null);
+    }, []);
+
+    // Fin de piste -> stop transport (sans casser le comportement sans piste).
+    useEffect(() => {
+        showAudioEngine.onTrackEnded(() => {
+            setIsPlaying(false);
+            setTimelinePlaybackState(false, showAudioEngine.getAudioPositionMs());
+        });
+        return () => { showAudioEngine.onTrackEnded(() => { /* noop */ }); };
+    }, [setTimelinePlaybackState]);
+
+    // ── Zoom (scroll wheel) + Shift = horizontal pan ─────────
     const handleWheel = useCallback((e: React.WheelEvent) => {
         e.preventDefault();
-        const factor = e.deltaY < 0 ? 1.2 : 0.85;
-        const newZoom = Math.max(1, Math.min(20, zoom * factor));
-        setZoom(newZoom);
-    }, [zoom, setZoom]);
+        if (e.shiftKey) {
+            setFollowPlayhead(false);
+            const panAmount = (e.deltaY > 0 ? 1 : -1) * viewDuration * 0.1;
+            setViewStart(Math.max(0, Math.min(viewStart + panAmount, duration - viewDuration)));
+        } else {
+            const factor = e.deltaY < 0 ? 1.2 : 0.85;
+            const newZoom = Math.max(1, Math.min(20, zoom * factor));
+            setZoom(newZoom);
+        }
+    }, [zoom, setZoom, viewStart, viewDuration, duration, setViewStart]);
+
+    const handleTapTempo = useCallback(() => {
+        const now = performance.now();
+        tapTimesRef.current = [...tapTimesRef.current, now].filter((time) => now - time < 4000).slice(-8);
+        if (tapTimesRef.current.length < 2) return;
+        const intervals = tapTimesRef.current.slice(1).map((time, index) => time - tapTimesRef.current[index]);
+        const avg = intervals.reduce((sum, interval) => sum + interval, 0) / intervals.length;
+        const nextBpm = Math.max(40, Math.min(240, Math.round((60000 / avg) * 10) / 10));
+        setBpm(nextBpm);
+        setBpmGridVisible(true);
+    }, [setBpm, setBpmGridVisible]);
 
     // ── Ruler: click = playhead, right-click = marker, alt+drag = loop ──
-    const getRulerMs = (e: React.MouseEvent) => {
+    const getRulerMsFromClientX = useCallback((clientX: number) => {
         if (!rulerRef.current) return 0;
         const rect = rulerRef.current.getBoundingClientRect();
-        return Math.max(0, Math.min(pxToMs(e.clientX - rect.left, rect.width), duration));
-    };
+        return Math.max(0, Math.min(snapMs(pxToMs(clientX - rect.left, rect.width)), duration));
+    }, [duration, pxToMs, snapMs]);
+
+    const getRulerMs = (e: React.MouseEvent) => getRulerMsFromClientX(e.clientX);
 
     const handleRulerMouseDown = (e: React.MouseEvent) => {
         e.preventDefault();
@@ -446,6 +790,13 @@ export default function MacroTimeline() {
             return;
         }
         const ms = getRulerMs(e);
+        if (e.ctrlKey || e.metaKey) {
+            // Ctrl/Cmd+drag (zone vide) → box-select de marqueurs (geste libre sur la règle)
+            setMarkerBox({ startMs: ms, currentMs: ms });
+            setSelectedMarkerIds(new Set());
+            setRulerDragMode('box');
+            return;
+        }
         if (e.altKey) {
             // Alt+drag → loop region
             setRulerDragMode('loop');
@@ -453,8 +804,10 @@ export default function MacroTimeline() {
             setLoopStart(ms);
             setLoopEnd(ms);
         } else {
-            // Normal click → set playhead
+            // Normal click -> set playhead
+            setFollowPlayhead(false);
             setElapsed(ms);
+            if (showAudioEngine.hasTrack()) showAudioEngine.seekTrack(ms);
             setRulerDragMode('playhead');
         }
     };
@@ -463,14 +816,29 @@ export default function MacroTimeline() {
         if (!rulerDragMode || !rulerRef.current) return;
         const rect = rulerRef.current.getBoundingClientRect();
         const ms = Math.max(0, Math.min(pxToMs(e.clientX - rect.left, rect.width), duration));
-        if (rulerDragMode === 'playhead') setElapsed(ms);
+        if (rulerDragMode === 'playhead') {
+            setElapsed(ms);
+            if (showAudioEngine.hasTrack()) showAudioEngine.seekTrack(ms);
+        }
         if (rulerDragMode === 'loop') {
             setLoopStart(Math.min(ms, loopAnchorMs));
             setLoopEnd(Math.max(ms, loopAnchorMs));
         }
-    }, [rulerDragMode, pxToMs, duration, loopAnchorMs]);
+        if (rulerDragMode === 'box') {
+            setMarkerBox((prev) => {
+                if (!prev) return prev;
+                const lo = Math.min(prev.startMs, ms);
+                const hi = Math.max(prev.startMs, ms);
+                setSelectedMarkerIds(new Set(markers.filter((mk) => mk.time >= lo && mk.time <= hi).map((mk) => mk.id)));
+                return { ...prev, currentMs: ms };
+            });
+        }
+    }, [rulerDragMode, pxToMs, duration, loopAnchorMs, markers]);
 
-    const handleRulerMouseUp = useCallback(() => { setRulerDragMode(null); }, []);
+    const handleRulerMouseUp = useCallback(() => {
+        setRulerDragMode(null);
+        setMarkerBox(null);
+    }, []);
 
     useEffect(() => {
         if (rulerDragMode) {
@@ -479,6 +847,48 @@ export default function MacroTimeline() {
             return () => { window.removeEventListener('mousemove', handleRulerMouseMove); window.removeEventListener('mouseup', handleRulerMouseUp); };
         }
     }, [rulerDragMode, handleRulerMouseMove, handleRulerMouseUp]);
+
+    useEffect(() => {
+        if (!draggingMarkerId) return;
+        const handleMove = (event: MouseEvent) => {
+            updateMarker(draggingMarkerId, { time: getRulerMsFromClientX(event.clientX) });
+        };
+        const handleUp = () => setDraggingMarkerId(null);
+        window.addEventListener('mousemove', handleMove);
+        window.addEventListener('mouseup', handleUp);
+        return () => {
+            window.removeEventListener('mousemove', handleMove);
+            window.removeEventListener('mouseup', handleUp);
+        };
+    }, [draggingMarkerId, getRulerMsFromClientX, updateMarker]);
+
+    // ── Group / duplicate marker drag (A4) ──
+    // Pilote par groupDragRef. moveMarkers applique un delta unique a tous les ids
+    // selectionnes (1 seul undo via coalesceKey du store). Snap calcule cote UI.
+    useEffect(() => {
+        if (!markerGroupDragActive) return;
+        const handleMove = (event: MouseEvent) => {
+            const g = groupDragRef.current;
+            if (!g) return;
+            const newAnchorMs = getRulerMsFromClientX(event.clientX);
+            const delta = newAnchorMs - g.anchorStartMs;
+            // ids cibles : copies si duplication, sinon la selection d'origine.
+            const targetIds = g.duplicate && g.dupIds ? g.dupIds : g.ids;
+            // Delta incrementiel (moveMarkers travaille sur l'etat courant).
+            moveMarkers(targetIds, delta - g.lastDelta);
+            g.lastDelta = delta;
+        };
+        const handleUp = () => {
+            groupDragRef.current = null;
+            setMarkerGroupDragActive(false);
+        };
+        window.addEventListener('mousemove', handleMove);
+        window.addEventListener('mouseup', handleUp);
+        return () => {
+            window.removeEventListener('mousemove', handleMove);
+            window.removeEventListener('mouseup', handleUp);
+        };
+    }, [markerGroupDragActive, getRulerMsFromClientX, moveMarkers]);
 
     // ── Clip drag ──────────────────────────────────────────────
     const handleClipDragStart = (e: React.DragEvent, clip: TimelineClip) => {
@@ -493,14 +903,14 @@ export default function MacroTimeline() {
 
     const handleTrackDragOver = (e: React.DragEvent) => { e.preventDefault(); e.dataTransfer.dropEffect = 'move'; };
 
-    const handleTrackDrop = (e: React.DragEvent, trackId: string) => {
+    const handleTrackDrop = (e: React.DragEvent, trackId: TimelineTrackId) => {
         e.preventDefault();
         if (!draggedClipId || !tracksBodyRef.current) return;
         const clip = clips.find(c => c.id === draggedClipId);
         if (!clip) return;
         const rect = tracksBodyRef.current.getBoundingClientRect();
         const dropMs = pxToMs(e.clientX - rect.left, rect.width);
-        const primaryNewStart = Math.max(0, Math.min(dropMs - dragOffsetMs, duration - clip.duration));
+        const primaryNewStart = snapMs(Math.max(0, Math.min(dropMs - dragOffsetMs, duration - clip.duration)));
         const deltaMs = primaryNewStart - clip.startTime;
 
         if (selectedClipIds.includes(draggedClipId) && selectedClipIds.length > 1) {
@@ -508,12 +918,12 @@ export default function MacroTimeline() {
             selectedClipIds.forEach(sid => {
                 const sc = clips.find(x => x.id === sid);
                 if (sc) {
-                    const ns = Math.max(0, Math.min(sc.startTime + deltaMs, duration - sc.duration));
-                    updateClip(sid, { startTime: ns, track: sid === draggedClipId ? trackId as any : sc.track });
+                    const ns = snapMs(Math.max(0, Math.min(sc.startTime + deltaMs, duration - sc.duration)));
+                    updateClip(sid, { startTime: ns, track: sid === draggedClipId ? trackId : sc.track });
                 }
             });
         } else {
-            updateClip(draggedClipId, { startTime: primaryNewStart, track: trackId as any });
+            updateClip(draggedClipId, { startTime: primaryNewStart, track: trackId });
         }
         setDraggedClipId(null);
     };
@@ -530,8 +940,9 @@ export default function MacroTimeline() {
         const rect = tracksBodyRef.current.getBoundingClientRect();
         const ms = Math.max(0, Math.min(pxToMs(e.clientX - rect.left, rect.width), duration));
         const clip = clips.find(c => c.id === resizingClipId);
-        if (clip && ms > clip.startTime + 1000) updateClip(resizingClipId, { duration: ms - clip.startTime });
-    }, [resizingClipId, clips, duration, pxToMs, updateClip]);
+        const snapped = snapMs(ms);
+        if (clip && snapped > clip.startTime + 1000) updateClip(resizingClipId, { duration: snapped - clip.startTime });
+    }, [resizingClipId, clips, duration, pxToMs, snapMs, updateClip]);
 
     const handleResizeUp = () => setResizingClipId(null);
 
@@ -544,10 +955,10 @@ export default function MacroTimeline() {
     }, [resizingClipId, handleResizeMove]);
 
     // ── Double-click track → new clip ─────────────────────────
-    const handleTrackDoubleClick = (e: React.MouseEvent, track: string) => {
+    const handleTrackDoubleClick = (e: React.MouseEvent, track: TimelineTrackId) => {
         if (!tracksBodyRef.current) return;
         const rect = tracksBodyRef.current.getBoundingClientRect();
-        const ms = Math.max(0, Math.min(pxToMs(e.clientX - rect.left, rect.width), duration - 10000));
+        const ms = snapMs(Math.max(0, Math.min(pxToMs(e.clientX - rect.left, rect.width), duration - 10000)));
         setNewClipPending({ track, startTime: ms });
     };
 
@@ -555,7 +966,7 @@ export default function MacroTimeline() {
         if (!newClipPending) return;
         addClip({
             id: `clip-${Date.now()}`,
-            track: newClipPending.track as any,
+            track: newClipPending.track,
             name,
             startTime: newClipPending.startTime,
             duration: 20000,
@@ -571,13 +982,18 @@ export default function MacroTimeline() {
         setNewMarkerPending(null);
     };
 
+    const getAutomationValueFromClientY = useCallback((clientY: number) => {
+        const y = Math.max(0, Math.min(clientY - keyframeLaneTopRef.current, LANE_H));
+        return clampDmx(255 - (y / LANE_H) * 255);
+    }, []);
+
     const getAutomationMsFromClientX = useCallback((clientX: number) => {
         if (!tracksBodyRef.current) return elapsed;
         const rect = tracksBodyRef.current.getBoundingClientRect();
         const timeAreaWidth = Math.max(1, rect.width - TRACK_LABEL_WIDTH_PX);
         const x = Math.max(0, Math.min(clientX - rect.left - TRACK_LABEL_WIDTH_PX, timeAreaWidth));
         const ms = viewStart + (x / timeAreaWidth) * viewDuration;
-        return Math.round(Math.max(0, Math.min(ms, duration)) / 100) * 100;
+        return Math.max(0, Math.min(ms, duration));
     }, [duration, elapsed, viewDuration, viewStart]);
 
     const addKeyframeToTrack = useCallback((track: AutomationTrack, timeMs: number) => {
@@ -586,6 +1002,7 @@ export default function MacroTimeline() {
             id: `kf-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
             timeMs,
             value,
+            easing: 'linear' as AutomationEasing,
         };
         addAutomationKeyframe(track.id, keyframe);
         setSelectedAutomationTrackId(track.id);
@@ -598,7 +1015,7 @@ export default function MacroTimeline() {
         e.stopPropagation();
         const rect = e.currentTarget.getBoundingClientRect();
         const x = Math.max(0, Math.min(e.clientX - rect.left, rect.width));
-        const timeMs = Math.round((viewStart + (x / Math.max(1, rect.width)) * viewDuration) / 100) * 100;
+        const timeMs = snapMs(viewStart + (x / Math.max(1, rect.width)) * viewDuration);
         addKeyframeToTrack(track, Math.max(0, Math.min(timeMs, duration)));
     };
 
@@ -607,15 +1024,15 @@ export default function MacroTimeline() {
         e.stopPropagation();
         setSelectedAutomationTrackId(trackId);
         setSelectedKeyframe({ trackId, keyframeId });
+        keyframeLaneTopRef.current = e.currentTarget.parentElement?.getBoundingClientRect().top ?? e.clientY;
         setDraggingKeyframe({ trackId, keyframeId });
     };
 
     useEffect(() => {
         if (!draggingKeyframe) return;
         const handleMove = (e: MouseEvent) => {
-            updateAutomationKeyframe(draggingKeyframe.trackId, draggingKeyframe.keyframeId, {
-                timeMs: getAutomationMsFromClientX(e.clientX),
-            });
+            const updates = { value: getAutomationValueFromClientY(e.clientY), ...(e.shiftKey ? {} : { timeMs: snapMs(getAutomationMsFromClientX(e.clientX)) }) };
+            updateAutomationKeyframe(draggingKeyframe.trackId, draggingKeyframe.keyframeId, updates);
         };
         const handleUp = () => setDraggingKeyframe(null);
         window.addEventListener('mousemove', handleMove);
@@ -624,7 +1041,42 @@ export default function MacroTimeline() {
             window.removeEventListener('mousemove', handleMove);
             window.removeEventListener('mouseup', handleUp);
         };
-    }, [draggingKeyframe, getAutomationMsFromClientX, updateAutomationKeyframe]);
+    }, [draggingKeyframe, getAutomationMsFromClientX, getAutomationValueFromClientY, snapMs, updateAutomationKeyframe]);
+
+    useEffect(() => {
+        if (!keyframeMenu) return;
+        const closeMenu = () => setKeyframeMenu(null);
+        const closeOnEscape = (event: KeyboardEvent) => {
+            if (event.key === 'Escape') closeMenu();
+        };
+        window.addEventListener('mousedown', closeMenu);
+        window.addEventListener('keydown', closeOnEscape);
+        return () => {
+            window.removeEventListener('mousedown', closeMenu);
+            window.removeEventListener('keydown', closeOnEscape);
+        };
+    }, [keyframeMenu]);
+
+
+    useEffect(() => {
+        if (!markerEditor) return;
+        const closeEditor = () => setMarkerEditor(null);
+        const closeOnEscape = (event: KeyboardEvent) => {
+            if (event.key === 'Escape') closeEditor();
+        };
+        window.addEventListener('mousedown', closeEditor);
+        window.addEventListener('keydown', closeOnEscape);
+        return () => {
+            window.removeEventListener('mousedown', closeEditor);
+            window.removeEventListener('keydown', closeOnEscape);
+        };
+    }, [markerEditor]);
+    const applyKeyframeEasing = (easing: AutomationEasing) => {
+        if (!keyframeMenu) return;
+        updateAutomationKeyframe(keyframeMenu.trackId, keyframeMenu.keyframeId, { easing });
+        setSelectedKeyframe({ trackId: keyframeMenu.trackId, keyframeId: keyframeMenu.keyframeId });
+        setKeyframeMenu(null);
+    };
 
     const createAutomationTrack = () => {
         const channel = Math.min(512, automationTracks.length + 1);
@@ -643,6 +1095,7 @@ export default function MacroTimeline() {
                     id: `kf-${Date.now()}`,
                     timeMs: Math.round(elapsed / 100) * 100,
                     value: dmxEngine.getChannel(1, channel),
+                    easing: 'linear',
                 },
             ],
         };
@@ -739,8 +1192,76 @@ export default function MacroTimeline() {
                     onCancel={() => setNewMarkerPending(null)}
                 />
             )}
+            {keyframeMenu && (
+                <div
+                    className="fixed z-[120] w-36 rounded-lg border border-white/10 bg-[#111318] p-1 shadow-2xl"
+                    style={{ left: keyframeMenu.x, top: keyframeMenu.y }}
+                    onMouseDown={(event) => event.stopPropagation()}
+                >
+                    {(['linear', 'easeIn', 'easeOut', 'easeInOut', 'hold'] as AutomationEasing[]).map((easing) => (
+                        <button
+                            key={easing}
+                            type="button"
+                            onClick={() => applyKeyframeEasing(easing)}
+                            className="block w-full rounded px-2 py-1 text-left text-[10px] font-bold text-slate-300 hover:bg-white/10 hover:text-white"
+                        >
+                            {easing}
+                        </button>
+                    ))}
+                    <button
+                        type="button"
+                        onClick={() => {
+                            deleteAutomationKeyframe(keyframeMenu.trackId, keyframeMenu.keyframeId);
+                            setSelectedKeyframe(null);
+                            setKeyframeMenu(null);
+                        }}
+                        className="mt-1 block w-full rounded border-t border-white/10 px-2 py-1 text-left text-[10px] font-bold text-red-300 hover:bg-red-500/10"
+                    >
+                        Supprimer
+                    </button>
+                </div>
+            )}
 
-            <div className="macro-timeline-container relative h-72 bg-[#12141A] border-t border-slate-800 z-40 flex shadow-[0_-10px_40px_rgba(0,0,0,0.5)] shrink-0 select-none">
+            {markerEditor && (() => {
+                const marker = markers.find((candidate) => candidate.id === markerEditor.id);
+                if (!marker) return null;
+                return (
+                    <div
+                        className="fixed z-[120] w-52 rounded-lg border border-white/10 bg-[#111318] p-2 shadow-2xl"
+                        style={{ left: markerEditor.x, top: markerEditor.y }}
+                        onMouseDown={(event) => event.stopPropagation()}
+                    >
+                        <label className="mb-2 block text-[8px] font-black uppercase tracking-widest text-slate-500">Marker</label>
+                        <input
+                            value={marker.name}
+                            onChange={(event) => updateMarker(marker.id, { name: event.target.value })}
+                            className="mb-2 w-full rounded border border-white/10 bg-[#101218] px-2 py-1 text-[10px] font-bold text-white outline-none focus:border-yellow-400/50"
+                        />
+                        <div className="flex flex-wrap gap-1">
+                            {MARKER_COLORS.map((color) => (
+                                <button
+                                    key={color}
+                                    type="button"
+                                    onClick={() => updateMarker(marker.id, { color })}
+                                    className={`h-5 w-5 rounded-full border transition-transform ${marker.color === color ? 'scale-110 border-white' : 'border-white/10 hover:scale-105'}`}
+                                    style={{ background: color }}
+                                    title={color}
+                                />
+                            ))}
+                        </div>
+                    </div>
+                );
+            })()}
+            {/* ── Drag Handle ── */}
+            <div
+                className={`relative h-1.5 bg-[#12141A] border-t border-slate-700 cursor-ns-resize flex items-center justify-center group/handle z-40 shrink-0 ${isResizingPanel ? 'bg-cyan-500/10' : 'hover:bg-cyan-500/5'}`}
+                onMouseDown={handlePanelResizeStart}
+                onDoubleClick={() => setTimelineHeight(timelineHeight <= 150 ? 288 : 120)}
+            >
+                <GripHorizontal className={`w-5 h-3 transition-colors ${isResizingPanel ? 'text-cyan-400' : 'text-slate-600 group-hover/handle:text-cyan-400'}`} />
+            </div>
+
+            <div className="macro-timeline-container relative bg-[#12141A] border-t border-slate-800 z-40 flex shadow-[0_-10px_40px_rgba(0,0,0,0.5)] shrink-0 select-none" style={{ height: timelineHeight }}>
 
                 {/* ===== Timeline Panel ===== */}
                 <div className="flex-1 flex flex-col border-r border-[#262c36] p-2 overflow-hidden">
@@ -766,7 +1287,11 @@ export default function MacroTimeline() {
                             {formatTime(elapsed)} / {formatTime(duration)}
                         </span>
 
-                        {isPlaying && <span className="text-[10px] text-yellow-400 animate-pulse font-bold">● REC</span>}
+                        {automationRecArmed && (
+                            <span className="rounded-full border border-red-500/35 bg-red-500/15 px-2 py-0.5 text-[10px] font-black text-red-300 animate-pulse">
+                                REC AUTO
+                            </span>
+                        )}
 
                         <button
                             onClick={buildArrangementFromPads}
@@ -783,19 +1308,118 @@ export default function MacroTimeline() {
                             <SlidersHorizontal className="w-3 h-3" /> Auto
                         </button>
 
+                        {/* Master audio track (horloge timeline) */}
+                        {audioTrackName === null ? (
+                            <button
+                                onClick={handleLoadAudio}
+                                title="Charger une piste audio maitre (horloge timeline)"
+                                className="timeline-load-audio-button h-6 px-2 rounded bg-blue-500/10 border border-blue-500/25 text-blue-300 hover:bg-blue-500/20 transition-colors text-[9px] font-black uppercase tracking-wider flex items-center gap-1"
+                            >
+                                <Music className="w-3 h-3" /> Audio
+                            </button>
+                        ) : (
+                            <div className="flex items-center gap-1 h-6 px-2 rounded bg-blue-500/15 border border-blue-500/30 text-blue-200">
+                                <Music className="w-3 h-3 flex-shrink-0" />
+                                <span className="text-[9px] font-bold max-w-[120px] truncate" title={audioTrackName}>{audioTrackName}</span>
+                                <button
+                                    onClick={handleRemoveAudio}
+                                    title="Retirer la piste audio"
+                                    className="ml-0.5 text-blue-300 hover:text-red-300 transition-colors"
+                                >
+                                    <X className="w-3 h-3" />
+                                </button>
+                            </div>
+                        )}
+
                         <div className="flex-1" />
 
                         {/* Loop */}
+                        <div className="flex items-center gap-1">
+                            <button
+                                onClick={() => setIsLoopEnabled(p => !p)}
+                                title={loopStart !== null ? 'Toggle loop' : 'Alt+drag ruler pour definir la zone'}
+                                className={`text-[9px] font-bold px-2 py-1 rounded border transition-all ${isLoopEnabled && loopStart !== null
+                                    ? 'bg-green-500/20 border-green-500/30 text-green-400'
+                                    : 'bg-slate-800 border-slate-700 text-slate-500 hover:text-slate-300'}`}
+                            >
+                                LOOP
+                            </button>
+                            {loopStart !== null && loopEnd !== null && (
+                                <div className="flex items-center gap-1 rounded border border-green-500/20 bg-green-500/5 px-1 py-0.5">
+                                    <input
+                                        aria-label="Loop in"
+                                        value={formatTime(loopStart)}
+                                        onChange={(event) => {
+                                            const next = parseTimeInput(event.target.value);
+                                            if (next !== null) setLoopStart(Math.min(next, loopEnd));
+                                        }}
+                                        className="w-14 bg-transparent text-[8px] font-mono text-green-300 outline-none"
+                                    />
+                                    <span className="text-[8px] text-green-500">-</span>
+                                    <input
+                                        aria-label="Loop out"
+                                        value={formatTime(loopEnd)}
+                                        onChange={(event) => {
+                                            const next = parseTimeInput(event.target.value);
+                                            if (next !== null) setLoopEnd(Math.max(next, loopStart));
+                                        }}
+                                        className="w-14 bg-transparent text-[8px] font-mono text-green-300 outline-none"
+                                    />
+                                </div>
+                            )}
+                        </div>
+
+                        <div className="w-px h-5 bg-slate-800" />
+
                         <button
-                            onClick={() => setIsLoopEnabled(p => !p)}
-                            title={loopStart !== null ? 'Toggle loop' : 'Alt+drag ruler pour définir la zone'}
-                            className={`text-[9px] font-bold px-2 py-1 rounded border transition-all ${isLoopEnabled && loopStart !== null
-                                ? 'bg-green-500/20 border-green-500/30 text-green-400'
+                            onClick={() => setFollowPlayhead(!followPlayhead)}
+                            title="Suivre le playhead"
+                            className={`text-[9px] font-bold px-2 py-1 rounded border transition-all flex items-center gap-1 ${followPlayhead ? 'bg-cyan-500/20 text-cyan-300 border-cyan-500/40' : 'text-slate-500 border-slate-700 hover:text-slate-300'}`}
+                        >
+                            <Crosshair className="w-3 h-3" /> FOLLOW
+                        </button>
+                        {/* Snap */}
+                        <button
+                            onClick={() => setSnapEnabled(!snapEnabled)}
+                            title="Snap-to-grid"
+                            className={`text-[9px] font-bold px-2 py-1 rounded border transition-all flex items-center gap-1 ${snapEnabled
+                                ? 'bg-purple-500/20 border-purple-500/30 text-purple-400'
                                 : 'bg-slate-800 border-slate-700 text-slate-500 hover:text-slate-300'}`}
                         >
-                            LOOP {loopStart !== null ? `${formatTime(loopStart)}→${formatTime(loopEnd ?? 0)}` : ''}
+                            <Magnet className="w-3 h-3" /> SNAP
                         </button>
 
+                        {/* BPM Grid */}
+                        <div className="flex items-center gap-1">
+                            <button
+                                onClick={() => setBpmGridVisible(!bpmGridVisible)}
+                                title={bpm > 0 ? `BPM Grid (${bpm} BPM)` : 'Set BPM first'}
+                                className={`text-[9px] font-bold px-2 py-1 rounded border transition-all flex items-center gap-1 ${bpmGridVisible && bpm > 0
+                                    ? 'bg-orange-500/20 border-orange-500/30 text-orange-400'
+                                    : 'bg-slate-800 border-slate-700 text-slate-500 hover:text-slate-300'}`}
+                            >
+                                <Music className="w-3 h-3" /> BPM
+                            </button>
+                            <input
+                                type="number"
+                                min={40}
+                                max={240}
+                                step={0.1}
+                                value={bpm}
+                                onChange={(event) => setBpm(Math.max(40, Math.min(240, Number(event.target.value) || bpm)))}
+                                className="h-6 w-14 rounded border border-slate-700 bg-slate-900 px-1 text-center text-[9px] font-bold tabular-nums text-orange-300 outline-none focus:border-orange-400/50"
+                                title="BPM"
+                            />
+                            <button
+                                onClick={handleTapTempo}
+                                className="h-6 rounded border border-slate-700 bg-slate-800 px-2 text-[8px] font-black uppercase text-slate-400 hover:text-orange-300"
+                                title="Tap tempo"
+                            >
+                                TAP
+                            </button>
+                        </div>
+
+                        <div className="w-px h-5 bg-slate-800" />
                         {/* Zoom */}
                         <button onClick={() => setZoom(Math.max(1, zoom / 1.4))} className="w-6 h-6 rounded bg-slate-800 flex items-center justify-center hover:bg-slate-700 text-slate-400 transition-colors">
                             <ZoomOut className="w-3 h-3" />
@@ -824,6 +1448,18 @@ export default function MacroTimeline() {
                                 />
                             )}
 
+                            {/* Box-select region (Ctrl/Cmd+drag) */}
+                            {markerBox && (() => {
+                                const a = msToPct(Math.min(markerBox.startMs, markerBox.currentMs));
+                                const b = msToPct(Math.max(markerBox.startMs, markerBox.currentMs));
+                                return (
+                                    <div
+                                        className="absolute top-0 bottom-0 bg-yellow-400/15 border-x border-yellow-400/50 pointer-events-none z-30"
+                                        style={{ left: `${a}%`, width: `${Math.max(0, b - a)}%` }}
+                                    />
+                                );
+                            })()}
+
                             {/* Tick marks */}
                             {Array.from({ length: Math.floor(viewDuration / tickIntervalMs) + 2 }).map((_, i) => {
                                 const tickMs = Math.ceil(viewStart / tickIntervalMs) * tickIntervalMs + i * tickIntervalMs;
@@ -841,11 +1477,67 @@ export default function MacroTimeline() {
                             {markers.map(m => {
                                 const pct = msToPct(m.time);
                                 if (pct < -1 || pct > 101) return null;
+                                const isSelected = selectedMarkerIds.has(m.id);
                                 return (
                                     <div
                                         key={m.id}
-                                        className="absolute top-0 flex flex-col items-center group/marker z-10"
+                                        className={`absolute top-0 flex flex-col items-center group/marker z-10 cursor-ew-resize ${isSelected ? 'ring-1 ring-yellow-400/80 rounded-sm bg-yellow-400/10' : ''}`}
                                         style={{ left: `${pct}%` }}
+                                        onMouseDown={(event) => {
+                                            if ((event.target as HTMLElement).closest('button')) return;
+                                            event.preventDefault();
+                                            event.stopPropagation();
+                                            // Shift+clic = toggle selection (pas de drag).
+                                            if (event.shiftKey) {
+                                                setSelectedMarkerIds((prev) => {
+                                                    const next = new Set(prev);
+                                                    if (next.has(m.id)) next.delete(m.id); else next.add(m.id);
+                                                    return next;
+                                                });
+                                                return;
+                                            }
+                                            const inGroup = selectedMarkerIds.has(m.id) && selectedMarkerIds.size > 1;
+                                            const duplicate = event.altKey;
+                                            // Drag de GROUPE (marqueur deja selectionne dans un groupe), ou DUPLICATION (Alt) :
+                                            if (inGroup || duplicate) {
+                                                const ids = (selectedMarkerIds.has(m.id) && selectedMarkerIds.size > 0)
+                                                    ? Array.from(selectedMarkerIds)
+                                                    : [m.id];
+                                                let dupIds: string[] | null = null;
+                                                if (duplicate) {
+                                                    // Cree des copies a la meme position, qui suivront le drag.
+                                                    const stamp = Date.now();
+                                                    const copies = ids
+                                                        .map((id) => markers.find((mk) => mk.id === id))
+                                                        .filter((mk): mk is CueMarker => !!mk)
+                                                        .map((mk, i) => ({
+                                                            ...mk,
+                                                            id: `mkr-${stamp}-${i}-${Math.random().toString(36).slice(2, 6)}`,
+                                                        }));
+                                                    dupIds = copies.map((c) => c.id);
+                                                    addMarkers(copies);
+                                                    setSelectedMarkerIds(new Set(dupIds));
+                                                }
+                                                groupDragRef.current = {
+                                                    anchorId: m.id,
+                                                    anchorStartMs: m.time,
+                                                    ids,
+                                                    duplicate,
+                                                    dupIds,
+                                                    lastDelta: 0,
+                                                };
+                                                setMarkerGroupDragActive(true);
+                                                return;
+                                            }
+                                            // Sinon : selection simple + drag single (comportement inchange).
+                                            if (!selectedMarkerIds.has(m.id)) setSelectedMarkerIds(new Set([m.id]));
+                                            setDraggingMarkerId(m.id);
+                                        }}
+                                        onDoubleClick={(event) => {
+                                            event.preventDefault();
+                                            event.stopPropagation();
+                                            setMarkerEditor({ id: m.id, x: event.clientX, y: event.clientY });
+                                        }}
                                     >
                                         <div className="w-px h-full" style={{ background: m.color }} />
                                         <div
@@ -875,8 +1567,50 @@ export default function MacroTimeline() {
                             </div>
                         </div>
 
+                        {/* ── Waveform lane (additive, SOUS la règle) — visible uniquement si piste audio chargée ── */}
+                        {showAudioEngine.hasTrack() && (
+                            <div className="flex-shrink-0 flex border-b border-[#262c36] bg-[#0a0c10]">
+                                {/* Colonne de label alignée sur les pistes (56px) */}
+                                <span className="text-[8px] text-slate-500 font-bold uppercase w-14 flex-shrink-0 flex items-center justify-end pr-2 border-r border-[#262c36]">
+                                    WAVE
+                                </span>
+                                {/* Zone temps : même mapping viewStart/viewEnd que clips/règle */}
+                                <div className="flex-1 relative overflow-hidden">
+                                    <WaveformView
+                                        positionMs={elapsed}
+                                        viewStartMs={viewStart}
+                                        viewEndMs={viewEnd}
+                                        durationMs={duration}
+                                        heightPx={40}
+                                        audioUrl={audioObjectUrl}
+                                        onSeek={(ms) => {
+                                            setElapsed(ms);
+                                            if (showAudioEngine.hasTrack()) showAudioEngine.seekTrack(ms);
+                                        }}
+                                    />
+                                </div>
+                            </div>
+                        )}
+
                         {/* ── Tracks body ── */}
-                        <div ref={tracksBodyRef} className="flex-1 relative flex flex-col overflow-hidden">
+                        <div ref={tracksBodyRef} className="flex-1 relative flex flex-col overflow-y-auto">
+                            {/* BPM grid lines */}
+                            {bpmGridVisible && bpm > 0 && (() => {
+                                const beatMs = 60000 / bpm;
+                                const barMs = beatMs * 4;
+                                const lines: React.ReactNode[] = [];
+                                const firstBeat = Math.ceil(viewStart / beatMs) * beatMs;
+                                for (let t = firstBeat; t <= viewEnd + beatMs; t += beatMs) {
+                                    const pct = msToPct(t);
+                                    if (pct < -1 || pct > 101) continue;
+                                    const isBar = Math.abs(t % barMs) < 1;
+                                    lines.push(
+                                        <div key={`bpm-${t}`} className="absolute top-0 bottom-0 pointer-events-none" style={{ left: `${pct}%`, width: '1px', background: isBar ? 'rgba(251,146,60,0.25)' : 'rgba(251,146,60,0.1)' }} />
+                                    );
+                                }
+                                return lines;
+                            })()}
+
                             {/* Playhead line through tracks */}
                             {playheadPct >= 0 && playheadPct <= 100 && (
                                 <div
@@ -888,7 +1622,7 @@ export default function MacroTimeline() {
                             {TRACKS.map(track => (
                                 <div
                                     key={track}
-                                    className="flex-1 border-b border-[#262c36] flex overflow-hidden"
+                                    className="h-12 shrink-0 border-b border-[#262c36] flex overflow-hidden"
                                     onDragOver={handleTrackDragOver}
                                     onDrop={(e) => handleTrackDrop(e, track)}
                                     onDoubleClick={(e) => handleTrackDoubleClick(e, track)}
@@ -920,7 +1654,7 @@ export default function MacroTimeline() {
                                                             setSelectedClipIds([clip.id]);
                                                         }
                                                     }}
-                                                    className={`absolute top-0.5 bottom-0.5 rounded flex items-center px-1.5 text-[8px] font-bold overflow-hidden cursor-grab active:cursor-grabbing group/clip select-none border ${clip.textColor} ${isSelected ? 'ring-1 ring-white/70 border-white/40' : 'border-white/10'}`}
+                                                    className={`timeline-clip absolute top-0.5 bottom-0.5 rounded flex items-center px-1.5 text-[8px] font-bold overflow-hidden cursor-grab active:cursor-grabbing group/clip select-none border ${clip.textColor} ${isSelected ? 'ring-1 ring-white/70 border-white/40' : 'border-white/10'}`}
                                                     style={{
                                                         left: `${Math.max(0, left)}%`,
                                                         width: `${Math.min(width, 100 - Math.max(0, left))}%`,
@@ -951,70 +1685,168 @@ export default function MacroTimeline() {
                                     </div>
                                 </div>
                             ))}
-                            {automationTracks.map(track => (
+                            {automationTracks.map(track => {
+                                const isRecTarget = automationRecArmed
+                                    && recTargetFixtureId === track.fixtureId
+                                    && (track.channelType === 'pan' || track.channelType === 'tilt');
+                                return (
                                 <div
                                     key={track.id}
-                                    className={`timeline-automation-lane h-8 flex border-b border-[#262c36] overflow-hidden ${selectedAutomationTrack?.id === track.id ? 'bg-white/[0.035]' : ''}`}
+                                    className={`timeline-automation-lane h-9 shrink-0 flex border-b overflow-hidden ${isRecTarget ? 'border-red-500/40 bg-red-500/[0.08]' : 'border-[#262c36]'} ${selectedAutomationTrack?.id === track.id ? 'bg-white/[0.035]' : ''}`}
                                     onClick={() => {
                                         setSelectedAutomationTrackId(track.id);
                                         setArrangementTab('automations');
                                     }}
                                 >
-                                    <span className="text-[8px] text-slate-500 font-bold uppercase w-14 flex-shrink-0 flex items-center justify-end pr-2 border-r border-[#262c36]">
-                                        AUTO
+                                    <span className="text-[8px] text-slate-500 font-bold uppercase w-14 flex-shrink-0 flex items-center gap-1 justify-end pr-2 border-r border-[#262c36]">
+                                        <span className="h-2 w-2 rounded-full" style={{ background: track.color }} />
+                                        <span className="max-w-[36px] truncate">{track.label.replace(/^Auto\s*/i, '')}</span>
                                     </span>
                                     <div
                                         className="flex-1 relative cursor-crosshair"
                                         onDoubleClick={(e) => handleAutomationRowDoubleClick(e, track)}
                                         title="Double-clic pour poser une keyframe"
                                     >
-                                        <div
-                                            className="absolute left-0 right-0 top-1/2 h-px opacity-50"
-                                            style={{ background: track.color }}
-                                        />
-                                        <div className="absolute left-2 top-0.5 text-[8px] font-bold pointer-events-none" style={{ color: track.color }}>
-                                            {track.label} {track.enabled ? '' : '(off)'}
-                                        </div>
-                                        {track.keyframes.map(keyframe => {
-                                            const pct = msToPct(keyframe.timeMs);
-                                            if (pct < -1 || pct > 101) return null;
-                                            const selected = selectedKeyframe?.trackId === track.id && selectedKeyframe.keyframeId === keyframe.id;
-                                            return (
-                                                <button
-                                                    key={keyframe.id}
-                                                    onMouseDown={(e) => handleKeyframeMouseDown(e, track.id, keyframe.id)}
-                                                    className={`absolute top-1/2 w-3 h-3 -translate-x-1/2 -translate-y-1/2 rotate-45 border transition-all ${selected ? 'border-white scale-125' : 'border-black/60 hover:scale-110'}`}
-                                                    style={{ left: `${pct}%`, background: track.color }}
-                                                    title={`${track.label} - ${formatTime(keyframe.timeMs)} - ${keyframe.value}`}
-                                                />
-                                            );
-                                        })}
+                                        {/* Automation curve SVG */}
+                                        {track.keyframes.length >= 2 && (
+                                            <svg className="absolute inset-0 w-full h-full pointer-events-none" preserveAspectRatio="none">
+                                                {(() => {
+                                                    const sorted = [...track.keyframes].sort((a, b) => a.timeMs - b.timeMs);
+                                                    const points: string[] = [];
+                                                    const fillPoints: string[] = [];
+                                                    const h = LANE_H;
+                                                    for (let i = 0; i < sorted.length; i++) {
+                                                        const kf = sorted[i];
+                                                        const next = sorted[i + 1];
+                                                        const x = msToPct(kf.timeMs);
+                                                        const y = h - (kf.value / 255) * (h - 4) - 2;
+                                                        points.push(`${x},${y}`);
+                                                        fillPoints.push(`${x},${y}`);
+                                                        if (next && kf.easing !== 'linear' && kf.easing !== 'hold') {
+                                                            const steps = 8;
+                                                            for (let s = 1; s < steps; s++) {
+                                                                const t = s / steps;
+                                                                const eased = applyEasing(t, kf.easing ?? 'linear');
+                                                                const ix = x + (msToPct(next.timeMs) - x) * t;
+                                                                const iv = kf.value + (next.value - kf.value) * eased;
+                                                                const iy = h - (iv / 255) * (h - 4) - 2;
+                                                                points.push(`${ix},${iy}`);
+                                                                fillPoints.push(`${ix},${iy}`);
+                                                            }
+                                                        }
+                                                        if (next && kf.easing === 'hold') {
+                                                            const nx = msToPct(next.timeMs);
+                                                            points.push(`${nx},${y}`);
+                                                            fillPoints.push(`${nx},${y}`);
+                                                        }
+                                                    }
+                                                    const firstX = msToPct(sorted[0].timeMs);
+                                                    const lastX = msToPct(sorted[sorted.length - 1].timeMs);
+                                                    const fillPath = `${fillPoints.join(' ')} ${lastX},${h} ${firstX},${h}`;
+                                                    return (
+                                                        <>
+                                                            <polygon points={fillPath} fill={track.color} opacity="0.08" vectorEffect="non-scaling-stroke" />
+                                                            <polyline points={points.join(' ')} fill="none" stroke={track.color} strokeWidth="1.5" opacity="0.6" vectorEffect="non-scaling-stroke" />
+                                                        </>
+                                                    );
+                                                })()}
+                                            </svg>
+                                        )}
+                                        {(() => {
+                                            const sortedKeyframes = [...track.keyframes].sort((a, b) => a.timeMs - b.timeMs);
+                                            const timeAreaWidth = Math.max(1, tracksBodyWidth - TRACK_LABEL_WIDTH_PX);
+                                            let nextVisibleIndex = 0;
+                                            return sortedKeyframes.map((keyframe, index) => {
+                                                if (index < nextVisibleIndex) return null;
+                                                const pct = msToPct(keyframe.timeMs);
+                                                if (pct < -1 || pct > 101) return null;
+                                                let cursor = index + 1;
+                                                while (cursor < sortedKeyframes.length) {
+                                                    const gapPx = Math.abs(msToPct(sortedKeyframes[cursor].timeMs) - pct) * timeAreaWidth / 100;
+                                                    if (gapPx >= 6) break;
+                                                    cursor += 1;
+                                                }
+                                                nextVisibleIndex = cursor;
+                                                const clusterCount = cursor - index;
+                                                const selected = selectedKeyframe?.trackId === track.id && selectedKeyframe.keyframeId === keyframe.id;
+                                                if (clusterCount > 1) {
+                                                    return (
+                                                        <button
+                                                            key={`cluster-${track.id}-${keyframe.id}`}
+                                                            onMouseDown={(e) => handleKeyframeMouseDown(e, track.id, keyframe.id)}
+                                                            className="absolute h-4 min-w-4 -translate-x-1/2 -translate-y-1/2 rounded-full border border-black/60 bg-slate-950 px-1 text-[8px] font-black text-white shadow"
+                                                            style={{ left: `${pct}%`, top: `${100 - (keyframe.value / 255) * 100}%`, borderColor: track.color }}
+                                                            title={`${clusterCount} keyframes proches`}
+                                                        >
+                                                            +{clusterCount}
+                                                        </button>
+                                                    );
+                                                }
+                                                return (
+                                                    <button
+                                                        key={keyframe.id}
+                                                        onMouseDown={(e) => handleKeyframeMouseDown(e, track.id, keyframe.id)}
+                                                        onContextMenu={(e) => {
+                                                            e.preventDefault();
+                                                            e.stopPropagation();
+                                                            setSelectedAutomationTrackId(track.id);
+                                                            setSelectedKeyframe({ trackId: track.id, keyframeId: keyframe.id });
+                                                            setKeyframeMenu({ trackId: track.id, keyframeId: keyframe.id, x: e.clientX, y: e.clientY });
+                                                        }}
+                                                        className={`absolute w-3 h-3 -translate-x-1/2 -translate-y-1/2 rotate-45 border transition-all z-10 ${selected ? 'border-white scale-125' : 'border-black/60 hover:scale-110'}`}
+                                                        style={{ left: `${pct}%`, top: `${100 - (keyframe.value / 255) * 100}%`, background: track.color }}
+                                                        title={`${track.label} - ${formatTime(keyframe.timeMs)} - ${keyframe.value} - ${keyframe.easing ?? 'linear'}`}
+                                                    />
+                                                );
+                                            });
+                                        })()}
                                     </div>
                                 </div>
-                            ))}
+                                );
+                            })}
                         </div>
+                    </div>
+
+                    {/* Minimap */}
+                    <div className="relative h-5 bg-[#0a0b0f] border-t border-slate-800 flex-shrink-0 cursor-pointer"
+                        onClick={(e) => {
+                            const rect = e.currentTarget.getBoundingClientRect();
+                            const pct = (e.clientX - rect.left) / rect.width;
+                            const newStart = Math.max(0, Math.min(pct * duration - viewDuration / 2, duration - viewDuration));
+                            setFollowPlayhead(false);
+                            setViewStart(newStart);
+                        }}>
+                        {clips.map(clip => {
+                            const left = (clip.startTime / duration) * 100;
+                            const width = Math.max(0.5, (clip.duration / duration) * 100);
+                            const colors: Record<TimelineTrackId, string> = { lights: '#22d3ee', visuals: '#a78bfa', fx: '#f59e0b' };
+                            return <div key={clip.id} className="absolute top-0.5 bottom-0.5 rounded-sm opacity-90" style={{ left: `${left}%`, width: `${width}%`, background: colors[clip.track] ?? '#22d3ee' }} />;
+                        })}
+                        {markers.map(m => (
+                            <div key={m.id} className="absolute top-0 bottom-0 w-px bg-yellow-400/40" style={{ left: `${(m.time / duration) * 100}%` }} />
+                        ))}
+                        <div className="absolute top-0 bottom-0 border border-cyan-400/70 bg-cyan-400/10 rounded-sm" style={{ left: `${(viewStart / duration) * 100}%`, width: `${(viewDuration / duration) * 100}%` }} />
+                        <div className="absolute top-0 bottom-0 w-px bg-red-500" style={{ left: `${(elapsed / duration) * 100}%` }} />
                     </div>
 
                     {/* Hints */}
                     <p className="text-[8px] text-slate-600 mt-1 flex-shrink-0">
-                        Clic règle = playhead · Clic droit = marker · Alt+drag = loop · Double-clic piste = créer clip · Shift+clic = multi-select · Ctrl+C/V = copier · Suppr = effacer · Scroll = zoom
+                        Clic règle = playhead · Clic droit = marker · Alt+drag = loop · Double-clic piste = créer clip · Shift+clic = multi-select · Ctrl+C/V = copier · Suppr = effacer · Scroll = zoom · Shift+scroll = pan · Snap = magnétisme grille · Ctrl+drag règle = box-select markers · Shift+clic marker = (dé)sélection · Drag groupe = déplacer · Alt+drag marker = dupliquer · Échap = désélectionner
                     </p>
                 </div>
 
                 {/* ===== Arrangement Tools ===== */}
                 <div className="w-[420px] flex flex-col p-2.5 bg-[#12141A]">
                     <div className="flex items-center gap-1 border-b border-[#262c36] pb-1.5 mb-2">
+                        {/* Contenu : blocs réutilisables (scènes+chasers) puis la séquence du show */}
                         {[
-                            { id: 'inspector', label: 'Inspecteur' },
-                            { id: 'scenes', label: 'Scenes' },
+                            { id: 'blocs', label: 'Blocs' },
                             { id: 'cues', label: 'Cues' },
-                            { id: 'chasers', label: 'Chasers' },
-                            { id: 'automations', label: 'Auto' },
                         ].map((tab) => (
                             <button
                                 key={tab.id}
                                 onClick={() => setArrangementTab(tab.id as typeof arrangementTab)}
-                                className={`timeline-tab-${tab.id} h-7 px-2 rounded-lg text-[9px] font-black uppercase tracking-wider border transition-all ${
+                                className={`timeline-tab-${tab.id} h-7 px-2.5 rounded-lg text-[9px] font-black uppercase tracking-wider border transition-all ${
                                     arrangementTab === tab.id
                                         ? 'bg-cyan-500/15 border-cyan-500/30 text-cyan-300'
                                         : 'bg-black/20 border-white/5 text-slate-500 hover:text-slate-300'
@@ -1023,32 +1855,82 @@ export default function MacroTimeline() {
                                 {tab.label}
                             </button>
                         ))}
-                        <div className="flex-1" />
-                        {arrangementTab === 'inspector' && (
-                            <button onClick={() => setLogs([])} className="text-slate-600 hover:text-red-400 transition-colors" title="Vider l'inspecteur">
-                                <Trash2 className="w-3 h-3" />
+                        {/* Séparateur : ce qui suit = modes d'affichage, pas du contenu */}
+                        <div className="w-px h-5 bg-[#262c36] mx-1" />
+                        {[
+                            { id: 'automations', label: 'Auto' },
+                            { id: 'visualizer', label: '3D' },
+                        ].map((tab) => (
+                            <button
+                                key={tab.id}
+                                onClick={() => setArrangementTab(tab.id as typeof arrangementTab)}
+                                title="Mode d'affichage"
+                                className={`timeline-tab-${tab.id} h-7 px-2 rounded-lg text-[9px] font-black uppercase tracking-wider transition-all ${
+                                    arrangementTab === tab.id
+                                        ? 'text-purple-300 bg-purple-500/10 border border-purple-500/25'
+                                        : 'text-slate-600 hover:text-slate-400 border border-transparent'
+                                }`}
+                            >
+                                {tab.label}
                             </button>
-                        )}
+                        ))}
+                        <div className="flex-1" />
                     </div>
 
-                    <div className="flex-1 overflow-y-auto custom-scrollbar pr-1">
-                        {arrangementTab === 'inspector' && (
-                            <div className="h-full flex flex-col">
-                                <h3 className="text-slate-400 font-bold text-[10px] tracking-widest uppercase flex items-center gap-1.5 mb-2">
-                                    <Terminal className="w-3 h-3 text-cyan-500" />AI Inspector
-                                </h3>
-                                <div className="flex-1 font-mono text-[9px] overflow-y-auto space-y-0.5 pr-1">
-                                    {logs.length === 0 && <p className="text-slate-600 italic">Console vide.</p>}
-                                    {logs.map(log => (
-                                        <p key={log.id} className={LOG_COLOR[log.type]}>{log.text}</p>
+                    <div className="flex-1 min-h-0 overflow-y-auto custom-scrollbar pr-1">
+                        {arrangementTab === 'blocs' && (
+                            <div className="flex flex-col gap-2 min-h-0 flex-1">
+                                {/* Sous-sélecteur : un seul panneau à la fois (évite le scroll chargé) */}
+                                <div className="flex items-center gap-1 shrink-0">
+                                    {[
+                                        { id: 'scenes', label: 'Scènes', hint: 'Statiques' },
+                                        { id: 'chasers', label: 'Chasers', hint: 'Animés' },
+                                    ].map((sub) => (
+                                        <button
+                                            key={sub.id}
+                                            onClick={() => setBlocsView(sub.id as 'scenes' | 'chasers')}
+                                            className={`flex items-center gap-1.5 h-6 px-2.5 rounded-md text-[9px] font-black uppercase tracking-wider transition-all ${
+                                                blocsView === sub.id
+                                                    ? 'bg-cyan-500/15 text-cyan-300 border border-cyan-500/25'
+                                                    : 'text-slate-500 hover:text-slate-300 border border-transparent'
+                                            }`}
+                                        >
+                                            {sub.label}
+                                            <span className="text-[7px] opacity-60 normal-case font-bold">{sub.hint}</span>
+                                        </button>
                                     ))}
-                                    <div ref={logEndRef} />
+                                </div>
+                                <div className="flex-1 min-h-0">
+                                    {blocsView === 'scenes' ? <SceneClipPanel /> : <ChaserTrackPanel />}
                                 </div>
                             </div>
                         )}
-                        {arrangementTab === 'scenes' && <SceneClipPanel />}
                         {arrangementTab === 'cues' && <CueClipPanel />}
-                        {arrangementTab === 'chasers' && <ChaserTrackPanel />}
+                        {arrangementTab === 'visualizer' && (
+                            <div className="flex h-full min-h-[220px] flex-col overflow-hidden rounded-lg border border-purple-500/20 bg-black/30">
+                                <div className="flex h-8 shrink-0 items-center gap-2 border-b border-white/5 px-2">
+                                    <Box className="h-3.5 w-3.5 text-purple-300" />
+                                    <h3 className="min-w-0 flex-1 text-[9px] font-black uppercase tracking-widest text-purple-200">
+                                        Vue 3D Live
+                                    </h3>
+                                    <button
+                                        type="button"
+                                        onClick={() => {
+                                            setProView('visualizer');
+                                            setArrangementTab('blocs');
+                                        }}
+                                        className="flex h-6 items-center gap-1 rounded-md border border-white/10 bg-white/[0.03] px-2 text-[8px] font-black uppercase tracking-wider text-slate-400 transition-colors hover:border-purple-500/35 hover:text-purple-200"
+                                        title="Detacher en grande vue"
+                                    >
+                                        <Maximize2 className="h-3 w-3" />
+                                        Detacher
+                                    </button>
+                                </div>
+                                <div className="min-h-0 flex-1">
+                                    <Visualizer />
+                                </div>
+                            </div>
+                        )}
                         {arrangementTab === 'automations' && (
                             <div className="timeline-automation-panel space-y-2">
                                 <div className="flex items-center gap-2">
@@ -1119,6 +2001,18 @@ export default function MacroTimeline() {
                                                 className="bg-[#101218] border border-white/10 rounded px-1 py-0.5 text-slate-200"
                                             />
                                         </label>
+                                        <label className="grid grid-cols-[54px_1fr] items-center gap-2 text-[9px] text-slate-400">
+                                            Easing
+                                            <select
+                                                value={selectedAutomationKeyframe.easing ?? 'linear'}
+                                                onChange={(e) => updateAutomationKeyframe(selectedAutomationTrack.id, selectedAutomationKeyframe.id, { easing: e.target.value as AutomationEasing })}
+                                                className="bg-[#101218] border border-white/10 rounded px-2 py-1 text-slate-200"
+                                            >
+                                                {(['linear', 'easeIn', 'easeOut', 'easeInOut', 'hold'] as AutomationEasing[]).map((easing) => (
+                                                    <option key={easing} value={easing}>{easing}</option>
+                                                ))}
+                                            </select>
+                                        </label>
                                     </div>
                                 )}
 
@@ -1128,97 +2022,108 @@ export default function MacroTimeline() {
                                             Aucune automation. Creez une piste puis double-cliquez dans la lane AUTO pour poser des keyframes.
                                         </p>
                                     )}
-                                    {automationTracks.map(track => (
-                                        <div
-                                            key={track.id}
-                                            className={`border rounded-lg p-2 space-y-2 ${selectedAutomationTrack?.id === track.id ? 'border-emerald-500/35 bg-emerald-500/[0.04]' : 'border-white/10 bg-black/15'}`}
-                                            onClick={() => setSelectedAutomationTrackId(track.id)}
-                                        >
-                                            <div className="flex items-center gap-2">
-                                                <input
-                                                    type="checkbox"
-                                                    checked={track.enabled}
-                                                    onChange={(e) => updateAutomationTrack(track.id, { enabled: e.target.checked })}
-                                                    className="accent-emerald-400"
-                                                />
-                                                <span className="w-2.5 h-2.5 rounded-full" style={{ background: track.color }} />
-                                                <input
-                                                    value={track.label}
-                                                    onChange={(e) => updateAutomationTrack(track.id, { label: e.target.value })}
-                                                    className="flex-1 bg-[#101218] border border-white/10 rounded px-2 py-1 text-[10px] text-white"
-                                                />
-                                                <button
-                                                    onClick={(e) => {
-                                                        e.stopPropagation();
-                                                        addKeyframeToTrack(track, elapsed);
-                                                    }}
-                                                    className="h-6 px-2 rounded bg-white/5 border border-white/10 text-slate-300 hover:text-white text-[9px] font-bold"
-                                                >
-                                                    KF
-                                                </button>
-                                                <button
-                                                    onClick={(e) => {
-                                                        e.stopPropagation();
-                                                        deleteAutomationTrack(track.id);
-                                                        if (selectedAutomationTrackId === track.id) setSelectedAutomationTrackId(null);
-                                                        if (selectedKeyframe?.trackId === track.id) setSelectedKeyframe(null);
-                                                    }}
-                                                    className="text-red-300 hover:text-red-200"
-                                                    title="Supprimer piste"
-                                                >
-                                                    <Trash2 className="w-3 h-3" />
-                                                </button>
-                                            </div>
-                                            <div className="grid grid-cols-[1fr_1fr_1.2fr_36px] gap-1.5">
-                                                <input
-                                                    type="number"
-                                                    min={1}
-                                                    value={track.universe}
-                                                    onChange={(e) => updateAutomationTrack(track.id, { universe: Math.max(1, Number(e.target.value)) })}
-                                                    className="bg-[#101218] border border-white/10 rounded px-2 py-1 text-[10px] text-slate-200"
-                                                    title="Univers"
-                                                />
-                                                <input
-                                                    type="number"
-                                                    min={1}
-                                                    max={512}
-                                                    value={track.channel}
-                                                    onChange={(e) => updateAutomationTrack(track.id, { channel: Math.max(1, Math.min(512, Number(e.target.value))) })}
-                                                    className="bg-[#101218] border border-white/10 rounded px-2 py-1 text-[10px] text-slate-200"
-                                                    title="Canal"
-                                                />
-                                                <select
-                                                    value={track.channelType}
-                                                    onChange={(e) => updateAutomationTrack(track.id, { channelType: e.target.value as AutomationChannelType })}
-                                                    className="bg-[#101218] border border-white/10 rounded px-2 py-1 text-[10px] text-slate-200"
-                                                >
-                                                    {AUTOMATION_TYPES.map(type => <option key={type} value={type}>{type}</option>)}
-                                                </select>
-                                                <input
-                                                    type="color"
-                                                    value={track.color}
-                                                    onChange={(e) => updateAutomationTrack(track.id, { color: e.target.value })}
-                                                    className="h-7 w-full bg-[#101218] border border-white/10 rounded"
-                                                    title="Couleur"
-                                                />
-                                            </div>
-                                            <div className="flex flex-wrap gap-1">
-                                                {track.keyframes.map(keyframe => (
+                                    {automationTracks.map(track => {
+                                        const isExpanded = expandedTrackId === track.id;
+                                        const isSelected = selectedAutomationTrack?.id === track.id;
+                                        return (
+                                            <div
+                                                key={track.id}
+                                                className={`border rounded-lg p-2 space-y-2 ${isSelected ? 'border-emerald-500/35 bg-emerald-500/[0.04]' : 'border-white/10 bg-black/15'}`}
+                                                onClick={() => setSelectedAutomationTrackId(track.id)}
+                                            >
+                                                <div className="flex items-center gap-2">
                                                     <button
-                                                        key={keyframe.id}
+                                                        type="button"
                                                         onClick={(e) => {
                                                             e.stopPropagation();
-                                                            setSelectedAutomationTrackId(track.id);
-                                                            setSelectedKeyframe({ trackId: track.id, keyframeId: keyframe.id });
+                                                            setExpandedTrackId(isExpanded ? null : track.id);
                                                         }}
-                                                        className={`px-1.5 py-0.5 rounded border text-[8px] font-mono ${selectedKeyframe?.trackId === track.id && selectedKeyframe.keyframeId === keyframe.id ? 'border-white text-white' : 'border-white/10 text-slate-400 hover:text-slate-200'}`}
+                                                        className="text-slate-500 hover:text-slate-200"
+                                                        title={isExpanded ? 'Replier' : 'Details'}
                                                     >
-                                                        {formatTime(keyframe.timeMs)}:{keyframe.value}
+                                                        {isExpanded ? <ChevronDown className="w-3 h-3" /> : <ChevronRight className="w-3 h-3" />}
                                                     </button>
-                                                ))}
+                                                    <input
+                                                        type="checkbox"
+                                                        checked={track.enabled}
+                                                        onChange={(e) => updateAutomationTrack(track.id, { enabled: e.target.checked })}
+                                                        className="accent-emerald-400"
+                                                    />
+                                                    <span className="w-2.5 h-2.5 rounded-full" style={{ background: track.color }} />
+                                                    <input
+                                                        value={track.label}
+                                                        onChange={(e) => updateAutomationTrack(track.id, { label: e.target.value })}
+                                                        className="min-w-0 flex-1 bg-[#101218] border border-white/10 rounded px-2 py-1 text-[10px] text-white"
+                                                    />
+                                                    <span className="rounded border border-white/10 px-1.5 py-0.5 text-[8px] font-black text-slate-500">
+                                                        {track.keyframes.length} KF
+                                                    </span>
+                                                    <button
+                                                        onClick={(e) => {
+                                                            e.stopPropagation();
+                                                            addKeyframeToTrack(track, snapMs(elapsed));
+                                                        }}
+                                                        className="h-6 px-2 rounded bg-white/5 border border-white/10 text-slate-300 hover:text-white text-[9px] font-bold"
+                                                    >
+                                                        KF
+                                                    </button>
+                                                    <button
+                                                        onClick={(e) => {
+                                                            e.stopPropagation();
+                                                            deleteAutomationTrack(track.id);
+                                                            if (selectedAutomationTrackId === track.id) setSelectedAutomationTrackId(null);
+                                                            if (selectedKeyframe?.trackId === track.id) setSelectedKeyframe(null);
+                                                        }}
+                                                        className="text-red-300 hover:text-red-200"
+                                                        title="Supprimer piste"
+                                                    >
+                                                        <Trash2 className="w-3 h-3" />
+                                                    </button>
+                                                </div>
+                                                {isExpanded && (
+                                                    <>
+                                                        <div className="grid grid-cols-[1fr_1fr_1.2fr_36px] gap-1.5">
+                                                            <input
+                                                                type="number"
+                                                                min={1}
+                                                                value={track.universe}
+                                                                onChange={(e) => updateAutomationTrack(track.id, { universe: Math.max(1, Number(e.target.value)) })}
+                                                                className="bg-[#101218] border border-white/10 rounded px-2 py-1 text-[10px] text-slate-200"
+                                                                title="Univers"
+                                                            />
+                                                            <input
+                                                                type="number"
+                                                                min={1}
+                                                                max={512}
+                                                                value={track.channel}
+                                                                onChange={(e) => updateAutomationTrack(track.id, { channel: Math.max(1, Math.min(512, Number(e.target.value))) })}
+                                                                className="bg-[#101218] border border-white/10 rounded px-2 py-1 text-[10px] text-slate-200"
+                                                                title="Canal"
+                                                            />
+                                                            <select
+                                                                value={track.channelType}
+                                                                onChange={(e) => updateAutomationTrack(track.id, { channelType: e.target.value as AutomationChannelType })}
+                                                                className="bg-[#101218] border border-white/10 rounded px-2 py-1 text-[10px] text-slate-200"
+                                                            >
+                                                                {AUTOMATION_TYPES.map(type => <option key={type} value={type}>{type}</option>)}
+                                                            </select>
+                                                            <input
+                                                                type="color"
+                                                                value={track.color}
+                                                                onChange={(e) => updateAutomationTrack(track.id, { color: e.target.value })}
+                                                                className="h-7 w-full bg-[#101218] border border-white/10 rounded"
+                                                                title="Couleur"
+                                                            />
+                                                        </div>
+                                                        <p className="text-[9px] text-slate-500">
+                                                            {track.keyframes.length} keyframes - double-clic sur la lane pour en ajouter, drag vertical pour la valeur, Shift+drag pour garder le temps.
+                                                        </p>
+                                                    </>
+                                                )}
                                             </div>
-                                        </div>
-                                    ))}
+                                        );
+                                    })}
+
                                 </div>
                             </div>
                         )}

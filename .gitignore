@@ -10,7 +10,10 @@ dist
 build
 .claude
 *.db
+*.db-shm
+*.db-wal
 apps/web/test-results
+reports/field/
 
 # Logs & temp files
 *.log
@@ -25,3 +28,7 @@ __pycache__/
 # OS files
 Thumbs.db
 Desktop.ini
+# Captures et videos de reference d'un logiciel tiers (pas publiees)
+mystrow/
+# Scripts locaux (contiennent des cles API) : ne jamais publier
+mcp/

@@ -7,6 +7,7 @@ $OSC_PORT = 57121
 $BRIDGE_PORT = 9999
 $TIMEOUT = 60
 $APP_URL = "http://localhost:$WEB_PORT"
+$API_HEALTH_URL = "http://localhost:$SRV_PORT/api/health"
 
 $repoRoot = Split-Path -Parent $PSScriptRoot
 $serverPath = Join-Path $repoRoot 'apps\server'
@@ -41,6 +42,60 @@ function Wait-Port([int]$Port, [string]$Label) {
     }
     Write-Host "  !! $Label pas demarre apres $TIMEOUT s" -ForegroundColor Red
     return $false
+}
+
+function Test-HttpEndpoint([string]$Url, [int]$TimeoutSec = 4) {
+    try {
+        $response = Invoke-WebRequest -Uri $Url -UseBasicParsing -TimeoutSec $TimeoutSec -ErrorAction Stop
+        return @{
+            Ok = ($response.StatusCode -ge 200 -and $response.StatusCode -lt 500)
+            Status = [int]$response.StatusCode
+            Error = $null
+        }
+    }
+    catch {
+        return @{
+            Ok = $false
+            Status = $null
+            Error = $_.Exception.Message
+        }
+    }
+}
+
+function Wait-Http([string]$Url, [string]$Label) {
+    Write-Host "  .. Attente de $Label ($Url)..." -ForegroundColor DarkGray
+    $lastError = $null
+    for ($i = 0; $i -lt $TIMEOUT; $i++) {
+        $check = Test-HttpEndpoint $Url
+        if ($check.Ok) {
+            Write-Host "  OK $Label pret ($i s, HTTP $($check.Status))" -ForegroundColor Green
+            return $true
+        }
+        $lastError = $check.Error
+        Start-Sleep 1
+    }
+    Write-Host "  !! $Label pas pret apres $TIMEOUT s" -ForegroundColor Red
+    if ($lastError) {
+        Write-Host "     $lastError" -ForegroundColor DarkYellow
+    }
+    return $false
+}
+
+function Get-LanIpv4 {
+    try {
+        $ip = Get-NetIPAddress -AddressFamily IPv4 -ErrorAction Stop |
+            Where-Object {
+                $_.IPAddress -notlike '127.*' -and
+                $_.IPAddress -notlike '169.254.*' -and
+                $_.PrefixOrigin -ne 'WellKnown'
+            } |
+            Sort-Object InterfaceMetric |
+            Select-Object -First 1 -ExpandProperty IPAddress
+        return $ip
+    }
+    catch {
+        return $null
+    }
 }
 
 function Open-App([string]$Url) {
@@ -167,16 +222,23 @@ Write-Host "  .. Interface Web demarree (port $WEB_PORT)" -ForegroundColor DarkG
 
 # -- Health check ---
 Write-Host ""
-$srvOk = Wait-Port $SRV_PORT "API"
-$webOk = Wait-Port $WEB_PORT "Web"
+$srvPortOk = Wait-Port $SRV_PORT "port API"
+$webPortOk = Wait-Port $WEB_PORT "port Web"
+$srvOk = Wait-Http $API_HEALTH_URL "API health"
+$webOk = Wait-Http $APP_URL "Interface Web"
+$lanIp = Get-LanIpv4
+$tabletUrl = if ($lanIp) { "http://$($lanIp):$WEB_PORT" } else { $null }
 
 # -- Resume ---
 Write-Host ""
 Write-Host "  ======================================" -ForegroundColor Cyan
-if ($srvOk) { Write-Host "  API   http://localhost:$SRV_PORT" -ForegroundColor Green }
+if ($srvOk) { Write-Host "  API   http://localhost:$SRV_PORT  [health OK]" -ForegroundColor Green }
+elseif ($srvPortOk) { Write-Host "  API   http://localhost:$SRV_PORT  [port ouvert, health KO]" -ForegroundColor Yellow }
 else { Write-Host "  API   http://localhost:$SRV_PORT  [pas demarre]" -ForegroundColor Red }
-if ($webOk) { Write-Host "  APP   $APP_URL" -ForegroundColor Green }
+if ($webOk) { Write-Host "  APP   $APP_URL  [HTTP OK]" -ForegroundColor Green }
+elseif ($webPortOk) { Write-Host "  APP   $APP_URL  [port ouvert, HTTP KO]" -ForegroundColor Yellow }
 else { Write-Host "  APP   $APP_URL   [pas demarre]" -ForegroundColor Red }
+if ($tabletUrl) { Write-Host "  LAN   $tabletUrl  [tablette meme Wi-Fi]" -ForegroundColor Cyan }
 Write-Host "  ======================================" -ForegroundColor Cyan
 Write-Host ""
 
@@ -186,10 +248,12 @@ if ($webOk) {
     Open-App $APP_URL
 
     if ($srvOk) {
-        Show-Toast "Glow Logic pret !" "App: $APP_URL  |  API: localhost:$SRV_PORT"
+        $toastBody = if ($tabletUrl) { "App: $APP_URL  |  Tablette: $tabletUrl" } else { "App: $APP_URL  |  API: localhost:$SRV_PORT" }
+        Show-Toast "Glow Logic pret !" $toastBody
     }
     else {
-        Show-Toast "Glow Logic" "Interface OK - API non demarree (verif logs)"
+        Show-Toast "Glow Logic" "Interface OK - API health KO (verif fenetre [GL] API)"
+        Write-Host "  ATTENTION: Web OK mais API health KO. Ouvre '[GL] API' pour voir les logs." -ForegroundColor Yellow
     }
     Write-Host "  OK Application ouverte." -ForegroundColor Green
 }

@@ -29,7 +29,6 @@ export default function GuidedTour() {
     setProView,
     setIsTimelineVisible,
     setIsSidebarVisible,
-    updateSmartWidget,
     addToast,
   } = useStore();
 
@@ -50,11 +49,6 @@ export default function GuidedTour() {
       body: "Regle les familles de projecteurs comme une petite console: intensite, couleur et mute sans toucher aux adresses DMX.",
     },
     {
-      selector: ".virtual-apc-mini",
-      title: "Surface MIDI",
-      body: "Visualise les notes d'un controleur type APC/Launchpad et verifie quels pads sont deja associes.",
-    },
-    {
       selector: ".macro-timeline-container",
       title: "Arrangement",
       body: "Programme le show dans le temps: lecture, clips, markers et conversion des pads session vers une timeline.",
@@ -73,6 +67,16 @@ export default function GuidedTour() {
       selector: ".timeline-tab-automations",
       title: "Edition automation",
       body: "L'onglet Auto centralise les pistes, les keyframes, l'univers DMX et le canal cible. Une keyframe peut etre posee au temps courant ou en double-clic dans la lane AUTO.",
+    },
+    {
+      selector: ".project-export-button",
+      title: "Export show propre",
+      body: "Le gestionnaire projet exporte un .glowproject avec show, patch, timeline, groupes, bibliotheque et snapshots pour transporter la regie proprement.",
+    },
+    {
+      selector: ".project-import-button",
+      title: "Import projet",
+      body: "Avant d'importer, Glow Logic affiche un apercu avec compteurs et checks. C'est la zone a verifier avant de fusionner un show recu.",
     },
     {
       selector: ".fixture-profile-import-entry",
@@ -104,7 +108,6 @@ export default function GuidedTour() {
     setProView("canvas");
     setIsTimelineVisible(true);
     setIsSidebarVisible(true);
-    updateSmartWidget("apcVirtual", { visible: true, collapsed: false });
     setIndex(0);
     setActive(true);
     addToast({
@@ -112,7 +115,7 @@ export default function GuidedTour() {
       message: "Guide interactif",
       detail: "Tour rapide des zones importantes du live.",
     });
-  }, [addToast, setAppMode, setIsSidebarVisible, setIsTimelineVisible, setProView, updateSmartWidget]);
+  }, [addToast, setAppMode, setIsSidebarVisible, setIsTimelineVisible, setProView]);
 
   const measureTarget = useCallback(() => {
     if (!active || !step) return;
@@ -123,9 +126,15 @@ export default function GuidedTour() {
       setIsTimelineVisible(true);
     }
 
+    if (step.selector.startsWith(".project-")) {
+      setAppMode("smart");
+      setProView("canvas");
+      window.dispatchEvent(new Event("glowlogic:open-project-modal"));
+    }
+
     if (step.selector.startsWith(".fixture-profile")) {
       setAppMode("creator");
-      setProView("canvas");
+      setProView("patch");
       setIsTimelineVisible(false);
     }
 

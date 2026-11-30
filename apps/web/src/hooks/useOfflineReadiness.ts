@@ -2,6 +2,8 @@
 
 import { useEffect, useState } from "react";
 import { API_BASE } from "../lib/config";
+import { dmxEngine, type DmxOfflineQueueStatus } from "../lib/dmxEngine";
+import { readOfflineProjectBackupMeta, type OfflineProjectBackupMeta } from "../lib/offlineProjectBackup";
 import useStore from "../store/useStore";
 
 export interface OfflineReadiness {
@@ -11,6 +13,8 @@ export interface OfflineReadiness {
   licenseOfflineReady: boolean | null;
   libraryReady: boolean | null;
   projectReady: boolean;
+  offlineProjectBackup: OfflineProjectBackupMeta | null;
+  dmxQueue: DmxOfflineQueueStatus;
   ready: boolean;
 }
 
@@ -22,6 +26,8 @@ export function useOfflineReadiness(pollMs = 10000): OfflineReadiness {
   const [serviceWorkerReady, setServiceWorkerReady] = useState(false);
   const [licenseOfflineReady, setLicenseOfflineReady] = useState<boolean | null>(null);
   const [libraryReady, setLibraryReady] = useState<boolean | null>(null);
+  const [offlineProjectBackup, setOfflineProjectBackup] = useState<OfflineProjectBackupMeta | null>(null);
+  const [dmxQueue, setDmxQueue] = useState<DmxOfflineQueueStatus>(() => dmxEngine.getOfflineQueueStatus());
 
   useEffect(() => {
     const updateBrowser = () => setBrowserOnline(navigator.onLine);
@@ -90,8 +96,27 @@ export function useOfflineReadiness(pollMs = 10000): OfflineReadiness {
     };
   }, [pollMs]);
 
+  useEffect(() => {
+    const refreshBackup = () => setOfflineProjectBackup(readOfflineProjectBackupMeta());
+    refreshBackup();
+    window.addEventListener("glowlogic:offline-backup", refreshBackup);
+    return () => window.removeEventListener("glowlogic:offline-backup", refreshBackup);
+  }, []);
+
+  useEffect(() => {
+    const refreshDmxQueue = () => setDmxQueue(dmxEngine.getOfflineQueueStatus());
+    refreshDmxQueue();
+    window.addEventListener("glowlogic:dmx-queue", refreshDmxQueue);
+    const timer = window.setInterval(refreshDmxQueue, pollMs);
+    return () => {
+      window.removeEventListener("glowlogic:dmx-queue", refreshDmxQueue);
+      window.clearInterval(timer);
+    };
+  }, [pollMs]);
+
   const projectReady = Boolean(currentProjectName || smartPads.length > 0);
-  const ready = serviceWorkerReady && projectReady && libraryReady !== false && licenseOfflineReady !== false;
+  const offlineProjectReady = Boolean(offlineProjectBackup && (offlineProjectBackup.pads > 0 || offlineProjectBackup.projectName));
+  const ready = serviceWorkerReady && projectReady && offlineProjectReady && libraryReady !== false && licenseOfflineReady !== false;
 
   return {
     browserOnline,
@@ -100,6 +125,8 @@ export function useOfflineReadiness(pollMs = 10000): OfflineReadiness {
     licenseOfflineReady,
     libraryReady,
     projectReady,
+    offlineProjectBackup,
+    dmxQueue,
     ready,
   };
 }

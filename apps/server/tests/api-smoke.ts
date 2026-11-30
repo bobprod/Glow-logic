@@ -6,6 +6,7 @@ const BASE_URL = process.env.GLOW_API_BASE || `http://127.0.0.1:${MANAGED_PORT}`
 const USE_EXTERNAL_SERVER = Boolean(process.env.GLOW_API_BASE);
 const RUN_ID = `${Date.now()}-${Math.random().toString(16).slice(2)}`;
 type ManagedServerProcess = Server;
+let AUTH_TOKEN = "";
 
 function sleep(ms: number) {
   return new Promise((resolve) => setTimeout(resolve, ms));
@@ -22,12 +23,16 @@ async function readJson(response: Response) {
 }
 
 async function request(path: string, options: RequestInit = {}, okStatuses = [200]) {
+  const headers = new Headers(options.headers);
+  if (!(options.body instanceof FormData) && !headers.has("Content-Type")) {
+    headers.set("Content-Type", "application/json");
+  }
+  if (AUTH_TOKEN && path !== "/api/auth/bootstrap" && path !== "/api/health") {
+    headers.set("Authorization", `Bearer ${AUTH_TOKEN}`);
+  }
   const response = await fetch(`${BASE_URL}${path}`, {
     ...options,
-    headers: {
-      ...(options.body instanceof FormData ? {} : { "Content-Type": "application/json" }),
-      ...(options.headers || {}),
-    },
+    headers,
   });
   const body = await readJson(response);
   assert.ok(
@@ -38,11 +43,11 @@ async function request(path: string, options: RequestInit = {}, okStatuses = [20
 }
 
 async function binaryRequest(path: string, options: RequestInit = {}, okStatuses = [200]) {
+  const headers = new Headers(options.headers);
+  if (AUTH_TOKEN) headers.set("Authorization", `Bearer ${AUTH_TOKEN}`);
   const response = await fetch(`${BASE_URL}${path}`, {
     ...options,
-    headers: {
-      ...(options.headers || {}),
-    },
+    headers,
   });
   const body = Buffer.from(await response.arrayBuffer());
   assert.ok(
@@ -54,7 +59,7 @@ async function binaryRequest(path: string, options: RequestInit = {}, okStatuses
 
 async function isServerReady() {
   try {
-    const response = await fetch(`${BASE_URL}/api/safety`);
+    const response = await fetch(`${BASE_URL}/api/health`);
     return response.ok;
   } catch {
     return false;
@@ -62,7 +67,11 @@ async function isServerReady() {
 }
 
 async function ensureServer() {
-  if (await isServerReady()) return null;
+  if (await isServerReady()) {
+    const bootstrap = await request("/api/auth/bootstrap", { method: "POST" });
+    AUTH_TOKEN = bootstrap.token;
+    return null;
+  }
   if (USE_EXTERNAL_SERVER) {
     throw new Error(`External server is not ready at ${BASE_URL}`);
   }
@@ -73,7 +82,11 @@ async function ensureServer() {
   const server = startServer(MANAGED_PORT);
 
   for (let attempt = 0; attempt < 40; attempt += 1) {
-    if (await isServerReady()) return server;
+    if (await isServerReady()) {
+      const bootstrap = await request("/api/auth/bootstrap", { method: "POST" });
+      AUTH_TOKEN = bootstrap.token;
+      return server;
+    }
     await sleep(500);
   }
 
@@ -82,18 +95,31 @@ async function ensureServer() {
 }
 
 async function cleanup(child: ManagedServerProcess | null, fixtureIds: number[], libraryIds: number[], projectIds: number[]) {
+  const headers = new Headers();
+  if (AUTH_TOKEN) headers.set("Authorization", `Bearer ${AUTH_TOKEN}`);
   for (const id of fixtureIds) {
-    await fetch(`${BASE_URL}/api/fixtures/${id}`, { method: "DELETE" }).catch(() => undefined);
+    await fetch(`${BASE_URL}/api/fixtures/${id}`, { method: "DELETE", headers }).catch(() => undefined);
   }
   for (const id of libraryIds) {
-    await fetch(`${BASE_URL}/api/library/${id}`, { method: "DELETE" }).catch(() => undefined);
+    await fetch(`${BASE_URL}/api/library/${id}`, { method: "DELETE", headers }).catch(() => undefined);
   }
   for (const id of projectIds) {
-    await fetch(`${BASE_URL}/api/projects/${id}`, { method: "DELETE" }).catch(() => undefined);
+    await fetch(`${BASE_URL}/api/projects/${id}`, { method: "DELETE", headers }).catch(() => undefined);
   }
   if (child) {
     await new Promise<void>((resolve) => child.close(() => resolve()));
   }
+}
+
+async function testAuth() {
+  const health = await request("/api/health");
+  assert.equal(health.ok, true);
+
+  const unauthorized = await fetch(`${BASE_URL}/api/projects`);
+  assert.equal(unauthorized.status, 401);
+
+  const projects = await request("/api/projects");
+  assert.ok(Array.isArray(projects));
 }
 
 async function testFixtures(fixtureIds: number[], libraryIds: number[]) {
@@ -179,7 +205,7 @@ async function testSafety() {
   const rejectedAliasArm = await request("/api/safety/arm", {
     method: "POST",
     body: JSON.stringify({ type: "laser", state: true }),
-  }, [400]);
+  }, [403]);
   assert.ok(String(rejectedAliasArm.error || rejectedAliasArm.details).length > 0);
 
   const standard = await request("/api/safety/validate", {
@@ -205,13 +231,24 @@ async function testDmxRouterOutputs() {
   const original = await request("/api/dmx/router");
   const disabled = await request("/api/dmx/router", {
     method: "POST",
-    body: JSON.stringify({ qlcOsc: false, qlcWs: false, artNet: false, usbDmx: false }),
+    body: JSON.stringify({ artNet: false, usbDmx: false }),
   });
   assert.equal(disabled.success, true);
-  assert.equal(disabled.outputs.qlcOsc, false);
-  assert.equal(disabled.outputs.qlcWs, false);
   assert.equal(disabled.outputs.artNet, false);
   assert.equal(disabled.outputs.usbDmx, false);
+  assert.equal(disabled.outputStatus.outputs.artNet.state, "off");
+
+  const togglePython = await request("/api/dmx/router", {
+    method: "POST",
+    body: JSON.stringify({ python: true }),
+  });
+  assert.equal(togglePython.outputs.python, true);
+  assert.equal(togglePython.outputs.usbDmx, false, "python et usbDmx doivent etre independants");
+  await request("/api/dmx/router", { method: "POST", body: JSON.stringify({ python: false }) });
+
+  const outputStatus = await request("/api/dmx/output-status");
+  assert.equal(typeof outputStatus.at, "number");
+  assert.equal(outputStatus.outputs.artNet.state, "off");
 
   await request("/api/dmx/router", {
     method: "POST",
@@ -241,7 +278,7 @@ async function testShowActions() {
       outputMode: "physical",
       payload: { power: 255 },
     }),
-  }, [207]);
+  }, [403]);
   assert.equal(blockedDangerousAction.ok, false);
   assert.equal(blockedDangerousAction.results[0].blocked, true);
 }
@@ -287,6 +324,7 @@ async function main() {
   const projectIds: number[] = [];
 
   try {
+    await testAuth();
     await testFixtures(fixtureIds, libraryIds);
     await testLibrary(libraryIds);
     await testSafety();

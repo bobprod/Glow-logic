@@ -1,7 +1,7 @@
 import { Server, Socket } from "socket.io";
-import { setBlackout, setBpm, setSlider, triggerScene } from "./qlc";
 import { dmxRouter } from "./dmxRouter";
 import { DmxUpdate, fixtureResolver } from "./fixtureResolver";
+import { ingestSyncClock } from "./syncClock";
 
 type DmxSync = { universe: number; channel: number; value: number };
 
@@ -103,7 +103,6 @@ export function registerLiveControlHandlers(io: Server, socket: Socket) {
   socket.on("smart:zone_intensity", (data: { zoneId?: number; groupName?: string; value: number }) => {
     const { zoneId, groupName, value } = data;
     const sliderId = qlcZoneId(zoneId, groupName);
-    if (sliderId) setSlider(1, sliderId, value);
 
     const updates = resolveForZone(zoneId, groupName, (target) => [
       ...fixtureResolver.setAllIntensity(value, target),
@@ -123,7 +122,6 @@ export function registerLiveControlHandlers(io: Server, socket: Socket) {
 
   socket.on("smart:trigger_scene", (data: { pageId: number; widgetId: number; active: boolean }) => {
     const { pageId, widgetId, active } = data;
-    triggerScene(pageId, widgetId, active);
 
     if (active) {
       const sceneUpdates = [
@@ -197,22 +195,27 @@ export function registerLiveControlHandlers(io: Server, socket: Socket) {
   });
 
   socket.on("smart:blackout", (data: { active: boolean }) => {
-    setBlackout(data.active);
-    if (sendResolved(io, fixtureResolver.setAllIntensity(data.active ? 0 : 255))) {
-      io.emit("smart:blackout", data);
-      return;
-    }
-
-    sendDmx(io, {
-      universe: DEMO_BEAM.universe,
-      channel: DEMO_BEAM.dimmer,
-      value: data.active ? 0 : 255,
-    });
-    io.emit("smart:blackout", data);
+    applyBlackout(io, !!data.active);
   });
 
+  // Le BPM envoyé par l'interface (tap tempo) alimente l'horloge serveur, source unique du tempo.
   socket.on("smart:bpm", (data: { bpm: number }) => {
-    setBpm(data.bpm);
-    io.emit("smart:bpm", data);
+    const state = ingestSyncClock({ bpm: Number(data?.bpm), source: "manual" });
+    io.emit("sync:bpm", state);
   });
+}
+
+// Blackout serveur : partagé par le socket (interface) et le contrôle OSC tablette.
+export function applyBlackout(io: Server, active: boolean) {
+  if (sendResolved(io, fixtureResolver.setAllIntensity(active ? 0 : 255))) {
+    io.emit("smart:blackout", { active });
+    return;
+  }
+
+  sendDmx(io, {
+    universe: DEMO_BEAM.universe,
+    channel: DEMO_BEAM.dimmer,
+    value: active ? 0 : 255,
+  });
+  io.emit("smart:blackout", { active });
 }

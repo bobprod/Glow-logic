@@ -9,6 +9,7 @@ export interface SafetyState {
   operatorRole: OperatorRole;
   dangerousPhysicalOutputsEnabled: boolean;
   armed: Record<HazardType, boolean>;
+  armedExpiresAt: Record<HazardType, string | null>;
   rules: Array<{
     id: string;
     label: string;
@@ -33,6 +34,17 @@ export interface SafetyValidationResult {
 
 const HAZARDS: HazardType[] = ["laser", "pyro", "drone", "external_api"];
 const LASER_MAX_POWER = 64;
+const ARM_TTL_MS = 30 * 60 * 1000;
+
+// Cache court de l'etat safety: getSafetyState() est appele a chaque canal DMX
+// (44 Hz x N canaux) et faisait autant de lectures SQLite synchrones bloquantes.
+// Un TTL de 250 ms garde le hot-path DMX hors de SQLite tout en restant reactif.
+const SAFETY_STATE_TTL_MS = 250;
+let safetyStateCache: { value: SafetyState; expiresAt: number } | null = null;
+
+function invalidateSafetyStateCache() {
+  safetyStateCache = null;
+}
 const DRONE_GEOFENCE = {
   minX: -20,
   maxX: 20,
@@ -51,14 +63,42 @@ function readArmed(hazard: HazardType) {
   return getSetting(`safety_armed_${hazard}`) === "true";
 }
 
+function readArmedExpiresAt(hazard: HazardType) {
+  const raw = getSetting(`safety_armed_until_${hazard}`);
+  if (!raw) return null;
+  const timestamp = Number(raw);
+  if (!Number.isFinite(timestamp)) return null;
+  return new Date(timestamp).toISOString();
+}
+
+function expireArmedHazards() {
+  const now = Date.now();
+  for (const hazard of HAZARDS) {
+    if (!readArmed(hazard)) continue;
+    const expiresAt = Number(getSetting(`safety_armed_until_${hazard}`) || 0);
+    if (Number.isFinite(expiresAt) && expiresAt > 0 && expiresAt <= now) {
+      setSetting(`safety_armed_${hazard}`, "false");
+      setSetting(`safety_armed_until_${hazard}`, "");
+      addSupportLog("SAFETY", `${hazard} disarmed automatically after timeout`, "warning", { hazard });
+    }
+  }
+}
+
 export function getSafetyState(): SafetyState {
+  const now = Date.now();
+  if (safetyStateCache && safetyStateCache.expiresAt > now) {
+    return safetyStateCache.value;
+  }
+  expireArmedHazards();
   const operatorRole = readRole();
   const armed = Object.fromEntries(HAZARDS.map((hazard) => [hazard, readArmed(hazard)])) as Record<HazardType, boolean>;
+  const armedExpiresAt = Object.fromEntries(HAZARDS.map((hazard) => [hazard, readArmedExpiresAt(hazard)])) as Record<HazardType, string | null>;
 
-  return {
+  const state: SafetyState = {
     operatorRole,
     dangerousPhysicalOutputsEnabled: false,
     armed,
+    armedExpiresAt,
     rules: [
       {
         id: "ai-cannot-arm",
@@ -87,6 +127,9 @@ export function getSafetyState(): SafetyState {
       },
     ],
   };
+
+  safetyStateCache = { value: state, expiresAt: now + SAFETY_STATE_TTL_MS };
+  return state;
 }
 
 function readNumber(value: unknown): number | null {
@@ -131,6 +174,7 @@ function isInsideDroneGeofence(point: { x: number; y: number; z: number }) {
 
 export function setOperatorRole(role: OperatorRole) {
   setSetting("safety_operator_role", role);
+  invalidateSafetyStateCache();
   addSupportLog("SAFETY", `Operator role set to ${role}`, "warning", { role });
   return getSafetyState();
 }
@@ -152,6 +196,8 @@ export function setHazardArmed(hazard: HazardType, armed: boolean, confirmation?
   }
 
   setSetting(`safety_armed_${hazard}`, String(armed));
+  setSetting(`safety_armed_until_${hazard}`, armed ? String(Date.now() + ARM_TTL_MS) : "");
+  invalidateSafetyStateCache();
   addSupportLog("SAFETY", `${hazard} ${armed ? "armed" : "disarmed"} manually`, armed ? "warning" : "info", {
     hazard,
     operatorRole: state.operatorRole,

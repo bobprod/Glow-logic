@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useEffect } from "react";
+import React, { useCallback, useEffect, useState } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import { API_BASE } from "../../lib/config";
 import useStore from "../../store/useStore";
@@ -82,6 +82,7 @@ export default function DmxSetupWizard({ onClose, onSuccess }: DmxSetupWizardPro
   const [outputType, setOutputType] = useState<"node" | "usb">("node");
   const [comPorts, setComPorts] = useState<ComPort[]>([]);
   const [selectedComPort, setSelectedComPort] = useState<string>("");
+  const [usbTransport, setUsbTransport] = useState<"open" | "pro">("open");
   const [loadingComPorts, setLoadingComPorts] = useState(false);
   const [diagnosingCom, setDiagnosingCom] = useState(false);
   const [diagnoseReport, setDiagnoseReport] = useState<{ success: boolean; message: string } | null>(null);
@@ -89,21 +90,7 @@ export default function DmxSetupWizard({ onClose, onSuccess }: DmxSetupWizardPro
   // Custom manual IP input fallback
   const [manualIpInput, setManualIpInput] = useState("2.0.0.10");
 
-  // Load adapters when reaching step 2
-  useEffect(() => {
-    if (step === 2) {
-      loadAdapters();
-    }
-  }, [step]);
-
-  // Load COM ports and nodes when reaching step 5
-  useEffect(() => {
-    if (step === 5) {
-      loadComPorts();
-    }
-  }, [step]);
-
-  const loadAdapters = async () => {
+  const loadAdapters = useCallback(async () => {
     setLoadingAdapters(true);
     try {
       const res = await fetch(`${API_BASE}/api/network/adapters`);
@@ -121,7 +108,7 @@ export default function DmxSetupWizard({ onClose, onSuccess }: DmxSetupWizardPro
     } finally {
       setLoadingAdapters(false);
     }
-  };
+  }, [setNetworkState]);
 
   const handleAutoConfigureIp = async () => {
     if (!selectedAdapter) return;
@@ -162,7 +149,7 @@ export default function DmxSetupWizard({ onClose, onSuccess }: DmxSetupWizardPro
     }
   };
 
-  const handleSearchNodes = async () => {
+  const handleSearchNodes = useCallback(async () => {
     setSearchingNodes(true);
     setSelectedNode(null);
     try {
@@ -180,9 +167,9 @@ export default function DmxSetupWizard({ onClose, onSuccess }: DmxSetupWizardPro
     } finally {
       setSearchingNodes(false);
     }
-  };
+  }, [setNetworkState]);
 
-  const loadComPorts = async () => {
+  const loadComPorts = useCallback(async () => {
     setLoadingComPorts(true);
     try {
       const res = await fetch(`${API_BASE}/api/dmx/ports`);
@@ -198,7 +185,21 @@ export default function DmxSetupWizard({ onClose, onSuccess }: DmxSetupWizardPro
     } finally {
       setLoadingComPorts(false);
     }
-  };
+  }, []);
+
+  // Load adapters when reaching step 2
+  useEffect(() => {
+    if (step === 2) {
+      loadAdapters();
+    }
+  }, [loadAdapters, step]);
+
+  // Load COM ports and nodes when reaching step 5
+  useEffect(() => {
+    if (step === 5) {
+      loadComPorts();
+    }
+  }, [loadComPorts, step]);
 
   const handleDiagnoseUsb = async () => {
     if (!selectedComPort) return;
@@ -223,7 +224,7 @@ export default function DmxSetupWizard({ onClose, onSuccess }: DmxSetupWizardPro
     if (step === 4) {
       handleSearchNodes();
     }
-  }, [step]);
+  }, [handleSearchNodes, step]);
 
   const handleFinalApply = async () => {
     try {
@@ -233,7 +234,7 @@ export default function DmxSetupWizard({ onClose, onSuccess }: DmxSetupWizardPro
         await fetch(`${API_BASE}/api/settings`, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ qlc_host: targetIp })
+          body: JSON.stringify({ artnet_host: targetIp })
         });
         
         // Update DMX router outputs
@@ -253,7 +254,8 @@ export default function DmxSetupWizard({ onClose, onSuccess }: DmxSetupWizardPro
           body: JSON.stringify({
             enabled: true,
             portPath: selectedComPort,
-            universe: 1
+            universe: 1,
+            transport: usbTransport
           })
         });
 
@@ -264,7 +266,8 @@ export default function DmxSetupWizard({ onClose, onSuccess }: DmxSetupWizardPro
           body: JSON.stringify({
             usb_dmx_enabled: "1",
             usb_dmx_port: selectedComPort,
-            usb_dmx_universe: "1"
+            usb_dmx_universe: "1",
+            usb_dmx_transport: usbTransport
           })
         });
 
@@ -691,8 +694,13 @@ export default function DmxSetupWizard({ onClose, onSuccess }: DmxSetupWizardPro
                       <div className="grid grid-cols-2 gap-2">
                         <div className="space-y-1">
                           <label className="text-[10px] text-slate-500 font-semibold block">Protocole</label>
-                          <select className="w-full bg-black/30 border border-white/10 rounded-xl px-3 py-2 text-[10px] text-white focus:outline-none">
-                            <option>ENTTEC Open DMX USB</option>
+                          <select
+                            value={usbTransport}
+                            onChange={(e) => setUsbTransport(e.target.value === "pro" ? "pro" : "open")}
+                            className="w-full bg-black/30 border border-white/10 rounded-xl px-3 py-2 text-[10px] text-white focus:outline-none"
+                          >
+                            <option value="open">ENTTEC Open DMX USB / FTDI</option>
+                            <option value="pro">ENTTEC DMX USB Pro</option>
                           </select>
                         </div>
 

@@ -6,7 +6,12 @@
         "dev": "ts-node index.ts",
         "start": "ts-node index.ts",
         "test:api": "node -r ts-node/register/transpile-only tests/api-smoke.ts",
-        "typecheck": "tsc --noEmit"
+        "test:field": "node -r ts-node/register/transpile-only tests/field-smoke.ts",
+        "test:dmx": "node -r ts-node/register/transpile-only tests/dmxRouter-smoke.ts",
+        "test:patch": "node -r ts-node/register/transpile-only tests/patchTable.test.ts",
+        "test:all": "node -r ts-node/register/transpile-only -r ./tests/test-env.ts tests/api-smoke.ts && node -r ts-node/register/transpile-only -r ./tests/test-env.ts tests/dmxRouter-smoke.ts && node -r ts-node/register/transpile-only -r ./tests/test-env.ts tests/patchTable.test.ts && node -r ts-node/register/transpile-only -r ./tests/test-env.ts tests/field-smoke.ts && node -r ts-node/register/transpile-only -r ./tests/test-env.ts tests/eventWiring-smoke.ts",
+        "typecheck": "tsc --noEmit",
+        "test:wiring": "node -r ts-node/register/transpile-only -r ./tests/test-env.ts tests/eventWiring-smoke.ts"
     },
     "dependencies": {
         "@types/serialport": "^8.0.5",

@@ -5,12 +5,48 @@ import { dmxEngine } from "@/lib/dmxEngine";
 import { socket } from "@/lib/socket";
 import { API_BASE } from "@/lib/config";
 import { filterUnsafeAiActions } from "@/lib/safetyClient";
+import { validateOrchestratorActions } from "@/lib/orchestratorSafety";
 import {
   Sparkles, Send, Loader2, Wand2, Zap, Music, Flame, Droplets, Wind,
   Plus, Power, HelpCircle, Palette, Layers, Radio, SkipForward,
   SlidersHorizontal, Mic, ChevronDown, ChevronRight, X
 } from "lucide-react";
 import useStore from "@/store/useStore";
+import {
+  inferFixtureCategory,
+  getCategory,
+  isArmingRequired,
+  isHazard,
+  type FixtureCategoryId,
+} from "../lib/fixtureCategories";
+
+// Nombre de slots par page de pads (aligné sur LooksBoard/SceneController).
+const SLOTS_PER_PAGE = 16;
+
+// Premier slot libre (page, slot) — réplique EXACTEMENT la logique de création
+// d'un pad par défaut de LooksBoard.firstFreeSlot : parcourt 4 pages × 16 slots
+// et renvoie la première position non occupée par un pad existant.
+const firstFreePadSlot = (
+  pads: Array<{ page: number; slot: number }>,
+): { page: number; slot: number } => {
+  for (let page = 0; page < 4; page += 1) {
+    for (let slot = 0; slot < SLOTS_PER_PAGE; slot += 1) {
+      if (!pads.some((pad) => pad.page === page && pad.slot === slot)) {
+        return { page, slot };
+      }
+    }
+  }
+  return { page: 0, slot: 0 };
+};
+
+// Catégorie effective d'une fixture : explicite (fixture.category) sinon inférée
+// depuis le nom + les types de canaux. Tolère les formes de fixture variées
+// (store PatchedFixture ou objet brut passé en prop).
+const effectiveCategory = (f: any): FixtureCategoryId => {
+  if (f?.category) return f.category as FixtureCategoryId;
+  const channelTypes = (f?.channels || []).map((c: any) => String(c?.type ?? ""));
+  return inferFixtureCategory(String(f?.name ?? ""), channelTypes);
+};
 
 interface DmxCommand {
   universe: number;
@@ -30,6 +66,42 @@ interface AiResponse {
   commands?: DmxCommand[];
   actions?: AiAction[];
 }
+
+// Schéma JSON de la réponse IA, envoyé au backend pour forcer une SORTIE
+// STRUCTURÉE (NVIDIA NIM guided_json / OpenAI json mode). Fiabilise la boucle
+// IA→Looks : le modèle ne peut plus répondre en prose libre. Le parsing regex
+// reste en filet de sécurité si un provider ignore la consigne.
+const AI_RESPONSE_SCHEMA = {
+  type: "object",
+  properties: {
+    description: { type: "string" },
+    commands: {
+      type: "array",
+      items: {
+        type: "object",
+        properties: {
+          universe: { type: "integer" },
+          channel: { type: "integer" },
+          value: { type: "integer" },
+          description: { type: "string" },
+        },
+        required: ["channel", "value"],
+      },
+    },
+    actions: {
+      type: "array",
+      items: {
+        type: "object",
+        properties: {
+          type: { type: "string" },
+          payload: { type: "object" },
+        },
+        required: ["type"],
+      },
+    },
+  },
+  required: ["description"],
+} as const;
 
 interface HistoryEntry {
   prompt: string;
@@ -85,7 +157,7 @@ export default function OrchestratorController({ fixtures: propFixtures = [] }: 
     addClip, viewStart,
     playlist, currentTrackIndex, updateTrackSettings,
     setIsPlaying, setCurrentTrackIndex, masterVolume, setMasterVolume,
-    addToast,
+    addToast, laserArmed, pyroArmed,
   } = useStore();
 
   const activeFixtures = propFixtures.length > 0 ? propFixtures : storeFixtures;
@@ -114,12 +186,18 @@ export default function OrchestratorController({ fixtures: propFixtures = [] }: 
       fixtureText = activeFixtures.map((f, i) => {
         const start = f.start_address || f.startAddress || 1;
         const universe = f.universe || 1;
+        const catId = effectiveCategory(f);
+        const cat = getCategory(catId);
+        const flags: string[] = [];
+        if (isArmingRequired(catId)) flags.push("EFFET A ARMER");
+        if (isHazard(catId)) flags.push("DANGER (laser/pyro)");
+        const flagText = flags.length > 0 ? ` ⚠ ${flags.join(' — ')}` : '';
         const channels = (f.channels || []).map((ch: any) => {
           const abs = start + ch.channel - 1;
           const live = dmxEngine.getChannel(universe, abs);
           return `Canal ${abs} (${ch.type}/${ch.function || ch.name}): ${live}`;
         }).join(', ');
-        return `${i + 1}. "${f.name}" U${universe} @ ${start}: ${channels}`;
+        return `${i + 1}. "${f.name}" [${cat.label}]${flagText} U${universe} @ ${start}: ${channels}`;
       }).join('\n');
     }
 
@@ -142,6 +220,11 @@ Playlist: ${playlist.length} piste(s)
 
 ### Fixtures DMX connectées:
 ${fixtureText}
+
+## RAISONNEMENT PAR FAMILLES D'ÉQUIPEMENT
+Chaque fixture est typée par sa FAMILLE (libellé entre crochets, ex: [Lyre Spot], [PAR / Wash LED], [Laser]).
+Raisonne TOUJOURS par familles : adapte tes commandes au type (les lyres ont pan/tilt/gobo, les PAR sont des washes de couleur, les strobes flashent, les barres LED sont des pixels, etc.) — n'envoie pas de pan/tilt à un PAR ni de couleur RGB à un strobe simple.
+SÉCURITÉ ABSOLUE : un équipement marqué « EFFET A ARMER » ou « DANGER (laser/pyro) » NE DOIT JAMAIS être activé tant qu'il n'est pas armé par l'opérateur. N'émets aucune commande vers ses canaux : la safety les bloquera et tu perdras l'action. Ignore ces fixtures dans tes scènes sauf demande explicite ET armement confirmé.
 
 ## FORMAT DE RÉPONSE (JSON strict)
 Réponds UNIQUEMENT avec un objet JSON valide:
@@ -206,6 +289,61 @@ Uniquement les champs "commands" et "actions" que tu as besoin d'utiliser. Tu pe
 Ne mets AUCUN texte en dehors du JSON.`;
   };
 
+  // ─── Safety context builder (client-side, conservative) ──────────────────
+  // Réplique côté client la détection de fixtures dangereuses du serveur
+  // (dmxRouter.isDangerousFixture : regex laser/pyro/flame/firework sur nom +
+  // canaux). Comme la liste exacte des canaux dangereux n'est pas publiée au
+  // browser, on la recalcule depuis activeFixtures. Stratégie conservative :
+  // un canal de fixture dangereuse est marqué "dangereux" UNIQUEMENT si le
+  // hazard correspondant n'est PAS armé par l'opérateur (laserArmed/pyroArmed).
+  // Les canaux d'un hazard armé ne sont pas dans le set => ils passent comme
+  // avant. dangerousArmed reste false : tout canal présent dans le set est par
+  // construction non armé, donc bloqué.
+  const DANGER_RE = /\b(laser|pyro|flame|firework)\b/;
+
+  const fixtureHazard = (f: any): "laser" | "pyro" | null => {
+    const head = `${f?.name || ""} ${f?.manufacturer || ""}`.toLowerCase();
+    const chanText = (f?.channels || [])
+      .map((ch: any) => `${ch?.type || ""} ${ch?.function || ""} ${ch?.name || ""} ${ch?.notes || ""}`)
+      .join(" ")
+      .toLowerCase();
+    const blob = `${head} ${chanText}`;
+    if (!DANGER_RE.test(blob)) return null;
+    // pyro/flame/firework => pyro ; sinon laser
+    return /\b(pyro|flame|firework)\b/.test(blob) ? "pyro" : "laser";
+  };
+
+  const buildSafetyContext = (): { dangerousChannels: Set<number>; dangerousArmed: boolean } => {
+    const dangerous = new Set<number>();
+    for (const f of activeFixtures) {
+      // Détection historique (regex laser/pyro sur nom + canaux).
+      const hazard = fixtureHazard(f);
+
+      // Détection par FAMILLE : tout équipement « à armer » (effet ou danger)
+      // dont l'armement est absent doit être bloqué. Pour le laser on réutilise
+      // laserArmed ; pour pyro ET tous les autres effets (fumigène/hazer/co2…)
+      // on applique le gate conservateur pyroArmed (bloqué tant que non armé).
+      const catId = effectiveCategory(f);
+      const armingRequired = isArmingRequired(catId);
+      const isLaser = hazard === "laser" || catId === "laser";
+
+      // La fixture est concernée si l'un des deux signaux la marque dangereuse.
+      if (!hazard && !armingRequired) continue;
+
+      const armed = isLaser ? laserArmed : pyroArmed;
+      if (armed) continue; // armé => ses canaux passent normalement
+      const start = f.start_address || f.startAddress || 1;
+      const total = Math.max(
+        Number(f.total_channels || f.totalChannels || 0),
+        ...((f.channels || []).map((ch: any) => Number(ch?.channel || 0))),
+        0,
+      );
+      const count = total > 0 ? total : (f.channels || []).length || 1;
+      for (let i = 0; i < count; i++) dangerous.add(start + i);
+    }
+    return { dangerousChannels: dangerous, dangerousArmed: false };
+  };
+
   // ─── Apply AI actions to store ────────────────────────────────────────────
   const applyActions = (actions: AiAction[]) => {
     for (const action of actions) {
@@ -213,19 +351,33 @@ Ne mets AUCUN texte en dehors du JSON.`;
         switch (action.type) {
           case "CREATE_PAD": {
             const p = action.payload;
-            const nextWidget = pads.length > 0 ? Math.max(...pads.map(x => x.qlcWidget)) + 1 : 20;
+            // Création canonique (alignée sur LooksBoard/SceneController) : on place le
+            // Look sur le premier slot libre et on dérive qlcWidget = 80 + page*16 + slot.
+            // C'est ce qui le rend VISIBLE dans LooksBoard (page/slot cohérents) et
+            // jouable par PERFORM (qlcWidget = clé d'activation de triggerSmartPad).
+            const { page, slot } = firstFreePadSlot(pads);
+            // Accepte dmxValues OU dmxCommands renvoyés par l'IA pour que le Look
+            // porte réellement des canaux (sinon carte "0 canal" non jouable).
+            const dmxValues = (p.dmxValues && typeof p.dmxValues === "object") ? p.dmxValues : {};
+            const dmxCommands = Array.isArray(p.dmxCommands) ? p.dmxCommands : undefined;
             addSmartPad({
-              id: Date.now() + Math.random(),
+              id: Date.now() + Math.floor(Math.random() * 1000),
               name: p.name || "Pad IA",
               color: p.color || "bg-purple-500",
               textColor: p.textColor || "text-purple-400",
               iconName: p.iconName || "Sparkles",
               qlcPage: 1,
-              qlcWidget: nextWidget,
-              dmxValues: p.dmxValues || {},
+              qlcWidget: 80 + page * SLOTS_PER_PAGE + slot,
+              dmxValues,
+              ...(dmxCommands ? { dmxCommands } : {}),
               midiNote: p.midiNote ?? -1,
               midiChannel: p.midiChannel ?? 1,
-              gridCol: 0, gridRow: 0, gridW: 1, gridH: 1,
+              gridCol: slot % 4,
+              gridRow: Math.floor(slot / 4),
+              gridW: 1,
+              gridH: 1,
+              page,
+              slot,
             });
             break;
           }
@@ -304,10 +456,46 @@ Ne mets AUCUN texte en dehors du JSON.`;
         body: JSON.stringify({
           systemPrompt: buildSystemPrompt(),
           prompt: userPrompt,
+          jsonMode: true,
+          responseSchema: AI_RESPONSE_SCHEMA,
         }),
       });
 
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      if (!res.ok) {
+        const errorText = await res.text().catch(() => "");
+        let serverDetail = errorText.slice(0, 180);
+        try {
+          const parsedError = JSON.parse(errorText) as { error?: unknown; message?: unknown; detail?: unknown };
+          const detail = parsedError.error ?? parsedError.message ?? parsedError.detail;
+          if (typeof detail === "string") serverDetail = detail;
+        } catch {
+          // Keep the plain response text when the backend did not return JSON.
+        }
+
+        const rateLimited = res.status === 429;
+        const response = rateLimited
+          ? "Limite IA atteinte: attends quelques secondes puis relance la demande, ou verifie le quota/cle LLM dans les reglages."
+          : `Erreur IA: le serveur LLM a repondu HTTP ${res.status}.`;
+        const detail = serverDetail ? `${response} (${serverDetail})` : response;
+
+        setHistory(prev => [...prev, {
+          prompt: userPrompt,
+          response: detail,
+          commands: [],
+          actions: [],
+        }]);
+        socket.emit("timeline_log", {
+          type: "warn",
+          text: `[IA Lumiere] ${detail}`,
+        });
+        addToast({
+          type: "warning",
+          message: rateLimited ? "Limite IA atteinte" : "IA Lumiere indisponible",
+          detail: rateLimited ? "Reessaie dans quelques secondes." : `HTTP ${res.status}`,
+          duration: 4000,
+        });
+        return;
+      }
       const data = await res.json();
 
       const content = data.choices?.[0]?.message?.content || data.content || data.text || "";
@@ -321,15 +509,58 @@ Ne mets AUCUN texte en dehors du JSON.`;
         parsed = { description: content.slice(0, 100), commands: [], actions: [] };
       }
 
-      const commands = (parsed.commands || []).map(cmd => ({
+      const rawCommands = (parsed.commands || []).map(cmd => ({
         ...cmd,
         description: cmd.description || `Ch ${cmd.channel} = ${cmd.value}`,
       }));
 
+      // ─── SAFETY GATE : valider les commandes DMX issues de l'IA AVANT exécution.
+      // Bornes (canal 1..512, value 0..255, universe>=1) + canaux dangereux non
+      // armés bloqués. L'IA ne peut pas armer la sécurité (laserArmed/pyroArmed
+      // ne sont pilotés que par l'opérateur / le socket safety_status).
+      const safetyCtx = buildSafetyContext();
+      const dmxValidation = validateOrchestratorActions(
+        rawCommands.map(cmd => ({ universe: cmd.universe, channel: cmd.channel, value: cmd.value })),
+        safetyCtx,
+      );
+
+      // On ne garde que les commandes autorisées, en réassociant leur description
+      // d'origine (par index : validateOrchestratorActions préserve l'ordre des applied
+      // mais retire les bloquées). On filtre rawCommands selon la validation par action.
+      const blockedKeys = new Set(
+        dmxValidation.blocked.map(b => `${b.action.universe}:${b.action.channel}:${b.action.value}`),
+      );
+      const commands = rawCommands
+        .filter(cmd => !blockedKeys.has(`${cmd.universe}:${cmd.channel}:${cmd.value}`))
+        .map(cmd => {
+          // Appliquer la valeur bornée si elle a été clampée.
+          const appliedMatch = dmxValidation.applied.find(
+            a => a.universe === cmd.universe && a.channel === cmd.channel,
+          );
+          return appliedMatch ? { ...cmd, value: appliedMatch.value } : cmd;
+        });
+
+      // Signaler chaque commande bloquée (toast + log timeline + entrée chat).
+      if (dmxValidation.blocked.length > 0) {
+        const summary = dmxValidation.blocked
+          .map(b => `Ch${b.action.channel}: ${b.reason}`)
+          .join(" · ");
+        addToast({
+          type: "warning",
+          message: "Safety Gate — commandes DMX bloquées",
+          detail: `${dmxValidation.blocked.length} bloquée(s) : ${summary}`.slice(0, 200),
+          duration: 5000,
+        });
+        socket.emit("timeline_log", {
+          type: "warn",
+          text: `[IA Lumière] ${dmxValidation.blocked.length} commande(s) DMX bloquée(s) par la safety : ${summary}`,
+        });
+      }
+
       const safetyResult = await filterUnsafeAiActions(parsed.actions || [], "ai", addToast);
       const actions = safetyResult.accepted;
 
-      // Apply DMX commands
+      // Apply DMX commands (uniquement les commandes validées)
       commands.forEach(cmd => {
         dmxEngine.setChannel(cmd.universe, cmd.channel, cmd.value);
         socket.emit("dmx_update", { universe: cmd.universe, channel: cmd.channel, value: cmd.value });
@@ -361,14 +592,14 @@ Ne mets AUCUN texte en dehors du JSON.`;
       }
 
     } catch (err) {
-      console.error("[AI Lumière] LLM error:", err);
+      console.warn("[AI Lumiere] LLM unavailable:", err);
       setHistory(prev => [...prev, {
         prompt: userPrompt,
-        response: `Erreur: ${err instanceof Error ? err.message : "LLM inaccessible"}`,
+        response: "Connexion IA impossible. Verifie le backend et la configuration LLM.",
         commands: [],
         actions: [],
       }]);
-      addToast({ type: "error", message: "IA Lumière", detail: "Erreur de connexion LLM" });
+      addToast({ type: "error", message: "IA Lumiere", detail: "Connexion LLM impossible" });
     } finally {
       setIsLoading(false);
     }

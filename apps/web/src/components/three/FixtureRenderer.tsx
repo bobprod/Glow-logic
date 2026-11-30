@@ -7,20 +7,34 @@ import ParLedFixture from "./fixtures/ParLedFixture";
 import MovingHeadFixture from "./fixtures/MovingHeadFixture";
 import BarLedFixture from "./fixtures/BarLedFixture";
 import StrobeFixture from "./fixtures/StrobeFixture";
+import SparkFixture from "./fixtures/SparkFixture";
 import useStore from "../../store/useStore";
+import { stagePlanToWorld, type StageGridPosition } from "../../lib/stagePlanMapping";
 import * as THREE from "three";
 
-// Simple heuristic to determine fixture type from node data
-function guessFixtureType(data: NodeData): "par" | "movinghead" | "bar" | "strobe" {
+export type SimulatedFixtureType = "par" | "movinghead" | "bar" | "strobe" | "spark";
+
+// Type de rendu d'une fixture : d'abord ses canaux (une fixture avec pan/tilt est une lyre, quel que
+// soit son nom), puis sa famille patchée, puis son nom.
+export function guessFixtureType(
+  data: NodeData,
+  channels: { type: string }[] = [],
+  category?: string,
+): SimulatedFixtureType {
   const label = String(data.label || data.fixtureName || "").toLowerCase();
-  if (label.includes("moving") || label.includes("head")) return "movinghead";
+  const types = new Set(channels.map((channel) => String(channel.type).toLowerCase()));
+  if (types.has("pan") || types.has("tilt")) return "movinghead";
+  if (category === "pyro" || /etincel|étincel|spark|fountain|fontaine/.test(label)) return "spark";
+  if (label.includes("moving") || label.includes("head") || label.includes("lyre") || label.includes("mover")) {
+    return "movinghead";
+  }
   if (label.includes("bar") || label.includes("strip")) return "bar";
   if (label.includes("strobe")) return "strobe";
   return "par";
 }
 
 export default function FixtureRenderer({ nodes }: { nodes: Node[] }) {
-  const { selectedNode, setSelectedNode } = useStore();
+  const { selectedFixtureId, selectedFixtureIds, selectedNode, selectFixture, toggleFixtureSelection, setSelectedNode, fixtures: patchedFixtures } = useStore();
 
   const fixtures = useMemo(() => {
     return nodes.filter((n) => n.type === "fixtureNode" || n.type === "dmxOutput");
@@ -30,22 +44,24 @@ export default function FixtureRenderer({ nodes }: { nodes: Node[] }) {
     <>
       {fixtures.map((node, index) => {
         const data = node.data as NodeData;
-        const type = guessFixtureType(data);
-        
+
         // Aligner la position 3D sur le Plan de feu (position 2D ReactFlow)
         // Le centre du plan de feu est estimé à x=400, y=300. 100px = 2.5m en 3D (facteur 0.025)
-        const x3d = node.position ? (node.position.x - 400) * 0.025 : (data.x3d ?? (index % 4 - 1.5) * 3);
-        const z3d = node.position ? (node.position.y - 300) * 0.025 : (data.z3d ?? 0);
-        const y3d = (data.y3d as number) ?? 5; // Hauteur fixe (pont de pontage standard)
-        
-        const pos: [number, number, number] = [x3d, y3d, z3d];
+        const patchedFixture = patchedFixtures.find((fixture) => String(fixture.nodeId) === node.id || String(fixture.id) === node.id);
+        const gridPosition = patchedFixture?.gridPosition || (data as NodeData & { gridPosition?: StageGridPosition }).gridPosition;
+        const world = stagePlanToWorld(gridPosition || { x: 50 + ((index % 4) - 1.5) * 16, y: 50 + Math.floor(index / 4) * 12, z: 5 });
         const universe = (data.universe as number) ?? 1;
         const startAddress = (data.startAddress as number) ?? 1;
-        const channels = (data.channels as any[]) ?? [];
-        const isSelected = selectedNode?.id === node.id;
+        const channels = (patchedFixture?.channels || data.channels || []) as { channel: number; type: string }[];
+        const type = guessFixtureType(data, channels, patchedFixture?.category);
+        // Une machine à étincelles est posée au sol : sa hauteur 0 est une vraie valeur, pas un oubli.
+        const pos: [number, number, number] = [world.x, type === "spark" ? world.y : world.y || 5, world.z];
+        const isSelected = selectedFixtureIds.includes(node.id) || selectedFixtureId === node.id || selectedNode?.id === node.id;
 
         const element = (() => {
           switch (type) {
+            case "spark":
+              return <SparkFixture fixtureId={node.id} position={pos} universe={universe} startAddress={startAddress} channels={channels} />;
             case "movinghead":
               return <MovingHeadFixture fixtureId={node.id} position={pos} universe={universe} startAddress={startAddress} channels={channels} />;
             case "bar":
@@ -64,6 +80,14 @@ export default function FixtureRenderer({ nodes }: { nodes: Node[] }) {
             onClick={(e) => {
               e.stopPropagation();
               setSelectedNode(node);
+              // Shift/Ctrl/Cmd → sélection additive partagée ; sinon sélection simple.
+              const native = e.nativeEvent as MouseEvent | undefined;
+              const additive = Boolean(native?.shiftKey || native?.ctrlKey || native?.metaKey);
+              if (additive) {
+                toggleFixtureSelection(node.id, true);
+              } else {
+                selectFixture(node.id);
+              }
             }}
           >
             {element}
