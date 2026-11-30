@@ -1,3 +1,4 @@
+import { getErrorMessage } from "../utils/errors";
 import { addSupportLog } from "./supportLog";
 import { pythonDmx } from "./pythonDmx";
 import { usbDmx } from "./usbDmx";
@@ -45,9 +46,6 @@ function emptyRawState(): RawOutputState {
   };
 }
 
-function getErrorMessage(err: unknown) {
-  return err instanceof Error ? err.message : String(err);
-}
 
 class OutputHealth {
   private raw: Record<OutputId, RawOutputState> = {
