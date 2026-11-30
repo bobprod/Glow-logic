@@ -59,8 +59,10 @@ export default function CueClipPanel() {
         setCueLists(data);
         setSelectedListId(prev => prev ?? (data.length > 0 ? data[0].id : null));
       }
-    } catch {}
-  }, []);
+    } catch (err) {
+      addToast({ type: "error", message: "Cue lists non chargées", detail: String(err) });
+    }
+  }, [addToast]);
 
   useEffect(() => {
     loadCueLists();

@@ -432,13 +432,10 @@ export default function AppShell({ routeMode }: AppShellProps = {}) {
         if (e.shiftKey) {
           setIsBottomPanelVisible(!isBottomPanelVisible);
         } else {
-          setProView(
-            proView === "canvas"
-              ? "patch"
-              : proView === "patch"
-              ? "visualizer"
-              : "canvas"
-          );
+          // En Design, Tab avance dans les étapes réellement affichées (designStep).
+          const currentIdx = GUIDED_ORDER.indexOf(designStep);
+          const nextIdx = (currentIdx + 1) % GUIDED_ORDER.length;
+          setDesignStep(GUIDED_ORDER[nextIdx]);
         }
       }
 
@@ -465,8 +462,8 @@ export default function AppShell({ routeMode }: AppShellProps = {}) {
     return () => window.removeEventListener("keydown", handler);
   }, [
     appMode,
-    proView,
-    setProView,
+    designStep,
+    setDesignStep,
     isBottomPanelVisible,
     setIsBottomPanelVisible,
     setIsRightPanelVisible,

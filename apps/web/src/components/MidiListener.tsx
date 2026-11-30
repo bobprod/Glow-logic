@@ -385,8 +385,9 @@ export default function MidiListener() {
         {
           match: (controlId: string) => controlId === "crossfader_main",
           handle: () => {
+            // Crossfader non branché : aucun consommateur serveur ni client n'existe encore.
+            // Le message MIDI est consommé pour ne pas être réinterprété ailleurs.
             if (type !== 176) return false;
-            socket.emit("smart:crossfader", { value: Math.round((data2 / 127) * 100) });
             return true;
           },
         },

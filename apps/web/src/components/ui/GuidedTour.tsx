@@ -49,11 +49,6 @@ export default function GuidedTour() {
       body: "Regle les familles de projecteurs comme une petite console: intensite, couleur et mute sans toucher aux adresses DMX.",
     },
     {
-      selector: ".virtual-apc-mini",
-      title: "Surface MIDI",
-      body: "Visualise les notes d'un controleur type APC/Launchpad et verifie quels pads sont deja associes.",
-    },
-    {
       selector: ".macro-timeline-container",
       title: "Arrangement",
       body: "Programme le show dans le temps: lecture, clips, markers et conversion des pads session vers une timeline.",

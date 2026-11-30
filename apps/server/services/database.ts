@@ -1,8 +1,10 @@
 import Database from "better-sqlite3";
 import path from "path";
 
-// Local database file path
-const dbPath = path.resolve(__dirname, "../../glow_logic.db");
+// Local database file path. GLOW_DB_PATH overrides it (used by tests so they never touch the real database).
+const dbPath = process.env.GLOW_DB_PATH
+  ? path.resolve(process.env.GLOW_DB_PATH)
+  : path.resolve(__dirname, "../../glow_logic.db");
 const db = new Database(dbPath);
 export const getDatabasePath = () => dbPath;
 

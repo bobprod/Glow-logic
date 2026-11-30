@@ -59,7 +59,7 @@ async function main() {
   // (a) N écritures sur le même canal entre 2 flushs = 1 seul envoi par sortie.
   check("(a) batching : 10 writes sur 1 canal = 1 emit/flush", () => {
     resetCounters();
-    const U = 90, CH = 10;
+    const U = 1, CH = 10;
     for (let v = 1; v <= 10; v += 1) dmxRouter.setChannel(U, CH, v);
     dmxRouter.flushNow();
     assert.equal(pyCount, 1, `python émis ${pyCount} fois (attendu 1)`);
@@ -69,7 +69,7 @@ async function main() {
 
   // (b) Émission différentielle : ré-écrire la même valeur ne ré-émet rien.
   check("(b) différentiel : ré-écrire la valeur courante = 0 emit", () => {
-    const U = 91, CH = 5;
+    const U = 1, CH = 5;
     dmxRouter.setChannel(U, CH, 200);
     dmxRouter.flushNow();
     resetCounters();
@@ -82,7 +82,7 @@ async function main() {
   // (c) Plusieurs canaux distincts dirty = un emit par canal.
   check("(c) 5 canaux distincts = 5 emits", () => {
     resetCounters();
-    const U = 92;
+    const U = 1;
     for (let ch = 1; ch <= 5; ch += 1) dmxRouter.setChannel(U, ch, ch * 10);
     dmxRouter.flushNow();
     assert.equal(pyCount, 5, `python émis ${pyCount} fois (attendu 5)`);
@@ -112,7 +112,7 @@ async function main() {
   // (f) La boucle de refresh tourne d'elle-même (~40Hz) sans flushNow manuel.
   await check2("(f) flush automatique par la boucle 40Hz", async () => {
     resetCounters();
-    dmxRouter.setChannel(95, 7, 88);
+    dmxRouter.setChannel(1, 7, 88);
     await sleep(120); // ≥ 4 ticks à 25ms
     assert.ok(pyCount >= 1, `aucun flush automatique observé (pyCount=${pyCount})`);
   });
@@ -163,6 +163,20 @@ async function main() {
     dmxRouter.setOutputs({ sacn: true });
     assert.equal(dmxRouter.getOutputs().sacn, true);
     dmxRouter.setOutputs({ sacn: false });
+  });
+
+  // (k) MULTI-UNIVERS : un canal sur un univers autre que celui de l'USB ne doit pas
+  // être envoyé à l'USB (il l'écraserait), ni au bridge Python (univers 1 seulement).
+  check("(k) multi-univers : univers 2 n'écrit ni USB ni Python", () => {
+    dmxRouter.setOutputs({ artNet: false, sacn: false, usbDmx: true, python: true });
+    const usbUniverse = usbDmx.getConfig().universe;
+    const otherUniverse = usbUniverse === 2 ? 3 : 2;
+    resetCounters();
+    dmxRouter.setChannel(otherUniverse, 10, 200);
+    dmxRouter.flushNow();
+    assert.equal(usbCount, 0, `USB appelé ${usbCount} fois pour l'univers ${otherUniverse} (attendu 0)`);
+    assert.equal(pyCount, 0, `Python appelé ${pyCount} fois pour l'univers ${otherUniverse} (attendu 0)`);
+    dmxRouter.setOutputs({ usbDmx: false, python: false });
   });
 
   console.log(failures === 0 ? "\n✅ dmxRouter-smoke : tous les checks passent" : `\n❌ dmxRouter-smoke : ${failures} échec(s)`);

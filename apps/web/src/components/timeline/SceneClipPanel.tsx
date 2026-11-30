@@ -169,7 +169,9 @@ export default function SceneClipPanel({
         const data = await res.json();
         setScenes(data);
       }
-    } catch {}
+    } catch (err) {
+      addToast({ type: "error", message: "Scènes non chargées", detail: String(err) });
+    }
   };
 
   const captureCurrent = useCallback(() => {
@@ -258,8 +260,13 @@ export default function SceneClipPanel({
 
   const deleteScene = async (id: number) => {
     try {
-      await fetch(`${API_BASE}/api/scenes/${id}`, { method: "DELETE" });
-    } catch {}
+      const res = await fetch(`${API_BASE}/api/scenes/${id}`, { method: "DELETE" });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    } catch (err) {
+      // Échec serveur : on garde la scène visible, sinon elle réapparaîtrait au rechargement.
+      addToast({ type: "error", message: "Suppression de la scène impossible", detail: String(err) });
+      return;
+    }
     setScenes(prev => prev.filter(s => s.id !== id));
   };
 

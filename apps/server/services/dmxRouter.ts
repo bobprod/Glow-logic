@@ -39,7 +39,8 @@ class DmxRouter {
   loadConfig() {
     this.config.artNet = true;
     this.config.usbDmx = usbDmx.getStatus().connected;
-    this.config.python = usbDmx.getStatus().connected;
+    // Le bridge Python a son propre état : ne pas le dériver de l'état USB (ports COM distincts).
+    this.config.python = pythonDmx.getStatus().ready;
     this.config.sacn = getSetting("sacn_enabled") === "true";
     this.warnOnSerialConflict();
     this.setPatchFromSetting();
@@ -242,11 +243,13 @@ class DmxRouter {
         const channel = channelIndex + 1;
         const value = pending[channelIndex];
 
-        if (this.config.python) {
+        // Le bridge Python ne gère que l'univers 1 : les autres sont ignorés ici, explicitement.
+        if (this.config.python && universe === 1) {
           this.reportOutput("python", () => pythonDmx.setChannel(universe, channel, value));
         }
 
-        if (this.config.usbDmx) {
+        // L'USB DMX direct ne porte qu'un univers (configuré) : les autres ne doivent pas l'écraser.
+        if (this.config.usbDmx && universe === usbDmx.getConfig().universe) {
           this.reportOutput("usbDmx", () => usbDmx.setChannel(channel, value));
         }
 

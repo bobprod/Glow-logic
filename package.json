@@ -11,6 +11,7 @@
     "start": "npm run start --workspaces",
     "build": "npm run build --workspace web && npm run typecheck --workspace server",
     "typecheck": "npm run typecheck --workspaces",
+    "test:all": "npm run test:all --workspace web && npm run test:all --workspace server",
     "test:unit": "npm run test:unit --workspace web",
     "test:api": "npm run test:api --workspace server",
     "test:field": "npm run test:field --workspace server",

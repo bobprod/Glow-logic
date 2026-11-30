@@ -92,9 +92,8 @@ export const createUISlice: StateCreator<UISlice, [], [], UISlice> = (set) => ({
     proView: 'canvas',
     setProView: (view) => set({ proView: view }),
     designStep: 'patch',
-    // On garde proView synchronisé (consommateurs legacy) : seul 'advanced'
-    // correspond au canvas nodal ; les autres étapes pilotent leur propre vue.
-    setDesignStep: (step) => set({ designStep: step, proView: step === 'advanced' ? 'canvas' : 'patch' }),
+    // designStep pilote la zone Design seule ; proView (vue Manuel/Smart) reste indépendant.
+    setDesignStep: (step) => set({ designStep: step }),
     isTimelineVisible: true,
     setIsTimelineVisible: (visible) => set({ isTimelineVisible: visible }),
     isSidebarVisible: true,
