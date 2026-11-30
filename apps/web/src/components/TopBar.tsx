@@ -362,8 +362,10 @@ export default function TopBar() {
     goHome();
   };
 
+  // Le panneau Patch (PatchPanel) est rendu par la vue Smart quand proView === "patch".
+  // En mode Creator, proView n'a aucun effet : on reste donc en Smart.
   const goPatchView = () => {
-    setAppMode("creator");
+    setAppMode("smart");
     setProView("patch");
     goHome();
   };
