@@ -65,7 +65,8 @@ export class PythonDmxBridge extends EventEmitter {
           ? "C:\\Users\\AMIN\\AppData\\Local\\Programs\\Python\\Python313\\python.exe"
           : "python"));
     
-    const proc = spawn(pythonExe, ["-u", BRIDGE_SCRIPT], {
+    // Le port COM est passé en argument au pont (sinon le pont retombe sur COM5)
+    const proc = spawn(pythonExe, ["-u", BRIDGE_SCRIPT, this.portPath], {
       stdio: ["pipe", "pipe", "pipe"],
     });
 
