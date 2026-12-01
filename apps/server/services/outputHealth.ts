@@ -1,9 +1,8 @@
 import { getErrorMessage } from "../utils/errors";
 import { addSupportLog } from "./supportLog";
-import { pythonDmx } from "./pythonDmx";
-import { usbDmx } from "./usbDmx";
+import { outputRegistry, type OutputId } from "../core/outputs/registry";
 
-export type OutputId = "python" | "artNet" | "usbDmx" | "sacn";
+export type { OutputId };
 export type OutputHealthState = "ok" | "degraded" | "error" | "off";
 
 export interface OutputState {
@@ -27,7 +26,6 @@ export interface OutputConfig {
   sacn: boolean;
 }
 
-const OUTPUT_IDS: OutputId[] = ["python", "artNet", "usbDmx", "sacn"];
 const ERROR_WINDOW_MS = 5000;
 const DEGRADED_WINDOW_MS = 30000;
 const LOG_THROTTLE_MS = 5000;
@@ -85,15 +83,14 @@ class OutputHealth {
 
   getSnapshot(config: OutputConfig): OutputHealthSnapshot {
     const now = Date.now();
-    const usbStatus = usbDmx.getStatus();
-    const pythonStatus = pythonDmx.getStatus();
 
     return {
       at: now,
       outputs: Object.fromEntries(
-        OUTPUT_IDS.map((id) => {
+        outputRegistry.ids().map((id) => {
           const raw = this.raw[id];
           const enabled = this.isEnabled(id, config);
+          const health = outputRegistry.get(id)?.health() ?? { ready: true };
           let state: OutputHealthState = "ok";
           let errorMessage = raw.lastErrorMessage;
           const recentError = raw.lastErrorAt !== null && now - raw.lastErrorAt <= ERROR_WINDOW_MS;
@@ -102,12 +99,9 @@ class OutputHealth {
             state = "off";
           } else if (recentError) {
             state = "error";
-          } else if (id === "python" && !pythonStatus.ready) {
+          } else if (!health.ready) {
             state = "error";
-            errorMessage = "Bridge Python non pret";
-          } else if (id === "usbDmx" && !usbStatus.connected) {
-            state = "error";
-            errorMessage = usbStatus.error || "USB DMX deconnecte";
+            errorMessage = health.message ?? errorMessage;
           } else if (
             raw.lastErrorAt !== null &&
             raw.lastOkAt !== null &&

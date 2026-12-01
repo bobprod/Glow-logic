@@ -1,20 +1,9 @@
 import { Server, Socket } from "socket.io";
-import { dmxRouter } from "./dmxRouter";
 import { DmxUpdate, fixtureResolver } from "./fixtureResolver";
-import { ingestSyncClock } from "./syncClock";
+import { dispatch } from "../core/commandBus";
+import { DEMO_BEAM, type CommandOrigin } from "../core/commands";
 
 type DmxSync = { universe: number; channel: number; value: number };
-
-const DEMO_BEAM = {
-  universe: 1,
-  pan: 1,
-  tilt: 3,
-  dimmer: 6,
-  strobe: 7,
-  colorWheel: 8,
-  gobo: 9,
-  prism: 10,
-};
 
 const DEMO_SCENES: Record<number, DmxSync[]> = {
   10: [
@@ -50,14 +39,17 @@ const ZONE_GROUPS: Record<number, string> = {
   4: "Dancefloor",
 };
 
+// Toute écriture DMX de l'interface passe par le bus (validation, routeur) avant d'être
+// diffusée aux clients sous forme dmx_sync.
 function sendDmx(io: Server, update: DmxSync) {
-  dmxRouter.setChannel(update.universe, update.channel, update.value);
-  io.emit("dmx_sync", update);
+  const result = dispatch({ type: "dmx.set", payload: { ...update } }, "socket");
+  for (const applied of result.dmxUpdates) io.emit("dmx_sync", applied);
 }
 
 function sendResolved(io: Server, updates: DmxUpdate[]): boolean {
   if (updates.length === 0) return false;
-  for (const update of updates) sendDmx(io, update);
+  const result = dispatch({ type: "dmx.batch", payload: { updates } }, "socket");
+  for (const applied of result.dmxUpdates) io.emit("dmx_sync", applied);
   return true;
 }
 
@@ -200,22 +192,15 @@ export function registerLiveControlHandlers(io: Server, socket: Socket) {
 
   // Le BPM envoyé par l'interface (tap tempo) alimente l'horloge serveur, source unique du tempo.
   socket.on("smart:bpm", (data: { bpm: number }) => {
-    const state = ingestSyncClock({ bpm: Number(data?.bpm), source: "manual" });
-    io.emit("sync:bpm", state);
+    const result = dispatch({ type: "tempo.bpm", payload: { bpm: data?.bpm } }, "socket");
+    io.emit("sync:bpm", result.data);
   });
 }
 
 // Blackout serveur : partagé par le socket (interface) et le contrôle OSC tablette.
-export function applyBlackout(io: Server, active: boolean) {
-  if (sendResolved(io, fixtureResolver.setAllIntensity(active ? 0 : 255))) {
-    io.emit("smart:blackout", { active });
-    return;
-  }
-
-  sendDmx(io, {
-    universe: DEMO_BEAM.universe,
-    channel: DEMO_BEAM.dimmer,
-    value: active ? 0 : 255,
-  });
+// Prioritaire dans le bus : jamais bloqué par la Safety Gate, envoi immédiat.
+export function applyBlackout(io: Server, active: boolean, origine: CommandOrigin = "socket") {
+  const result = dispatch({ type: "system.blackout", payload: { active } }, origine);
+  for (const applied of result.dmxUpdates) io.emit("dmx_sync", applied);
   io.emit("smart:blackout", { active });
 }
