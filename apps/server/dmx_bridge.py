@@ -180,9 +180,15 @@ class DmxBridge:
                 time.sleep(1)
 
     def run_loop(self):
-        """Send DMX at ~44Hz"""
+        """Send DMX at GLOW_DMX_HZ (défaut 44 Hz, borné entre 10 et 60)"""
         self.running = True
-        interval = 1.0 / 44
+        try:
+            hz = float(os.environ.get("GLOW_DMX_HZ", "44"))
+        except ValueError:
+            hz = 44.0
+        hz = max(10.0, min(60.0, hz))
+        interval = 1.0 / hz
+        print(f"[DMX Bridge] cadence : {hz:g} Hz", flush=True)
         while self.running:
             t0 = time.monotonic()
             try:
