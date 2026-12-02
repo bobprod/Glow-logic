@@ -11,9 +11,13 @@
         "test:patch": "node -r ts-node/register/transpile-only tests/patchTable.test.ts",
         "test:bus": "node -r ts-node/register/transpile-only -r ./tests/test-env.ts tests/commandBus.test.ts",
         "test:outputs": "node -r ts-node/register/transpile-only -r ./tests/test-env.ts tests/outputRegistry.test.ts",
-        "test:all": "node -r ts-node/register/transpile-only -r ./tests/test-env.ts tests/api-smoke.ts && node -r ts-node/register/transpile-only -r ./tests/test-env.ts tests/dmxRouter-smoke.ts && node -r ts-node/register/transpile-only -r ./tests/test-env.ts tests/patchTable.test.ts && node -r ts-node/register/transpile-only -r ./tests/test-env.ts tests/field-smoke.ts && node -r ts-node/register/transpile-only -r ./tests/test-env.ts tests/eventWiring-smoke.ts && node -r ts-node/register/transpile-only -r ./tests/test-env.ts tests/commandBus.test.ts && node -r ts-node/register/transpile-only -r ./tests/test-env.ts tests/outputRegistry.test.ts",
+        "test:all": "node -r ts-node/register/transpile-only -r ./tests/test-env.ts tests/api-smoke.ts && node -r ts-node/register/transpile-only -r ./tests/test-env.ts tests/dmxRouter-smoke.ts && node -r ts-node/register/transpile-only -r ./tests/test-env.ts tests/patchTable.test.ts && node -r ts-node/register/transpile-only -r ./tests/test-env.ts tests/field-smoke.ts && node -r ts-node/register/transpile-only -r ./tests/test-env.ts tests/eventWiring-smoke.ts && node -r ts-node/register/transpile-only -r ./tests/test-env.ts tests/commandBus.test.ts && node -r ts-node/register/transpile-only -r ./tests/test-env.ts tests/outputRegistry.test.ts && node -r ts-node/register/transpile-only -r ./tests/test-env.ts tests/musicalClock.test.ts && node -r ts-node/register/transpile-only -r ./tests/test-env.ts tests/midiClockMath.test.ts && node -r ts-node/register/transpile-only -r ./tests/test-env.ts tests/tapTempo.test.ts && node -r ts-node/register/transpile-only -r ./tests/test-env.ts tests/tempoInputs.test.ts",
         "typecheck": "tsc --noEmit",
-        "test:wiring": "node -r ts-node/register/transpile-only -r ./tests/test-env.ts tests/eventWiring-smoke.ts"
+        "test:wiring": "node -r ts-node/register/transpile-only -r ./tests/test-env.ts tests/eventWiring-smoke.ts",
+        "test:clock": "node -r ts-node/register/transpile-only -r ./tests/test-env.ts tests/musicalClock.test.ts",
+        "test:midi": "node -r ts-node/register/transpile-only -r ./tests/test-env.ts tests/midiClockMath.test.ts",
+        "test:tap": "node -r ts-node/register/transpile-only -r ./tests/test-env.ts tests/tapTempo.test.ts",
+        "test:inputs": "node -r ts-node/register/transpile-only -r ./tests/test-env.ts tests/tempoInputs.test.ts"
     },
     "dependencies": {
         "@types/serialport": "^8.0.5",
