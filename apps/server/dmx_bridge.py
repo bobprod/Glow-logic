@@ -168,7 +168,16 @@ class DmxBridge:
         written = ctypes.wintypes.DWORD(0)
         res = kernel32.WriteFile(h, frame, len(frame), ctypes.byref(written), None)
         if not res:
-            print(f"[DMX Bridge] WriteFile failed: error {kernel32.GetLastError()}", flush=True)
+            # Handle invalide (erreur 6) : on ferme et on rouvre le port au lieu de
+            # continuer à écrire dans un handle mort.
+            print(f"[DMX Bridge] WriteFile failed: error {kernel32.GetLastError()} — réouverture de {self.port}", flush=True)
+            self.close()
+            time.sleep(0.5)
+            try:
+                self.open()
+            except RuntimeError as e:
+                print(f"[DMX Bridge] réouverture échouée : {e}", flush=True)
+                time.sleep(1)
 
     def run_loop(self):
         """Send DMX at ~44Hz"""
