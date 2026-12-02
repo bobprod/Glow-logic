@@ -10,6 +10,7 @@ import time
 import ctypes
 import ctypes.wintypes
 import threading
+import os
 
 # ── Windows Serial API ─────────────────────────────────────────
 kernel32 = ctypes.windll.kernel32
@@ -205,7 +206,10 @@ def main():
     # Auto-nettoyage des instances orphelines avant d'ouvrir le port
     kill_other_instances()
     
-    bridge = DmxBridge("COM5")
+    # Port COM : argument de la ligne de commande, sinon variable GLOW_DMX_PORT, sinon COM5
+    port = sys.argv[1] if len(sys.argv) > 1 else os.environ.get("GLOW_DMX_PORT", "COM5")
+
+    bridge = DmxBridge(port)
 
     try:
         bridge.open()
@@ -217,7 +221,7 @@ def main():
     t = threading.Thread(target=bridge.run_loop, daemon=True)
     t.start()
 
-    print(json.dumps({"status": "ready", "port": "COM5"}), flush=True)
+    print(json.dumps({"status": "ready", "port": port}), flush=True)
 
     # Read commands line-by-line (using readline to avoid iterator buffering)
     while True:
