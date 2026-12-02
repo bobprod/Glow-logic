@@ -202,7 +202,8 @@ export function startServer(port = PORT) {
 
   initArtNetHost();
   initSacn();
-  usbDmx.loadConfig();
+  // Envoi USB direct depuis Node : expérimental, désactivé par défaut (le pont Python gère l'USB)
+  if (process.env.GLOW_EXPERIMENTAL_NODE_USB === "1") usbDmx.loadConfig();
   dmxRouter.loadConfig();
 
   // OSC bidirectional control surface (tablet: TouchOSC/Lemur) — additive, namespace /glow/*
