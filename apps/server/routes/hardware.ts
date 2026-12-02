@@ -32,19 +32,33 @@ router.get("/api/dmx/usb-status", (_req, res) => {
   res.json(usbDmx.getStatus());
 });
 
+// Option A : la sortie USB passe par le pont Python (dmx_bridge.py, SetCommBreak).
+// L'envoi USB direct depuis Node ne produit pas de signal de break fiable avec les
+// dongles FTDI sous Windows : il reste désactivé sauf drapeau expérimental
+// (GLOW_EXPERIMENTAL_NODE_USB=1), pour pouvoir le réévaluer plus tard (option B).
+const NODE_USB_DIRECT_ENABLED = process.env.GLOW_EXPERIMENTAL_NODE_USB === "1";
+
 router.post("/api/dmx/usb-config", (req, res) => {
   try {
     const { enabled, portPath, universe, transport } = req.body;
+    if (!NODE_USB_DIRECT_ENABLED) {
+      usbDmx.updateConfig(false, "", 1);
+      dmxRouter.setOutputs({ usbDmx: false });
+      return res.status(409).json({
+        success: false,
+        error: "usb_direct_disabled",
+        message: "La sortie USB passe par le pont Python. Activer GLOW_EXPERIMENTAL_NODE_USB=1 pour tester l'envoi direct.",
+      });
+    }
     usbDmx.updateConfig(
       enabled === true || enabled === "1",
       String(portPath || ""),
       parseInt(universe || "1", 10),
       transport === "pro" ? "pro" : "open"
     );
-    // Auto-sync router: enable serial outputs as soon as dongle is connected
+    // Expérimental : n'active que la sortie USB directe, jamais la sortie Python
     setTimeout(() => {
-      const connected = usbDmx.getStatus().connected;
-      dmxRouter.setOutputs({ usbDmx: connected, python: connected });
+      dmxRouter.setOutputs({ usbDmx: usbDmx.getStatus().connected });
     }, 500);
     res.json({ success: true, status: usbDmx.getStatus() });
   } catch (err) {
