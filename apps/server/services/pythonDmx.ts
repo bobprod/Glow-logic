@@ -1,6 +1,7 @@
 import { spawn, ChildProcess } from "child_process";
 import * as path from "path";
 import { EventEmitter } from "events";
+import { getSetting } from "./database";
 
 // ================================================================
 // Python DMX Bridge — Glow Logic v2
@@ -66,8 +67,11 @@ export class PythonDmxBridge extends EventEmitter {
           : "python"));
     
     // Le port COM est passé en argument au pont (sinon le pont retombe sur COM5)
+    // Cadence d'envoi configurable (réglage dmx_bridge_hz, 44 Hz par défaut)
+    const hz = getSetting("dmx_bridge_hz") || "44";
     const proc = spawn(pythonExe, ["-u", BRIDGE_SCRIPT, this.portPath], {
       stdio: ["pipe", "pipe", "pipe"],
+      env: { ...process.env, GLOW_DMX_HZ: hz },
     });
 
     proc.stdout?.on("data", (data: Buffer) => {
