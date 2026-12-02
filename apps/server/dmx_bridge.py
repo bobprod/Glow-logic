@@ -149,11 +149,22 @@ class DmxBridge:
             if 1 <= channel <= 512:
                 self.buffer[channel - 1] = max(0, min(255, value))
 
+    def set_channels(self, updates):
+        """Applique plusieurs canaux d'un seul bloc (verrou tenu) : aucune trame
+        ne peut voir la moitié seulement des mises à jour."""
+        with self.lock:
+            for channel, value in updates:
+                if 1 <= channel <= 512:
+                    self.buffer[channel - 1] = max(0, min(255, int(value)))
+
     def send_frame(self):
         """Send one complete DMX frame with proper BREAK signal"""
         h = self.handle
         if not h:
             return
+        # Copie instantanée du tampon sous verrou : la trame est cohérente
+        with self.lock:
+            payload = bytes(self.buffer)
 
         # 1. BREAK: pull TX line low for ≥88µs
         kernel32.SetCommBreak(h)
@@ -164,7 +175,7 @@ class DmxBridge:
         time.sleep(0.0001)  # 100µs
 
         # 3. Send start code (0x00) + 512 channel bytes
-        frame = bytes([0x00]) + bytes(self.buffer)
+        frame = bytes([0x00]) + payload
         written = ctypes.wintypes.DWORD(0)
         res = kernel32.WriteFile(h, frame, len(frame), ctypes.byref(written), None)
         if not res:
@@ -226,9 +237,15 @@ def main():
 
     bridge = DmxBridge(port)
 
+    # Minuterie Windows à 1 ms : sans elle, time.sleep(1 ms) peut durer ~15 ms
+    # et étire le break et la cadence des trames.
+    winmm = ctypes.WinDLL("winmm")
+    winmm.timeBeginPeriod(1)
+
     try:
         bridge.open()
     except RuntimeError as e:
+        winmm.timeEndPeriod(1)
         print(json.dumps({"error": str(e)}), flush=True)
         sys.exit(1)
 
@@ -250,14 +267,19 @@ def main():
             cmd = json.loads(line)
             if cmd.get("cmd") == "quit":
                 break
-            ch  = int(cmd.get("channel", 1))
-            val = int(cmd.get("value", 0))
-            bridge.set_channel(ch, val)
+            if "batch" in cmd:
+                # Lot : [[canal, valeur], ...] appliqué d'un seul bloc
+                bridge.set_channels([(int(c), int(v)) for c, v in cmd["batch"]])
+            else:
+                ch  = int(cmd.get("channel", 1))
+                val = int(cmd.get("value", 0))
+                bridge.set_channel(ch, val)
         except Exception as e:
             print(json.dumps({"error": str(e)}), flush=True)
 
     bridge.stop()
     bridge.close()
+    winmm.timeEndPeriod(1)
     print(json.dumps({"status": "closed"}), flush=True)
 
 

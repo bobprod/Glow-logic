@@ -21,6 +21,8 @@ export class PythonDmxBridge extends EventEmitter {
   private retryTimer: NodeJS.Timeout | null = null;
   private stopped    = false;
   private retryDelayMs = RETRY_MIN_MS;
+  private pending      = new Map<number, number>();
+  private flushScheduled = false;
 
   start(port = DEFAULT_PYTHON_DMX_PORT): void {
     this.portPath = port;
@@ -39,12 +41,29 @@ export class PythonDmxBridge extends EventEmitter {
     this.ready = false;
   }
 
-  /** Send DMX channel value (1-indexed, 0-255) */
+  /**
+   * Send DMX channel value (1-indexed, 0-255).
+   * Les canaux modifiés pendant le même tick sont regroupés et envoyés dans une
+   * seule ligne : le pont les applique d'un bloc, donc deux lyres mises à jour
+   * ensemble ne peuvent plus se retrouver dans des trames différentes.
+   */
   setChannel(universe: number, channel: number, value: number): void {
     if (!this.ready) return;
     // Python bridge currently handles universe 1 only (single UTD-10)
     if (universe !== 1) return;
-    this.send({ channel, value: Math.round(Math.max(0, Math.min(255, value))) });
+    this.pending.set(channel, Math.round(Math.max(0, Math.min(255, value))));
+    if (!this.flushScheduled) {
+      this.flushScheduled = true;
+      queueMicrotask(() => this.flush());
+    }
+  }
+
+  private flush(): void {
+    this.flushScheduled = false;
+    if (this.pending.size === 0) return;
+    const batch = Array.from(this.pending, ([channel, value]) => [channel, value]);
+    this.pending.clear();
+    this.send({ batch });
   }
 
   getStatus() {
