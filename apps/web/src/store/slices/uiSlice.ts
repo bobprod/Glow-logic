@@ -144,7 +144,9 @@ export const createUISlice: StateCreator<UISlice, [], [], UISlice> = (set) => ({
     }),
     selectedStageGroup: null,
     setSelectedStageGroup: (group) => set({ selectedStageGroup: group }),
-    isBottomPanelVisible: true,
+    // Écran court (tablette, ~450-550 px de haut) : la bande CONTROLES démarre repliée
+    // pour laisser le plan de feu visible. Le bouton CONTROLES la rouvre.
+    isBottomPanelVisible: typeof window === "undefined" || window.innerHeight >= 560,
     setIsBottomPanelVisible: (visible) => set({ isBottomPanelVisible: visible }),
     isRightPanelVisible: true,
     setIsRightPanelVisible: (visible) => set({ isRightPanelVisible: visible }),

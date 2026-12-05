@@ -6,6 +6,8 @@ import { startCrossfade, isContinuousChannel, type CrossfadeTarget } from '../..
 import { applyMaster } from '../../lib/masterScale';
 import { buildFrame, buildRelease, padToScene, planFlash, toCrossfadeTargets, toKeyedFixtures, type Frame } from '../../lib/sceneEngine';
 import { toggleLayer } from '../../lib/padActivity';
+import type { SceneMotion } from '../../lib/sceneMotion';
+import { startSceneMotionPlayback, stopSceneMotionPlayback } from '../../lib/sceneMotionPlayer';
 import { normalizeStageGridPosition, type StageGridPosition } from '../../lib/stagePlanMapping';
 import { isReplayingHistory, pushHistory } from '../history';
 import type { DmxOutputHealthSnapshot, DmxOutputsConfig, NetworkState, PatchedFixture } from '../../types/dmx';
@@ -26,6 +28,8 @@ export type SmartPad = {
     // Flash (A5 contract): true => pad momentane (active au press, restaure au release).
     // undefined/false => comportement actuel (toggle) INCHANGE.
     flash?: boolean;
+    // Mouvement enregistré (lyres qui bougent) : rejoué en boucle tant que le pad est actif.
+    motion?: SceneMotion;
     // MIDI mapping
     midiNote: number;        // 0-127, -1 = not mapped
     midiChannel: number;     // 1-16
@@ -186,6 +190,12 @@ function normalizeEnabledChannels(channels: unknown): number[] | undefined {
     return Array.from(new Set(cleaned)).sort((a, b) => a - b);
 }
 
+function normalizeSceneMotion(motion: unknown): SceneMotion | undefined {
+    const candidate = motion as Partial<SceneMotion> | undefined;
+    if (!candidate || !Array.isArray(candidate.frames) || !(Number(candidate.durationMs) > 0)) return undefined;
+    return { durationMs: Number(candidate.durationMs), frames: candidate.frames };
+}
+
 export function normalizeSmartPads(pads: unknown): SmartPad[] {
     if (!Array.isArray(pads)) return [];
     const occupied = new Set<string>();
@@ -215,6 +225,7 @@ export function normalizeSmartPads(pads: unknown): SmartPad[] {
             dmxCommands: pad.dmxCommands,
             enabledChannels: normalizeEnabledChannels(pad.enabledChannels),
             flash: pad.flash === true ? true : undefined,
+            motion: normalizeSceneMotion(pad.motion),
             midiNote: Number(pad.midiNote ?? -1),
             midiChannel: Number(pad.midiChannel || 1),
             gridCol: Number(pad.gridCol ?? slot % 4),
@@ -1012,6 +1023,17 @@ export const createSmartModeSlice: StateCreator<SmartModeSlice, [], [], SmartMod
         }
 
         set({ smartActiveScene: isActive ? null : pad.qlcWidget });
+
+        // Mouvement enregistré : tourne tant que le pad est actif, s'arrête à l'extinction.
+        if (pad.motion) {
+            if (isActive) {
+                stopSceneMotionPlayback(pad.id);
+            } else {
+                startSceneMotionPlayback(pad.id, pad.motion, (writes) => {
+                    writes.forEach((w) => dmxEngine.setChannel(w.universe, w.channel, applyMaster(w.value, channelType(w.universe, w.channel), masterDimmer)));
+                });
+            }
+        }
 
         const anyGet = get() as any;
         if (anyGet.addToast) {

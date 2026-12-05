@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { Activity, Link2, RadioTower } from "lucide-react";
 import useStore from "../../store/useStore";
 import { socket } from "../../lib/socket";
@@ -15,7 +16,37 @@ export default function TempoGroup() {
   const [syncSource, setSyncSource] = useState("manual");
   const [syncBusy, setSyncBusy] = useState(false);
   const [showSyncPanel, setShowSyncPanel] = useState(false);
+  const [syncPos, setSyncPos] = useState<{ top: number; left: number } | null>(null);
+  const syncBtnRef = useRef<HTMLButtonElement>(null);
+  const syncPanelRef = useRef<HTMLDivElement>(null);
   const tapTimesRef = useRef<number[]>([]);
+
+  // Fermeture du panneau Sync : clic en dehors ou touche Échap.
+  useEffect(() => {
+    if (!showSyncPanel) return;
+    const onPointerDown = (event: MouseEvent) => {
+      const target = event.target as Node;
+      if (syncBtnRef.current?.contains(target) || syncPanelRef.current?.contains(target)) return;
+      setShowSyncPanel(false);
+    };
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setShowSyncPanel(false);
+    };
+    document.addEventListener("mousedown", onPointerDown);
+    document.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("mousedown", onPointerDown);
+      document.removeEventListener("keydown", onKey);
+    };
+  }, [showSyncPanel]);
+
+  const toggleSyncPanel = () => {
+    if (!showSyncPanel && syncBtnRef.current) {
+      const rect = syncBtnRef.current.getBoundingClientRect();
+      setSyncPos({ top: rect.bottom + 8, left: Math.max(8, rect.left) });
+    }
+    setShowSyncPanel((open) => !open);
+  };
 
   useEffect(() => {
     const applySyncStatus = (state: SyncStatus) => {
@@ -131,21 +162,23 @@ export default function TempoGroup() {
         <button
           id="tap-btn"
           onClick={handleTap}
-          className="px-3 py-2 hover:bg-white/5 text-slate-400 hover:text-white transition-all border-r border-white/5"
+          className="px-2.5 py-1.5 hover:bg-white/5 text-slate-400 hover:text-white transition-all border-r border-white/5"
           title="TAP BPM"
         >
           <Activity className="w-3.5 h-3.5" />
         </button>
         <div className="px-3 py-1.5 text-center flex flex-col items-center justify-center min-w-[80px]">
           <span className="text-[10px] text-slate-500 font-bold tracking-widest leading-none mb-0.5">BPM</span>
-          <span className="text-cyan-400 font-mono text-sm leading-none font-bold">{bpm.toFixed(1)}</span>
+          <span className="text-cyan-400 font-mono text-xs leading-none font-bold">{bpm.toFixed(1)}</span>
         </div>
       </div>
 
       <div className="relative">
         <button
-          onClick={() => setShowSyncPanel((open) => !open)}
-          className={`flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold transition-all border ${
+          ref={syncBtnRef}
+          onClick={toggleSyncPanel}
+          aria-expanded={showSyncPanel}
+          className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl text-[11px] font-bold transition-all border ${
             syncStatus?.enabled
               ? syncStatus.online
                 ? "bg-green-500/10 border-green-500/30 text-green-400"
@@ -155,11 +188,17 @@ export default function TempoGroup() {
           title="Sync DJ / Ableton / OS2L"
         >
           {syncStatus?.online ? <RadioTower className="w-3.5 h-3.5" /> : <Link2 className="w-3.5 h-3.5" />}
-          SYNC
+          <span className="hidden xl:inline">SYNC</span>
         </button>
 
-        {showSyncPanel && (
-          <div className="absolute left-1/2 -translate-x-1/2 top-11 w-80 rounded-2xl border border-white/10 bg-[#12141A] shadow-2xl p-4 z-[120]">
+        {showSyncPanel && syncPos && typeof document !== "undefined" && createPortal(
+          <div
+            ref={syncPanelRef}
+            role="dialog"
+            aria-label="Sync externe"
+            style={{ top: syncPos.top, left: syncPos.left }}
+            className="fixed z-[70] w-80 rounded-2xl border border-white/10 bg-[#0a0c10]/75 p-4 shadow-2xl backdrop-blur-md"
+          >
             <div className="flex items-center justify-between mb-3">
               <div>
                 <h3 className="text-white text-xs font-black uppercase tracking-widest">Sync externe</h3>
@@ -235,7 +274,8 @@ export default function TempoGroup() {
                 Envoyer BPM actuel
               </button>
             </div>
-          </div>
+          </div>,
+          document.body,
         )}
       </div>
     </div>

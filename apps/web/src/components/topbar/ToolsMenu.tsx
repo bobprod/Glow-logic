@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import {
   Settings,
   Wrench,
@@ -13,6 +14,7 @@ import {
   LifeBuoy,
   MoreHorizontal,
   Keyboard,
+  FolderOpen,
 } from "lucide-react";
 import useStore from "../../store/useStore";
 import { useOfflineReadiness } from "../../hooks/useOfflineReadiness";
@@ -37,12 +39,14 @@ export default function ToolsMenu({
   onOpenHelp,
   onOpenSupport,
   onOpenSettings,
+  onOpenProject,
 }: {
   goSmartView: () => void;
   goDesignPatch: () => void;
   onOpenHelp: () => void;
   onOpenSupport: () => void;
   onOpenSettings: () => void;
+  onOpenProject: () => void;
 }) {
   const {
     appMode,
@@ -56,11 +60,24 @@ export default function ToolsMenu({
   const [showHotkeys, setShowHotkeys] = useState(false);
   const [showOfflinePanel, setShowOfflinePanel] = useState(false);
   const menuRef = useRef<HTMLDivElement>(null);
+  const buttonRef = useRef<HTMLButtonElement>(null);
+  const dropdownRef = useRef<HTMLDivElement>(null);
+  // Le panneau est rendu dans document.body : il n'est plus coupé par le défilement du bandeau.
+  const [pos, setPos] = useState<{ top: number; right: number } | null>(null);
+
+  const toggleMenu = () => {
+    if (!open && buttonRef.current) {
+      const rect = buttonRef.current.getBoundingClientRect();
+      setPos({ top: rect.bottom + 8, right: Math.max(8, window.innerWidth - rect.right) });
+    }
+    setOpen((value) => !value);
+  };
 
   useEffect(() => {
     if (!open) return;
     const onPointerDown = (event: PointerEvent) => {
-      if (!menuRef.current?.contains(event.target as Node)) {
+      const target = event.target as Node;
+      if (!menuRef.current?.contains(target) && !dropdownRef.current?.contains(target)) {
         setOpen(false);
       }
     };
@@ -98,7 +115,8 @@ export default function ToolsMenu({
   return (
     <div className="relative" ref={menuRef}>
       <button
-        onClick={() => setOpen((value) => !value)}
+        ref={buttonRef}
+        onClick={toggleMenu}
         title="Menu ⋯ : outils, raccourcis, hors ligne, aide, réglages"
         aria-label="Menu plus d'options"
         aria-expanded={open}
@@ -111,8 +129,12 @@ export default function ToolsMenu({
         <MoreHorizontal className="w-4 h-4" />
       </button>
 
-      {open && (
-        <div className="absolute right-0 top-11 z-[120] max-h-[80vh] w-64 overflow-y-auto rounded-2xl border border-white/10 bg-[#12141A] p-2 shadow-2xl">
+      {open && pos && typeof document !== "undefined" && createPortal(
+        <div
+          ref={dropdownRef}
+          style={{ top: pos.top, right: pos.right }}
+          className="fixed z-[120] max-h-[80vh] w-64 overflow-y-auto rounded-2xl border border-white/10 bg-[#0a0c10]/80 p-2 shadow-2xl backdrop-blur-md"
+        >
           {appMode === "smart" && (
             <div className="mb-1 border-b border-white/5 pb-1">
               <p className="px-3 pt-1 pb-1 text-[10px] font-black uppercase tracking-widest text-slate-500">Outils SMART</p>
@@ -184,6 +206,14 @@ export default function ToolsMenu({
             Bibliothèque
           </button>
           <button
+            onClick={() => { onOpenProject(); setOpen(false); }}
+            className={`${ITEM_BASE} hover:bg-emerald-500/10 hover:text-emerald-300`}
+            title="Ouvrir le projet courant"
+          >
+            <FolderOpen className="h-3.5 w-3.5" />
+            Projet : {currentProjectName || "Sans titre"}
+          </button>
+          <button
             onClick={() => { onOpenHelp(); setOpen(false); }}
             className={`${ITEM_BASE} hover:bg-cyan-500/10 hover:text-cyan-300`}
           >
@@ -218,7 +248,8 @@ export default function ToolsMenu({
             <Settings className="h-3.5 w-3.5" />
             Réglages
           </button>
-        </div>
+        </div>,
+        document.body
       )}
 
       {showOfflinePanel && (

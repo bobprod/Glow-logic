@@ -324,6 +324,7 @@ export default function SmartDashboard() {
 
   // Zone Config Modal State
   const [showZoneConfig, setShowZoneConfig] = useState(false);
+  const setLivePerformanceMode = useStore((s) => s.setLivePerformanceMode);
   const [editingZoneKey, setEditingZoneKey] = useState<string>("Master");
 
   const [fixtureGroups, setFixtureGroups] = useState<FixtureGroup[]>([]);
@@ -1603,6 +1604,16 @@ export default function SmartDashboard() {
               </div>
               
               <div className="flex items-center gap-4">
+                {/* LIVE : ouvre le mode Live Performance plein écran (F10). */}
+                <button
+                  type="button"
+                  onClick={() => setLivePerformanceMode(true)}
+                  title="Mode Live Performance (F10)"
+                  className="flex items-center gap-1.5 rounded-xl border border-red-500/25 bg-red-500/10 px-3 py-1.5 text-xs font-black uppercase tracking-widest text-red-200 transition-all hover:border-red-400/45 hover:bg-red-500/20"
+                >
+                  <Play className="h-3.5 w-3.5" />
+                  LIVE
+                </button>
                 {/* MIDI Learn Toggle */}
                 <button
                   onClick={() => setMidiLearnMode(!midiLearnMode)}
