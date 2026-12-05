@@ -26,6 +26,7 @@ import type { SmartWidget, SmartWidgetType } from "../store/slices/smartModeSlic
 import { socket } from "../lib/socket";
 import useStore, { type VjShaderMode } from "../store/useStore";
 import Visualizer from "./smart/Visualizer";
+import StagePlan from "./smart/StagePlan";
 import PatchPanel from "./PatchPanel";
 import MediaGeneratorPanel from "./MediaGeneratorPanel";
 import SmartSidebar from "./smart/SmartSidebar";
@@ -45,8 +46,10 @@ import { showAudioEngine } from "../lib/ShowAudioEngine";
 import { useOfflineReadiness } from "../hooks/useOfflineReadiness";
 import { useSmartHotkeys } from "../hooks/useSmartHotkeys";
 import OutputHealthWidget from "./smart/OutputHealthWidget";
+import DmxMonitor from "./smart/DmxMonitor";
 import { readOfflineProjectBackup } from "../lib/offlineProjectBackup";
 import { normalizeProjectState } from "../lib/projectMigration";
+import { effectiveGroupLevel } from "../lib/effectLayers";
 import { DEFAULT_WIDGETS } from "../store/slices/smartModeSlice";
 import { clearHistory } from "../store/history";
 
@@ -124,7 +127,7 @@ const LAYOUT_PRESETS: Record<LayoutPresetId, Record<string, WidgetPartial>> = {
   vj: {
     scenePads:   { visible: true, collapsed: false },
     groupStrips: { visible: true, collapsed: false },
-    stagePlan:   { visible: true, collapsed: true },
+    stagePlan:   { visible: true, collapsed: false },
     zoneControls:{ visible: false, collapsed: true },
     vjDeck:      { visible: true, collapsed: false },
     miniPlaylist:{ visible: false, collapsed: true },
@@ -223,6 +226,7 @@ export default function SmartDashboard() {
     setResolumeOpacity,
     // showPlayerSlice
     groupLevels,
+    groupMaxIntensity,
     dmxGroups,
     masterVolume,
     setMasterVolume,
@@ -253,7 +257,13 @@ export default function SmartDashboard() {
   useEffect(() => {
     oscillatorDriver.configure(() => {
       const state = useStore.getState();
-      return { oscillators: state.oscillators, bpm: state.bpm, effectSpeed: state.effectSpeed };
+      return {
+        oscillators: state.oscillators,
+        effectLayers: state.effectLayers,
+        groupMaxIntensity: state.groupMaxIntensity,
+        bpm: state.bpm,
+        effectSpeed: state.effectSpeed,
+      };
     });
     oscillatorDriver.sync();
     const unsubscribe = useStore.subscribe(() => oscillatorDriver.sync());
@@ -471,9 +481,13 @@ export default function SmartDashboard() {
 
   useEffect(() => {
     dmxGroups.forEach((group) => {
-      if (group.backendZone) emitLiveGroupIntensity(group.backendZone, groupLevels[group.id] ?? 80);
+      if (group.backendZone) {
+        // Plafond par groupe (IA lumière + curseurs) : la sortie ne dépasse jamais le plafond.
+        const level = effectiveGroupLevel(groupLevels[group.id] ?? 80, groupMaxIntensity[group.id]);
+        emitLiveGroupIntensity(group.backendZone, level);
+      }
     });
-  }, [dmxGroups, emitLiveGroupIntensity, groupLevels]);
+  }, [dmxGroups, emitLiveGroupIntensity, groupLevels, groupMaxIntensity]);
 
   const runDiagnostics = useCallback(async () => {
     setIsDiagnosing(true);
@@ -1694,7 +1708,7 @@ export default function SmartDashboard() {
                     >
                       {widget.id === "scenePads" && <SceneController variant="widget" />}
                       {widget.id === "groupStrips" && <GroupStrips />}
-                      {widget.id === "stagePlan" && <Visualizer />}
+                      {widget.id === "stagePlan" && <div className="h-[72vh] min-h-[480px] overflow-hidden rounded-xl border border-white/5"><StagePlan capabilities="perform" /></div>}
                       {widget.id === "zoneControls" && renderZoneControls()}
                       {widget.id === "vjDeck" && renderVjDeck()}
                       {widget.id === "miniPlaylist" && renderMiniPlaylist()}
@@ -1709,7 +1723,12 @@ export default function SmartDashboard() {
                           </div>
                         </div>
                       )}
-                      {widget.id === "outputHealth" && <OutputHealthWidget />}
+                      {widget.id === "outputHealth" && (
+                        <div className="space-y-3">
+                          <OutputHealthWidget />
+                          <DmxMonitor />
+                        </div>
+                      )}
                     </WidgetCard>
                   ))}
                 </Reorder.Group>

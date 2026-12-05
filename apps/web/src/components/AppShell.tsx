@@ -24,6 +24,7 @@ import { Settings2, Check, ArrowRight, Wand2, X } from "lucide-react";
 import TopBar from "./TopBar";
 import MidiListener from "./MidiListener";
 import GamepadController from "./GamepadController";
+import DmxSyncController from "./three/DmxSyncController";
 import { ToastContainer } from "./ui/ToastContainer";
 import { socket } from "../lib/socket";
 import { useAutosave } from "../hooks/useAutosave";
@@ -35,13 +36,12 @@ import { ensureAuthToken, setAuthToken } from "../lib/config";
 // Lazy loading for heavy components
 const SmartDashboard = lazy(() => import("./SmartDashboard"));
 const MacroTimeline = lazy(() => import("./MacroTimeline"));
-const VisualizerView = lazy(() => import("./VisualizerView"));
 const StagePlan = lazy(() => import("./smart/StagePlan"));
 const FixtureController = lazy(() => import("./FixtureController"));
 const GuidedTour = lazy(() => import("./ui/GuidedTour"));
 const LivePerformanceView = lazy(() => import("./smart/LivePerformanceView"));
 const LooksBoard = lazy(() => import("./smart/LooksBoard"));
-const FixturesPage = lazy(() => import("./FixturesPage"));
+const PatchPanel = lazy(() => import("./PatchPanel"));
 const OrchestratorController = lazy(() => import("./OrchestratorController"));
 import EffectsArmingControl from "./smart/EffectsArmingControl";
 
@@ -243,7 +243,6 @@ export default function AppShell({ routeMode }: AppShellProps = {}) {
     addToast, saveProject, currentProjectName,
     livePerformanceMode, setLivePerformanceMode,
   } = useStore();
-  const [placeView, setPlaceView] = useState<"2d" | "3d">("2d");
   const [aiPanelOpen, setAiPanelOpen] = useState(false);
   const [authReady, setAuthReady] = useState(false);
   const [needsPairing, setNeedsPairing] = useState(false);
@@ -508,6 +507,8 @@ export default function AppShell({ routeMode }: AppShellProps = {}) {
     <div className="flex flex-col w-screen h-screen bg-black overflow-hidden relative select-none">
       <MidiListener />
       <GamepadController />
+      {/* Une seule écoute dmx_sync pour tout (plan 2D, 3D, timeline) : plus liée au canvas 3D. */}
+      <DmxSyncController />
       <ToastContainer />
       <Suspense fallback={null}>
         <GuidedTour />
@@ -529,7 +530,7 @@ export default function AppShell({ routeMode }: AppShellProps = {}) {
           return (
           <div className="relative flex-1 flex overflow-hidden bg-[#07090e]">
             {/* RAIL GAUCHE : pipeline numéroté 4 étapes + Avancé */}
-            <nav className="w-[150px] shrink-0 border-r border-white/5 bg-[#0a0c10] flex flex-col p-3 gap-1.5">
+            <nav className="w-[150px] max-[1100px]:w-[120px] shrink-0 border-r border-white/5 bg-[#0a0c10] flex flex-col p-3 gap-1.5">
               {/* Copilote centrale : IA Lumière, dispo depuis toutes les étapes */}
               <button
                 onClick={() => setAiPanelOpen((v) => !v)}
@@ -627,41 +628,17 @@ export default function AppShell({ routeMode }: AppShellProps = {}) {
             <div className="flex-1 flex flex-col overflow-hidden relative min-w-0 h-full">
               <div className="flex-1 flex flex-col overflow-hidden relative min-h-0">
                 {designStep === "patch" && (
-                  <Suspense fallback={<div className="flex-1 flex items-center justify-center text-slate-500 text-sm">Loading Fixtures...</div>}>
-                    <FixturesPage embedded={true} />
+                  <Suspense fallback={<div className="flex-1 flex items-center justify-center text-slate-500 text-sm">Loading Patch...</div>}>
+                    <PatchPanel />
                   </Suspense>
                 )}
 
                 {designStep === "place" && (
                   <div className="flex-1 flex flex-col overflow-hidden relative min-h-0">
-                    {/* Toggle segmenté 2D / 3D */}
-                    <div className="absolute top-3 right-3 z-30 flex bg-black/50 rounded-lg p-1 border border-white/5 backdrop-blur-md">
-                      <button
-                        onClick={() => setPlaceView("2d")}
-                        className={`px-3 py-1 rounded-md text-[11px] font-bold tracking-wide transition-all cursor-pointer ${
-                          placeView === "2d" ? "bg-cyan-500/20 text-cyan-400" : "text-slate-500 hover:text-slate-300"
-                        }`}
-                      >
-                        2D
-                      </button>
-                      <button
-                        onClick={() => setPlaceView("3d")}
-                        className={`px-3 py-1 rounded-md text-[11px] font-bold tracking-wide transition-all cursor-pointer ${
-                          placeView === "3d" ? "bg-purple-500/20 text-purple-400" : "text-slate-500 hover:text-slate-300"
-                        }`}
-                      >
-                        3D
-                      </button>
-                    </div>
-                    {placeView === "2d" ? (
-                      <Suspense fallback={<div className="flex-1 flex items-center justify-center text-slate-500 text-sm">Loading Stage Plan...</div>}>
-                        <StagePlan capabilities="build" />
-                      </Suspense>
-                    ) : (
-                      <Suspense fallback={<div className="flex-1 flex items-center justify-center text-slate-500 text-sm">Loading 3D Visualizer...</div>}>
-                        <VisualizerView />
-                      </Suspense>
-                    )}
+                    {/* Outil de l'étape : le plan en édition. Le résultat (2D/3D) est dans le panneau de la timeline. */}
+                    <Suspense fallback={<div className="flex-1 flex items-center justify-center text-slate-500 text-sm">Chargement du plan…</div>}>
+                      <StagePlan capabilities="build" />
+                    </Suspense>
                   </div>
                 )}
 
@@ -672,8 +649,8 @@ export default function AppShell({ routeMode }: AppShellProps = {}) {
                 )}
 
                 {designStep === "sequence" && (
-                  <Suspense fallback={<div className="flex-1 flex items-center justify-center text-slate-500 text-sm">Loading 3D Visualizer...</div>}>
-                    <VisualizerView />
+                  <Suspense fallback={<div className="flex-1 flex items-center justify-center text-slate-500 text-sm">Chargement du plan…</div>}>
+                    <StagePlan capabilities="build" />
                   </Suspense>
                 )}
 
@@ -718,7 +695,7 @@ export default function AppShell({ routeMode }: AppShellProps = {}) {
 
             {/* PANNEAU DROIT : Scènes — uniquement à l'étape "program" */}
             {designStep === "program" && isRightPanelVisible && (
-              <div className="w-[360px] min-w-[300px] border-l border-white/5 bg-[#0c0e12] flex flex-col z-40 relative h-full overflow-hidden shadow-2xl">
+              <div className="w-[360px] max-[1100px]:w-[280px] min-w-[240px] max-w-[40vw] border-l border-white/5 bg-[#0c0e12] flex flex-col z-40 relative h-full overflow-hidden shadow-2xl">
                 <div className="flex items-center justify-between bg-[#07090e] border-b border-white/5 px-3 py-2 shrink-0">
                   <h2 className="text-[10px] font-black uppercase tracking-widest text-slate-300">Scènes</h2>
                   <button
@@ -750,7 +727,7 @@ export default function AppShell({ routeMode }: AppShellProps = {}) {
 
             {/* DRAWER IA Lumière — overlay droit, dispo depuis toutes les étapes DESIGN */}
             {aiPanelOpen && (
-              <div className="absolute right-0 top-0 bottom-0 w-[380px] z-50 bg-[#0c0e12] border-l border-white/5 flex flex-col shadow-[0_0_40px_rgba(0,0,0,0.6)]">
+              <div className="absolute right-0 top-0 bottom-0 w-[380px] max-w-[92vw] z-50 bg-[#0c0e12] border-l border-white/5 flex flex-col shadow-[0_0_40px_rgba(0,0,0,0.6)]">
                 <div className="flex items-center justify-between bg-[#07090e] border-b border-white/5 px-3 py-2 shrink-0">
                   <h2 className="flex items-center gap-2 text-[10px] font-black uppercase tracking-widest text-violet-300">
                     <Wand2 className="h-3.5 w-3.5" />

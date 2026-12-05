@@ -17,6 +17,8 @@ type LayoutMode = "sidebar" | "page";
 interface FixtureInspectorPanelProps {
   fixtureId: string;
   layout: LayoutMode;
+  /** Navigateur Préc./Suiv. : restreint les réglages à ce projecteur, sans perdre la sélection. */
+  focusId?: string | null;
 }
 
 const COLOR_WHEEL_PRESETS = [
@@ -83,7 +85,7 @@ export function findFixtureControlChannel(
   };
 }
 
-export default function FixtureInspectorPanel({ fixtureId, layout }: FixtureInspectorPanelProps) {
+export default function FixtureInspectorPanel({ fixtureId, layout, focusId }: FixtureInspectorPanelProps) {
   const {
     fixtures,
     fetchFixtures,
@@ -127,9 +129,9 @@ export default function FixtureInspectorPanel({ fixtureId, layout }: FixtureInsp
   const fixtureKey = fixture?.nodeId || fixtureId;
   const targets = useMemo(() => {
     if (!fixture) return [];
-    const ids = selectedFixtureIds.length > 1 ? selectedFixtureIds : [fixture.nodeId || fixtureId];
+    const ids = focusId ? [focusId] : selectedFixtureIds.length > 1 ? selectedFixtureIds : [fixture.nodeId || fixtureId];
     return fixtures.filter((candidate) => candidate.nodeId && ids.includes(candidate.nodeId));
-  }, [fixture, fixtureId, fixtures, selectedFixtureIds]);
+  }, [fixture, fixtureId, fixtures, selectedFixtureIds, focusId]);
 
   useEffect(() => {
     if (!fixture) return;

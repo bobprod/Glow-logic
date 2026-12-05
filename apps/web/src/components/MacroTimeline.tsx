@@ -1,19 +1,24 @@
 "use client";
 
+import SpreadClipCurve from './timeline/SpreadClipCurve';
+import LightRecTracks from './timeline/LightRecTracks';
+import { useLightRecPlayback } from './timeline/useLightRecPlayback';
+import Visualizer from './smart/Visualizer';
 import React, { useState, useEffect, useRef, useCallback } from 'react';
-import { Box, Maximize2, Play, Pause, SkipBack, SkipForward, Trash2, X, ZoomIn, ZoomOut, Flag, Plus, SlidersHorizontal, GripHorizontal, Magnet, Music, Crosshair, ChevronDown, ChevronRight } from 'lucide-react';
+import { Play, Pause, SkipBack, SkipForward, Trash2, X, ZoomIn, ZoomOut, Flag, Plus, SlidersHorizontal, GripHorizontal, Magnet, Music, Crosshair, ChevronDown, ChevronRight, MoreHorizontal } from 'lucide-react';
 import { socket } from '../lib/socket';
 import { dmxEngine } from '../lib/dmxEngine';
 import { showAudioEngine } from '../lib/ShowAudioEngine';
 import { startCrossfade, isContinuousChannel, type CrossfadeTarget } from '../lib/crossfadeEngine';
+import { spreadClipWrites } from '../lib/spreadClip';
 import useStore from '../store/useStore';
 import { AutomationChannelType, AutomationEasing, AutomationTrack, CueMarker, TimelineClip } from '../store/slices/timelineSlice';
 import WaveformView from './timeline/WaveformView';
 import SceneClipPanel from './timeline/SceneClipPanel';
 import CueClipPanel from './timeline/CueClipPanel';
 import ChaserTrackPanel from './timeline/ChaserTrackPanel';
-import Visualizer from './smart/Visualizer';
 import type { AiInspectorLogType } from '../store/slices/uiSlice';
+import TimelineToolsGroup from './topbar/TimelineToolsGroup';
 
 // ─── Types ────────────────────────────────────────────────────
 export type TimelineInspectorLogEntry = { id: number; type: 'sys' | 'ai' | 'warn' | 'osc' | 'info'; text: string };
@@ -43,8 +48,18 @@ const CLIP_COLORS = [
 const MARKER_COLORS = ['#22d3ee', '#f43f5e', '#a78bfa', '#4ade80', '#fb923c', '#facc15'];
 const AUTOMATION_COLORS = ['#22d3ee', '#a78bfa', '#4ade80', '#f43f5e', '#fb923c', '#38bdf8'];
 const AUTOMATION_TYPES: AutomationChannelType[] = ['dimmer', 'pan', 'tilt', 'red', 'green', 'blue', 'strobe', 'color', 'custom'];
-const TRACK_LABEL_WIDTH_PX = 56;
+const TRACK_LABEL_WIDTH_PX = 80;
 const LANE_H = 36;
+const TIMELINE_HINTS = 'Clic règle = playhead · Clic droit = marker · Alt+drag = loop · Double-clic piste = créer clip · Shift+clic = multi-select · Ctrl+C/V = copier · Suppr = effacer · Scroll = zoom · Shift+scroll = pan · Snap = magnétisme grille · Ctrl+drag règle = box-select markers · Shift+clic marker = (dé)sélection · Drag groupe = déplacer · Alt+drag marker = dupliquer · Échap = désélectionner';
+
+// Clip très clair (ex. pad « Strobe BPM » bg-white / texte slate-800) : on garde un texte sombre
+// lisible et une teinte plus franche, au lieu d'un fond à 20 % d'opacité qui vire au gris.
+const clipTone = (clip: TimelineClip) => {
+    const isLight = clip.color === 'bg-white' || /text-slate-(800|900)/.test(clip.textColor ?? '');
+    return isLight
+        ? { text: 'text-slate-900', fill: 'opacity-80' }
+        : { text: clip.textColor ?? '', fill: 'opacity-20' };
+};
 
 // ─── Helpers ─────────────────────────────────────────────────
 function formatTime(ms: number): string {
@@ -253,6 +268,12 @@ export default function MacroTimeline() {
         bpm,
         setBpm,
         fixtures,
+        timelineFollowPlayhead,
+        setTimelineFollowPlayhead,
+        timelineAudioName,
+        setTimelineAudioName,
+        timelineCommand,
+        clearTimelineCommand,
     } = useStore();
 
     // Playback
@@ -260,7 +281,9 @@ export default function MacroTimeline() {
     const [elapsed, setElapsed] = useState(0);
 
     // Master audio track (timeline audio clock) — ADDITIF. Pas de piste => horloge delta.
-    const [audioTrackName, setAudioTrackName] = useState<string | null>(null);
+    // Nom de piste dans le store : le bouton AUDIO est dans la barre du haut (TopBar).
+    const audioTrackName = timelineAudioName;
+    const setAudioTrackName = setTimelineAudioName;
     const audioObjectUrlRef = useRef<string | null>(null);
     // Copie en state de l'URL pour l'affichage (lire une ref pendant le rendu est interdit).
     const [audioObjectUrl, setAudioObjectUrl] = useState<string | null>(null);
@@ -279,7 +302,9 @@ export default function MacroTimeline() {
     const [keyframeMenu, setKeyframeMenu] = useState<{ trackId: string; keyframeId: string; x: number; y: number } | null>(null);
     const [markerEditor, setMarkerEditor] = useState<{ id: string; x: number; y: number } | null>(null);
     const [expandedTrackId, setExpandedTrackId] = useState<string | null>(null);
-    const [followPlayhead, setFollowPlayhead] = useState(true);
+    // FOLLOW vit dans le store : le bouton est dans la barre du haut (TopBar).
+    const followPlayhead = timelineFollowPlayhead;
+    const setFollowPlayhead = setTimelineFollowPlayhead;
 
     // Drag / Resize
     const [draggedClipId, setDraggedClipId] = useState<string | null>(null);
@@ -462,6 +487,10 @@ export default function MacroTimeline() {
         };
     }, [addAiInspectorLog]);
 
+    // Light REC : pistes IA (rejeu) et Rec (capture) — ADDITIF, voir components/timeline/useLightRecPlayback.ts
+    useLightRecPlayback(elapsed, isPlaying);
+    const [isTimelineMenuOpen, setIsTimelineMenuOpen] = useState(false);
+
     // Sync playback playhead with DMX scenes
     const activeWidgetsRef = useRef<Set<string>>(new Set());
     const activeDmxClipsRef = useRef<Set<string>>(new Set());
@@ -486,6 +515,20 @@ export default function MacroTimeline() {
             activeWidgetsRef.current.clear();
             activeDmxClipsRef.current.clear();
             return;
+        }
+
+        // Clips « vague » : valeurs recalculées à chaque image, uniquement en lecture
+        // (le scrub ne déclenche rien). Hors clip : aucune écriture.
+        if (isPlaying) {
+            const bpmNow = useStore.getState().bpm;
+            clips.forEach((clip) => {
+                if (!clip.spread) return;
+                if (clip.startTime <= elapsed && elapsed <= clip.startTime + clip.duration) {
+                    spreadClipWrites(clip.spread, elapsed - clip.startTime, bpmNow).forEach((w) =>
+                        dmxEngine.setChannel(w.universe, w.channel, w.value, { source: 'timeline' }),
+                    );
+                }
+            });
         }
 
         // Find currently active clips at playhead position
@@ -1169,7 +1212,20 @@ export default function MacroTimeline() {
         : viewDuration <= 300000 ? 30000
         : 60000;
 
+    // Commandes émises par la barre du haut (AUTO / AUDIO). Exécutées ici car elles
+    // dépendent de l'état local de la timeline (playhead, objectURL audio).
+    useEffect(() => {
+        if (!timelineCommand) return;
+        clearTimelineCommand();
+        if (timelineCommand.type === 'addAutomationTrack') createAutomationTrack();
+        else if (timelineCommand.type === 'loadAudio') handleLoadAudio();
+        else handleRemoveAudio();
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [timelineCommand]);
+
     if (!isTimelineVisible) return null;
+
+    const closeTimelineMenu = () => setIsTimelineMenuOpen(false);
 
     const playheadPct = msToPct(elapsed);
     const loopStartPct = loopStart !== null ? msToPct(loopStart) : null;
@@ -1231,7 +1287,7 @@ export default function MacroTimeline() {
                         style={{ left: markerEditor.x, top: markerEditor.y }}
                         onMouseDown={(event) => event.stopPropagation()}
                     >
-                        <label className="mb-2 block text-[8px] font-black uppercase tracking-widest text-slate-500">Marker</label>
+                        <label className="mb-2 block text-[10px] font-black uppercase tracking-widest text-slate-500">Marker</label>
                         <input
                             value={marker.name}
                             onChange={(event) => updateMarker(marker.id, { name: event.target.value })}
@@ -1293,44 +1349,6 @@ export default function MacroTimeline() {
                             </span>
                         )}
 
-                        <button
-                            onClick={buildArrangementFromPads}
-                            title="Generer un arrangement depuis les pads session"
-                            className="timeline-arrangement-generate-button h-6 px-2 rounded bg-cyan-500/10 border border-cyan-500/25 text-cyan-300 hover:bg-cyan-500/20 transition-colors text-[9px] font-black uppercase tracking-wider"
-                        >
-                            Pads -&gt; Arrangement
-                        </button>
-                        <button
-                            onClick={createAutomationTrack}
-                            title="Ajouter une piste automation DMX"
-                            className="timeline-auto-track-button h-6 px-2 rounded bg-emerald-500/10 border border-emerald-500/25 text-emerald-300 hover:bg-emerald-500/20 transition-colors text-[9px] font-black uppercase tracking-wider flex items-center gap-1"
-                        >
-                            <SlidersHorizontal className="w-3 h-3" /> Auto
-                        </button>
-
-                        {/* Master audio track (horloge timeline) */}
-                        {audioTrackName === null ? (
-                            <button
-                                onClick={handleLoadAudio}
-                                title="Charger une piste audio maitre (horloge timeline)"
-                                className="timeline-load-audio-button h-6 px-2 rounded bg-blue-500/10 border border-blue-500/25 text-blue-300 hover:bg-blue-500/20 transition-colors text-[9px] font-black uppercase tracking-wider flex items-center gap-1"
-                            >
-                                <Music className="w-3 h-3" /> Audio
-                            </button>
-                        ) : (
-                            <div className="flex items-center gap-1 h-6 px-2 rounded bg-blue-500/15 border border-blue-500/30 text-blue-200">
-                                <Music className="w-3 h-3 flex-shrink-0" />
-                                <span className="text-[9px] font-bold max-w-[120px] truncate" title={audioTrackName}>{audioTrackName}</span>
-                                <button
-                                    onClick={handleRemoveAudio}
-                                    title="Retirer la piste audio"
-                                    className="ml-0.5 text-blue-300 hover:text-red-300 transition-colors"
-                                >
-                                    <X className="w-3 h-3" />
-                                </button>
-                            </div>
-                        )}
-
                         <div className="flex-1" />
 
                         {/* Loop */}
@@ -1338,7 +1356,7 @@ export default function MacroTimeline() {
                             <button
                                 onClick={() => setIsLoopEnabled(p => !p)}
                                 title={loopStart !== null ? 'Toggle loop' : 'Alt+drag ruler pour definir la zone'}
-                                className={`text-[9px] font-bold px-2 py-1 rounded border transition-all ${isLoopEnabled && loopStart !== null
+                                className={`text-[10px] font-bold px-2 py-1 rounded border transition-all ${isLoopEnabled && loopStart !== null
                                     ? 'bg-green-500/20 border-green-500/30 text-green-400'
                                     : 'bg-slate-800 border-slate-700 text-slate-500 hover:text-slate-300'}`}
                             >
@@ -1353,9 +1371,9 @@ export default function MacroTimeline() {
                                             const next = parseTimeInput(event.target.value);
                                             if (next !== null) setLoopStart(Math.min(next, loopEnd));
                                         }}
-                                        className="w-14 bg-transparent text-[8px] font-mono text-green-300 outline-none"
+                                        className="w-14 bg-transparent text-[10px] font-mono text-green-300 outline-none"
                                     />
-                                    <span className="text-[8px] text-green-500">-</span>
+                                    <span className="text-[10px] text-green-500">-</span>
                                     <input
                                         aria-label="Loop out"
                                         value={formatTime(loopEnd)}
@@ -1363,7 +1381,7 @@ export default function MacroTimeline() {
                                             const next = parseTimeInput(event.target.value);
                                             if (next !== null) setLoopEnd(Math.max(next, loopStart));
                                         }}
-                                        className="w-14 bg-transparent text-[8px] font-mono text-green-300 outline-none"
+                                        className="w-14 bg-transparent text-[10px] font-mono text-green-300 outline-none"
                                     />
                                 </div>
                             )}
@@ -1371,35 +1389,8 @@ export default function MacroTimeline() {
 
                         <div className="w-px h-5 bg-slate-800" />
 
-                        <button
-                            onClick={() => setFollowPlayhead(!followPlayhead)}
-                            title="Suivre le playhead"
-                            className={`text-[9px] font-bold px-2 py-1 rounded border transition-all flex items-center gap-1 ${followPlayhead ? 'bg-cyan-500/20 text-cyan-300 border-cyan-500/40' : 'text-slate-500 border-slate-700 hover:text-slate-300'}`}
-                        >
-                            <Crosshair className="w-3 h-3" /> FOLLOW
-                        </button>
-                        {/* Snap */}
-                        <button
-                            onClick={() => setSnapEnabled(!snapEnabled)}
-                            title="Snap-to-grid"
-                            className={`text-[9px] font-bold px-2 py-1 rounded border transition-all flex items-center gap-1 ${snapEnabled
-                                ? 'bg-purple-500/20 border-purple-500/30 text-purple-400'
-                                : 'bg-slate-800 border-slate-700 text-slate-500 hover:text-slate-300'}`}
-                        >
-                            <Magnet className="w-3 h-3" /> SNAP
-                        </button>
-
-                        {/* BPM Grid */}
+                        {/* Tempo : BPM + TAP (la grille BPM est dans le menu ⋯) */}
                         <div className="flex items-center gap-1">
-                            <button
-                                onClick={() => setBpmGridVisible(!bpmGridVisible)}
-                                title={bpm > 0 ? `BPM Grid (${bpm} BPM)` : 'Set BPM first'}
-                                className={`text-[9px] font-bold px-2 py-1 rounded border transition-all flex items-center gap-1 ${bpmGridVisible && bpm > 0
-                                    ? 'bg-orange-500/20 border-orange-500/30 text-orange-400'
-                                    : 'bg-slate-800 border-slate-700 text-slate-500 hover:text-slate-300'}`}
-                            >
-                                <Music className="w-3 h-3" /> BPM
-                            </button>
                             <input
                                 type="number"
                                 min={40}
@@ -1407,12 +1398,12 @@ export default function MacroTimeline() {
                                 step={0.1}
                                 value={bpm}
                                 onChange={(event) => setBpm(Math.max(40, Math.min(240, Number(event.target.value) || bpm)))}
-                                className="h-6 w-14 rounded border border-slate-700 bg-slate-900 px-1 text-center text-[9px] font-bold tabular-nums text-orange-300 outline-none focus:border-orange-400/50"
+                                className="h-6 w-14 rounded border border-slate-700 bg-slate-900 px-1 text-center text-[10px] font-bold tabular-nums text-orange-300 outline-none focus:border-orange-400/50"
                                 title="BPM"
                             />
                             <button
                                 onClick={handleTapTempo}
-                                className="h-6 rounded border border-slate-700 bg-slate-800 px-2 text-[8px] font-black uppercase text-slate-400 hover:text-orange-300"
+                                className="h-6 rounded border border-slate-700 bg-slate-800 px-2 text-[10px] font-black uppercase text-slate-400 hover:text-orange-300"
                                 title="Tap tempo"
                             >
                                 TAP
@@ -1424,10 +1415,62 @@ export default function MacroTimeline() {
                         <button onClick={() => setZoom(Math.max(1, zoom / 1.4))} className="w-6 h-6 rounded bg-slate-800 flex items-center justify-center hover:bg-slate-700 text-slate-400 transition-colors">
                             <ZoomOut className="w-3 h-3" />
                         </button>
-                        <span className="text-[9px] text-slate-500 w-10 text-center tabular-nums">{zoom.toFixed(1)}x</span>
+                        <span className="text-[10px] text-slate-500 w-10 text-center tabular-nums">{zoom.toFixed(1)}x</span>
                         <button onClick={() => setZoom(Math.min(20, zoom * 1.4))} className="w-6 h-6 rounded bg-slate-800 flex items-center justify-center hover:bg-slate-700 text-slate-400 transition-colors">
                             <ZoomIn className="w-3 h-3" />
                         </button>
+
+                        <div className="w-px h-5 bg-slate-800" />
+                        {/* Outils automation / audio / follow (déplacés depuis la barre du haut) */}
+                        <TimelineToolsGroup variant="timeline" />
+
+                        {/* Menu ⋯ : outils occasionnels et réglages de grille */}
+                        <div className="relative shrink-0">
+                            <button
+                                onClick={() => setIsTimelineMenuOpen((open) => !open)}
+                                title="Plus d'options de la timeline"
+                                aria-label="Plus d'options de la timeline"
+                                aria-expanded={isTimelineMenuOpen}
+                                className="timeline-more-menu-button w-6 h-6 rounded bg-slate-800 flex items-center justify-center hover:bg-slate-700 text-slate-400 transition-colors"
+                            >
+                                <MoreHorizontal className="w-3.5 h-3.5" />
+                            </button>
+                            {isTimelineMenuOpen && (
+                                <div
+                                    className="absolute right-0 top-7 z-[120] w-56 rounded-lg border border-white/10 bg-[#111318] p-1 shadow-2xl"
+                                    onMouseDown={(event) => event.stopPropagation()}
+                                    onMouseLeave={closeTimelineMenu}
+                                >
+                                    <button
+                                        type="button"
+                                        onClick={() => { closeTimelineMenu(); buildArrangementFromPads(); }}
+                                        title="Generer un arrangement depuis les pads session"
+                                        className="timeline-arrangement-generate-button block w-full rounded px-2 py-1.5 text-left text-[10px] font-black uppercase tracking-wider text-cyan-300 hover:bg-cyan-500/10"
+                                    >
+                                        Pads -&gt; Arrangement
+                                    </button>
+                                    <div className="my-1 border-t border-white/10" />
+                                    <button
+                                        type="button"
+                                        onClick={() => setSnapEnabled(!snapEnabled)}
+                                        title="Snap-to-grid"
+                                        aria-pressed={snapEnabled}
+                                        className={`flex w-full items-center gap-1.5 rounded px-2 py-1.5 text-left text-[10px] font-bold hover:bg-white/10 ${snapEnabled ? 'text-purple-300' : 'text-slate-300'}`}
+                                    >
+                                        <Magnet className="w-3 h-3" /> Snap à la grille {snapEnabled ? '(actif)' : ''}
+                                    </button>
+                                    <button
+                                        type="button"
+                                        onClick={() => setBpmGridVisible(!bpmGridVisible)}
+                                        title={bpm > 0 ? `BPM Grid (${bpm} BPM)` : 'Régler le BPM d\'abord'}
+                                        aria-pressed={bpmGridVisible && bpm > 0}
+                                        className={`flex w-full items-center gap-1.5 rounded px-2 py-1.5 text-left text-[10px] font-bold hover:bg-white/10 ${bpmGridVisible && bpm > 0 ? 'text-orange-300' : 'text-slate-300'}`}
+                                    >
+                                        <Music className="w-3 h-3" /> Grille BPM {bpmGridVisible && bpm > 0 ? '(affichée)' : ''}
+                                    </button>
+                                </div>
+                            )}
+                        </div>
                     </div>
 
                     {/* Timeline canvas */}
@@ -1468,7 +1511,7 @@ export default function MacroTimeline() {
                                 return (
                                     <div key={tickMs} className="absolute top-0 flex flex-col items-center pointer-events-none" style={{ left: `${pct}%` }}>
                                         <div className="w-px h-2.5 bg-slate-600" />
-                                        <span className="text-[7px] text-slate-500 mt-0.5 -translate-x-1/2">{formatTime(tickMs)}</span>
+                                        <span className="text-[10px] text-slate-500 mt-0.5 -translate-x-1/2">{formatTime(tickMs)}</span>
                                     </div>
                                 );
                             })}
@@ -1545,7 +1588,7 @@ export default function MacroTimeline() {
                                             style={{ color: m.color }}
                                         >
                                             <Flag className="w-2 h-2 fill-current" />
-                                            <span className="text-[7px] font-bold whitespace-nowrap">{m.name}</span>
+                                            <span className="text-[10px] font-bold whitespace-nowrap">{m.name}</span>
                                         </div>
                                         <button
                                             onClick={e => { e.stopPropagation(); deleteMarker(m.id); }}
@@ -1571,7 +1614,7 @@ export default function MacroTimeline() {
                         {showAudioEngine.hasTrack() && (
                             <div className="flex-shrink-0 flex border-b border-[#262c36] bg-[#0a0c10]">
                                 {/* Colonne de label alignée sur les pistes (56px) */}
-                                <span className="text-[8px] text-slate-500 font-bold uppercase w-14 flex-shrink-0 flex items-center justify-end pr-2 border-r border-[#262c36]">
+                                <span className="text-[11px] text-slate-500 font-bold uppercase w-20 flex-shrink-0 flex items-center justify-end pr-2 border-r border-[#262c36]">
                                     WAVE
                                 </span>
                                 {/* Zone temps : même mapping viewStart/viewEnd que clips/règle */}
@@ -1628,7 +1671,7 @@ export default function MacroTimeline() {
                                     onDoubleClick={(e) => handleTrackDoubleClick(e, track)}
                                 >
                                     {/* Track label */}
-                                    <span className="text-[8px] text-slate-500 font-bold uppercase w-14 flex-shrink-0 flex items-center justify-end pr-2 border-r border-[#262c36]">
+                                    <span className="text-[11px] text-slate-500 font-bold uppercase w-20 flex-shrink-0 flex items-center justify-end pr-2 border-r border-[#262c36]">
                                         {TRACK_LABELS[track]}
                                     </span>
 
@@ -1641,6 +1684,7 @@ export default function MacroTimeline() {
                                             if (right < 0 || left > 100) return null;
 
                                             const isSelected = selectedClipIds.includes(clip.id);
+                                            const tone = clipTone(clip);
                                             return (
                                                 <div
                                                     key={clip.id}
@@ -1654,15 +1698,17 @@ export default function MacroTimeline() {
                                                             setSelectedClipIds([clip.id]);
                                                         }
                                                     }}
-                                                    className={`timeline-clip absolute top-0.5 bottom-0.5 rounded flex items-center px-1.5 text-[8px] font-bold overflow-hidden cursor-grab active:cursor-grabbing group/clip select-none border ${clip.textColor} ${isSelected ? 'ring-1 ring-white/70 border-white/40' : 'border-white/10'}`}
+                                                    className={`timeline-clip absolute top-0.5 bottom-0.5 rounded flex items-center px-1.5 text-[10px] font-bold overflow-hidden cursor-grab active:cursor-grabbing group/clip select-none border ${tone.text} ${isSelected ? 'ring-1 ring-white/70 border-white/40' : 'border-white/10'}`}
                                                     style={{
                                                         left: `${Math.max(0, left)}%`,
                                                         width: `${Math.min(width, 100 - Math.max(0, left))}%`,
                                                     }}
                                                 >
                                                     {/* Colored fill */}
-                                                    <div className={`absolute inset-0 rounded ${clip.color} opacity-20`} />
+                                                    <div className={`absolute inset-0 rounded ${clip.color} ${tone.fill}`} />
                                                     <div className={`absolute left-0 top-0 bottom-0 w-1 rounded-l ${clip.color}`} />
+
+                                                    {clip.spread && <SpreadClipCurve spread={clip.spread} duration={clip.duration} />}
 
                                                     <span className="relative z-10 truncate ml-1">{clip.name}</span>
 
@@ -1685,6 +1731,7 @@ export default function MacroTimeline() {
                                     </div>
                                 </div>
                             ))}
+                            <LightRecTracks msToPct={msToPct} playheadMs={elapsed} />
                             {automationTracks.map(track => {
                                 const isRecTarget = automationRecArmed
                                     && recTargetFixtureId === track.fixtureId
@@ -1698,9 +1745,9 @@ export default function MacroTimeline() {
                                         setArrangementTab('automations');
                                     }}
                                 >
-                                    <span className="text-[8px] text-slate-500 font-bold uppercase w-14 flex-shrink-0 flex items-center gap-1 justify-end pr-2 border-r border-[#262c36]">
+                                    <span className="text-[11px] text-slate-500 font-bold uppercase w-20 flex-shrink-0 flex items-center gap-1 justify-end pr-2 border-r border-[#262c36]">
                                         <span className="h-2 w-2 rounded-full" style={{ background: track.color }} />
-                                        <span className="max-w-[36px] truncate">{track.label.replace(/^Auto\s*/i, '')}</span>
+                                        <span className="max-w-[52px] truncate" title={track.label}>{track.label.replace(/^Auto\s*/i, '')}</span>
                                     </span>
                                     <div
                                         className="flex-1 relative cursor-crosshair"
@@ -1774,7 +1821,7 @@ export default function MacroTimeline() {
                                                         <button
                                                             key={`cluster-${track.id}-${keyframe.id}`}
                                                             onMouseDown={(e) => handleKeyframeMouseDown(e, track.id, keyframe.id)}
-                                                            className="absolute h-4 min-w-4 -translate-x-1/2 -translate-y-1/2 rounded-full border border-black/60 bg-slate-950 px-1 text-[8px] font-black text-white shadow"
+                                                            className="absolute h-4 min-w-4 -translate-x-1/2 -translate-y-1/2 rounded-full border border-black/60 bg-slate-950 px-1 text-[10px] font-black text-white shadow"
                                                             style={{ left: `${pct}%`, top: `${100 - (keyframe.value / 255) * 100}%`, borderColor: track.color }}
                                                             title={`${clusterCount} keyframes proches`}
                                                         >
@@ -1830,8 +1877,8 @@ export default function MacroTimeline() {
                     </div>
 
                     {/* Hints */}
-                    <p className="text-[8px] text-slate-600 mt-1 flex-shrink-0">
-                        Clic règle = playhead · Clic droit = marker · Alt+drag = loop · Double-clic piste = créer clip · Shift+clic = multi-select · Ctrl+C/V = copier · Suppr = effacer · Scroll = zoom · Shift+scroll = pan · Snap = magnétisme grille · Ctrl+drag règle = box-select markers · Shift+clic marker = (dé)sélection · Drag groupe = déplacer · Alt+drag marker = dupliquer · Échap = désélectionner
+                    <p className="text-[10px] text-slate-600 mt-1 h-3 leading-3 truncate whitespace-nowrap flex-shrink-0" title={TIMELINE_HINTS}>
+                        {TIMELINE_HINTS}
                     </p>
                 </div>
 
@@ -1846,7 +1893,7 @@ export default function MacroTimeline() {
                             <button
                                 key={tab.id}
                                 onClick={() => setArrangementTab(tab.id as typeof arrangementTab)}
-                                className={`timeline-tab-${tab.id} h-7 px-2.5 rounded-lg text-[9px] font-black uppercase tracking-wider border transition-all ${
+                                className={`timeline-tab-${tab.id} h-7 px-2.5 rounded-lg text-[10px] font-black uppercase tracking-wider border transition-all ${
                                     arrangementTab === tab.id
                                         ? 'bg-cyan-500/15 border-cyan-500/30 text-cyan-300'
                                         : 'bg-black/20 border-white/5 text-slate-500 hover:text-slate-300'
@@ -1859,13 +1906,13 @@ export default function MacroTimeline() {
                         <div className="w-px h-5 bg-[#262c36] mx-1" />
                         {[
                             { id: 'automations', label: 'Auto' },
-                            { id: 'visualizer', label: '3D' },
+                            { id: 'visualizer', label: 'Visualiseur' },
                         ].map((tab) => (
                             <button
                                 key={tab.id}
                                 onClick={() => setArrangementTab(tab.id as typeof arrangementTab)}
                                 title="Mode d'affichage"
-                                className={`timeline-tab-${tab.id} h-7 px-2 rounded-lg text-[9px] font-black uppercase tracking-wider transition-all ${
+                                className={`timeline-tab-${tab.id} h-7 px-2 rounded-lg text-[10px] font-black uppercase tracking-wider transition-all ${
                                     arrangementTab === tab.id
                                         ? 'text-purple-300 bg-purple-500/10 border border-purple-500/25'
                                         : 'text-slate-600 hover:text-slate-400 border border-transparent'
@@ -1889,14 +1936,14 @@ export default function MacroTimeline() {
                                         <button
                                             key={sub.id}
                                             onClick={() => setBlocsView(sub.id as 'scenes' | 'chasers')}
-                                            className={`flex items-center gap-1.5 h-6 px-2.5 rounded-md text-[9px] font-black uppercase tracking-wider transition-all ${
+                                            className={`flex items-center gap-1.5 h-6 px-2.5 rounded-md text-[10px] font-black uppercase tracking-wider transition-all ${
                                                 blocsView === sub.id
                                                     ? 'bg-cyan-500/15 text-cyan-300 border border-cyan-500/25'
                                                     : 'text-slate-500 hover:text-slate-300 border border-transparent'
                                             }`}
                                         >
                                             {sub.label}
-                                            <span className="text-[7px] opacity-60 normal-case font-bold">{sub.hint}</span>
+                                            <span className="text-[10px] opacity-60 normal-case font-bold">{sub.hint}</span>
                                         </button>
                                     ))}
                                 </div>
@@ -1907,28 +1954,8 @@ export default function MacroTimeline() {
                         )}
                         {arrangementTab === 'cues' && <CueClipPanel />}
                         {arrangementTab === 'visualizer' && (
-                            <div className="flex h-full min-h-[220px] flex-col overflow-hidden rounded-lg border border-purple-500/20 bg-black/30">
-                                <div className="flex h-8 shrink-0 items-center gap-2 border-b border-white/5 px-2">
-                                    <Box className="h-3.5 w-3.5 text-purple-300" />
-                                    <h3 className="min-w-0 flex-1 text-[9px] font-black uppercase tracking-widest text-purple-200">
-                                        Vue 3D Live
-                                    </h3>
-                                    <button
-                                        type="button"
-                                        onClick={() => {
-                                            setProView('visualizer');
-                                            setArrangementTab('blocs');
-                                        }}
-                                        className="flex h-6 items-center gap-1 rounded-md border border-white/10 bg-white/[0.03] px-2 text-[8px] font-black uppercase tracking-wider text-slate-400 transition-colors hover:border-purple-500/35 hover:text-purple-200"
-                                        title="Detacher en grande vue"
-                                    >
-                                        <Maximize2 className="h-3 w-3" />
-                                        Detacher
-                                    </button>
-                                </div>
-                                <div className="min-h-0 flex-1">
-                                    <Visualizer />
-                                </div>
+                            <div className="h-full min-h-[220px]">
+                                <Visualizer fill compact />
                             </div>
                         )}
                         {arrangementTab === 'automations' && (
@@ -1940,7 +1967,7 @@ export default function MacroTimeline() {
                                     <div className="flex-1" />
                                     <button
                                         onClick={createAutomationTrack}
-                                        className="h-6 px-2 rounded bg-emerald-500/15 border border-emerald-500/25 text-emerald-300 text-[9px] font-black uppercase"
+                                        className="h-6 px-2 rounded bg-emerald-500/15 border border-emerald-500/25 text-emerald-300 text-[10px] font-black uppercase"
                                     >
                                         + Track
                                     </button>
@@ -1949,7 +1976,7 @@ export default function MacroTimeline() {
                                 {selectedAutomationTrack && selectedAutomationKeyframe && (
                                     <div className="border border-white/10 rounded-lg bg-black/20 p-2 space-y-2">
                                         <div className="flex items-center gap-2">
-                                            <span className="text-[9px] font-bold text-white flex-1">
+                                            <span className="text-[10px] font-bold text-white flex-1">
                                                 Keyframe {selectedAutomationTrack.label}
                                             </span>
                                             <button
@@ -1963,7 +1990,7 @@ export default function MacroTimeline() {
                                                 <Trash2 className="w-3 h-3" />
                                             </button>
                                         </div>
-                                        <label className="grid grid-cols-[54px_1fr_56px] items-center gap-2 text-[9px] text-slate-400">
+                                        <label className="grid grid-cols-[54px_1fr_56px] items-center gap-2 text-[10px] text-slate-400">
                                             Temps
                                             <input
                                                 type="range"
@@ -1983,7 +2010,7 @@ export default function MacroTimeline() {
                                                 className="bg-[#101218] border border-white/10 rounded px-1 py-0.5 text-slate-200"
                                             />
                                         </label>
-                                        <label className="grid grid-cols-[54px_1fr_44px] items-center gap-2 text-[9px] text-slate-400">
+                                        <label className="grid grid-cols-[54px_1fr_44px] items-center gap-2 text-[10px] text-slate-400">
                                             Valeur
                                             <input
                                                 type="range"
@@ -2001,7 +2028,7 @@ export default function MacroTimeline() {
                                                 className="bg-[#101218] border border-white/10 rounded px-1 py-0.5 text-slate-200"
                                             />
                                         </label>
-                                        <label className="grid grid-cols-[54px_1fr] items-center gap-2 text-[9px] text-slate-400">
+                                        <label className="grid grid-cols-[54px_1fr] items-center gap-2 text-[10px] text-slate-400">
                                             Easing
                                             <select
                                                 value={selectedAutomationKeyframe.easing ?? 'linear'}
@@ -2055,7 +2082,7 @@ export default function MacroTimeline() {
                                                         onChange={(e) => updateAutomationTrack(track.id, { label: e.target.value })}
                                                         className="min-w-0 flex-1 bg-[#101218] border border-white/10 rounded px-2 py-1 text-[10px] text-white"
                                                     />
-                                                    <span className="rounded border border-white/10 px-1.5 py-0.5 text-[8px] font-black text-slate-500">
+                                                    <span className="rounded border border-white/10 px-1.5 py-0.5 text-[10px] font-black text-slate-500">
                                                         {track.keyframes.length} KF
                                                     </span>
                                                     <button
@@ -2063,7 +2090,7 @@ export default function MacroTimeline() {
                                                             e.stopPropagation();
                                                             addKeyframeToTrack(track, snapMs(elapsed));
                                                         }}
-                                                        className="h-6 px-2 rounded bg-white/5 border border-white/10 text-slate-300 hover:text-white text-[9px] font-bold"
+                                                        className="h-6 px-2 rounded bg-white/5 border border-white/10 text-slate-300 hover:text-white text-[10px] font-bold"
                                                     >
                                                         KF
                                                     </button>
@@ -2115,7 +2142,7 @@ export default function MacroTimeline() {
                                                                 title="Couleur"
                                                             />
                                                         </div>
-                                                        <p className="text-[9px] text-slate-500">
+                                                        <p className="text-[10px] text-slate-500">
                                                             {track.keyframes.length} keyframes - double-clic sur la lane pour en ajouter, drag vertical pour la valeur, Shift+drag pour garder le temps.
                                                         </p>
                                                     </>

@@ -1,11 +1,13 @@
 "use client";
 import { useEffect } from "react";
 import useStore from "../store/useStore";
+import { socket } from "../lib/socket";
 
 /**
  * useSmartHotkeys — keyboard shortcuts for Smart mode operator control.
  *
- * Space / b    → toggle blackout
+ * Shift+Space / b → toggle blackout
+ * Space (seul)    → aucune action globale (réservé aux pads focusés et à la page)
  * ArrowRight   → next track in playlist
  * ArrowLeft    → previous track in playlist
  * l            → toggle show lock
@@ -26,15 +28,29 @@ export function useSmartHotkeys() {
   const setSmartEditMode = useStore((s) => s.setSmartEditMode);
 
   useEffect(() => {
+    const toggleBlackout = () => {
+      const next = !blackout;
+      setBlackout(next);
+      socket.emit("smart:blackout", { active: next });
+    };
+
     const handler = (e: KeyboardEvent) => {
       const tag = (e.target as HTMLElement)?.tagName;
       if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return;
 
       switch (e.key) {
-        case " ":
-        case "b": {
+        case " ": {
+          // Espace seul ne coupe plus rien : seul Maj+Espace déclenche le blackout.
+          if (!e.shiftKey) break;
           e.preventDefault();
-          setBlackout(!blackout);
+          toggleBlackout();
+          break;
+        }
+        case "b":
+        case "B": {
+          if (e.ctrlKey || e.metaKey || e.altKey) break;
+          e.preventDefault();
+          toggleBlackout();
           break;
         }
         case "ArrowRight": {

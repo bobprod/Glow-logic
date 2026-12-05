@@ -1,6 +1,8 @@
 import { StateCreator } from 'zustand';
 import type { AutomationTrackContract, Keyframe, MediaClip } from '../../types/show';
 import { isReplayingHistory, pushHistory } from '../history';
+import type { SpreadClipConfig } from '../../lib/spreadClip';
+import type { LightRecClip, LightRecMode, LightRecTrack } from '../../lib/lightRec';
 
 export interface TimelineClip extends Partial<MediaClip> {
   id: string;
@@ -14,8 +16,10 @@ export interface TimelineClip extends Partial<MediaClip> {
   qlcPage?: number;
   qlcWidget?: number;
   dmxCommands?: Array<{ universe: number; channel: number; value: number }>;
-  sourceType?: 'pad' | 'scene' | 'cue' | 'chaser' | 'media' | 'manual';
+  sourceType?: 'pad' | 'scene' | 'cue' | 'chaser' | 'media' | 'manual' | 'spread';
   sourceId?: string;
+  /** Clip « vague » : configuration recalculée à chaque image (pas de valeurs DMX figées). */
+  spread?: SpreadClipConfig;
   /** Masking A2: absolute DMX channels (1..512) enabled for this clip. undefined = all channels, [] = none. */
   enabledChannels?: number[];
   /** Crossfade A3: fade duration in seconds applied when the clip triggers its DMX. undefined/0 = instant. */
@@ -72,6 +76,9 @@ export interface AutomationTrackMeta {
 export type AutomationKeyframeInput = Pick<AutomationKeyframe, 'timeMs' | 'value'> &
   Partial<Pick<AutomationKeyframe, 'id' | 'easing'>>;
 
+export type TimelineCommandType = 'addAutomationTrack' | 'loadAudio' | 'removeAudio';
+export interface TimelineCommand { type: TimelineCommandType; }
+
 export interface TimelineSlice {
   clips: TimelineClip[];
   markers: CueMarker[];
@@ -83,7 +90,16 @@ export interface TimelineSlice {
   duration: number;
   zoom: number; // facteur zoom (1 = vue complète)
   viewStart: number; // ms visible début
-  trackSequences: Record<string, { clips: TimelineClip[], markers: CueMarker[], automationTracks?: AutomationTrack[], duration: number }>;
+  trackSequences: Record<string, { clips: TimelineClip[], markers: CueMarker[], automationTracks?: AutomationTrack[], duration: number, lightRecTracks?: LightRecTrack[], lightRecClips?: LightRecClip[] }>;
+  /** Light REC : pistes (une par projecteur ou groupe) et clips REC. Voir lib/lightRec.ts. */
+  lightRecTracks: LightRecTrack[];
+  lightRecClips: LightRecClip[];
+  addLightRecTrack: (track: LightRecTrack) => void;
+  removeLightRecTrack: (trackId: string) => void;
+  setLightRecTrackMode: (trackId: string, mode: LightRecMode) => void;
+  addLightRecClip: (clip: LightRecClip) => void;
+  updateLightRecClip: (clipId: string, updates: Partial<LightRecClip>) => void;
+  deleteLightRecClips: (clipIds: string[]) => void;
   /**
    * Inter-morceau marker clipboard (B5). Stores raw copies of the selected markers
    * (absolute time at copy moment). The relative-offset / playhead positioning transform
@@ -93,6 +109,17 @@ export interface TimelineSlice {
    * Transient de session: non persisté (voir partialize côté store si persist actif).
    */
   markerClipboard: CueMarker[];
+  /** Bouton FOLLOW (partagé entre la barre du haut et la timeline). */
+  timelineFollowPlayhead: boolean;
+  /** Nom de la piste audio maître chargée (null = aucune). Écrit par MacroTimeline. */
+  timelineAudioName: string | null;
+  /** Commande émise par la barre du haut, exécutée puis effacée par MacroTimeline. */
+  timelineCommand: TimelineCommand | null;
+
+  setTimelineFollowPlayhead: (follow: boolean) => void;
+  setTimelineAudioName: (name: string | null) => void;
+  requestTimelineCommand: (type: TimelineCommandType) => void;
+  clearTimelineCommand: () => void;
 
   addClip: (clip: TimelineClip) => void;
   updateClip: (id: string, updates: Partial<TimelineClip>) => void;
@@ -137,6 +164,14 @@ export const createTimelineSlice: StateCreator<TimelineSlice, [], [], TimelineSl
   viewStart: 0,
   trackSequences: {},
   markerClipboard: [],
+  timelineFollowPlayhead: true,
+  timelineAudioName: null,
+  timelineCommand: null,
+
+  setTimelineFollowPlayhead: (follow) => set({ timelineFollowPlayhead: follow }),
+  setTimelineAudioName: (name) => set({ timelineAudioName: name }),
+  requestTimelineCommand: (type) => set({ timelineCommand: { type } }),
+  clearTimelineCommand: () => set({ timelineCommand: null }),
 
   addClip: (clip) => {
     const before = get().clips;
@@ -519,10 +554,35 @@ export const createTimelineSlice: StateCreator<TimelineSlice, [], [], TimelineSl
   setZoom: (zoom) => set({ zoom }),
   setViewStart: (ms) => set({ viewStart: ms }),
 
+  lightRecTracks: [],
+  lightRecClips: [],
+  addLightRecTrack: (track) => set((s) => ({ lightRecTracks: [...s.lightRecTracks, track] })),
+  removeLightRecTrack: (trackId) => set((s) => ({
+    lightRecTracks: s.lightRecTracks.filter((t) => t.id !== trackId),
+    lightRecClips: s.lightRecClips.filter((c) => c.trackId !== trackId),
+  })),
+  setLightRecTrackMode: (trackId, mode) => set((s) => ({
+    lightRecTracks: s.lightRecTracks.map((t) => (t.id === trackId ? { ...t, mode } : t)),
+  })),
+  addLightRecClip: (clip) => set((s) => ({ lightRecClips: [...s.lightRecClips, clip] })),
+  updateLightRecClip: (clipId, updates) => set((s) => ({
+    lightRecClips: s.lightRecClips.map((c) => (c.id === clipId ? { ...c, ...updates } : c)),
+  })),
+  deleteLightRecClips: (clipIds) => set((s) => ({
+    lightRecClips: s.lightRecClips.filter((c) => !clipIds.includes(c.id)),
+  })),
+
   saveActiveTimeline: (trackId) => set((s) => ({
     trackSequences: {
       ...s.trackSequences,
-      [trackId]: { clips: s.clips, markers: s.markers, automationTracks: s.automationTracks, duration: s.duration }
+      [trackId]: {
+        clips: s.clips,
+        markers: s.markers,
+        automationTracks: s.automationTracks,
+        duration: s.duration,
+        lightRecTracks: s.lightRecTracks,
+        lightRecClips: s.lightRecClips,
+      }
     }
   })),
 
@@ -534,10 +594,12 @@ export const createTimelineSlice: StateCreator<TimelineSlice, [], [], TimelineSl
         markers: saved.markers,
         automationTracks: saved.automationTracks ?? [],
         duration: saved.duration,
+        lightRecTracks: saved.lightRecTracks ?? [],
+        lightRecClips: saved.lightRecClips ?? [],
       };
     } else {
       // Initialize fresh timeline
-      return { clips: [], markers: [], automationTracks: [], duration: 3 * 60 * 1000 };
+      return { clips: [], markers: [], automationTracks: [], duration: 3 * 60 * 1000, lightRecTracks: [], lightRecClips: [] };
     }
   }),
 });

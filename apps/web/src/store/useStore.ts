@@ -19,6 +19,7 @@ import { createTimelineSlice, TimelineSlice } from "./slices/timelineSlice";
 import { createToastSlice, ToastSlice } from "./slices/toastSlice";
 import { createShowPlayerSlice, migrateGroupState, ShowPlayerSlice } from "./slices/showPlayerSlice";
 import { createOscillatorSlice, OscillatorSlice } from "./slices/oscillatorSlice";
+import { createEffectLayerSlice, EffectLayerSlice } from "./slices/effectLayerSlice";
 import { createPixelMapSlice, PixelMapSlice } from "./slices/pixelMapSlice";
 
 type StoreState = UISlice &
@@ -30,6 +31,7 @@ type StoreState = UISlice &
   ToastSlice &
   ShowPlayerSlice &
   OscillatorSlice &
+  EffectLayerSlice &
   PixelMapSlice;
 
 // Persistance différée : le store est sérialisé en entier à chaque modification, ce qui devient
@@ -86,6 +88,7 @@ const useStore = create<StoreState>()(
       ...createToastSlice(set, get, api),
       ...createShowPlayerSlice(set, get, api),
       ...createOscillatorSlice(set, get, api),
+      ...createEffectLayerSlice(set, get, api),
       ...createPixelMapSlice(set, get, api),
     }),
     {
@@ -149,6 +152,8 @@ const useStore = create<StoreState>()(
         resolumeClip: state.resolumeClip,
         resolumeOpacity: state.resolumeOpacity,
         oscillators: state.oscillators,
+        effectLayers: state.effectLayers,
+        groupMaxIntensity: state.groupMaxIntensity,
         pixelMap: state.pixelMap,
       }),
       onRehydrateStorage: () => (rehydratedState) => {
@@ -160,7 +165,7 @@ const useStore = create<StoreState>()(
         if (persistedSidebarPanel === 'scenes') {
           rehydratedState.smartSidebarPanel = 'widgets';
         }
-        if (!['widgets', 'inspector', 'library', 'aiInspector', 'aiLight'].includes(String(persistedSidebarPanel))) {
+        if (!['widgets', 'inspector', 'aiInspector', 'aiLight'].includes(String(persistedSidebarPanel))) {
           rehydratedState.smartSidebarPanel = 'widgets';
         }
         rehydratedState.openTool = null;

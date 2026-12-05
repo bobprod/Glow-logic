@@ -15,7 +15,6 @@ import {
   FileUp,
   GripVertical,
   LayoutGrid,
-  Library,
   Music2,
   Package,
   Search,
@@ -31,6 +30,7 @@ import { DEFAULT_WIDGETS, type SmartWidgetType } from "../../store/slices/smartM
 import OrchestratorController from "../OrchestratorController";
 import AiInspectorPanel from "./AiInspectorPanel";
 import FixtureInspectorPanel from "./FixtureInspectorPanel";
+import SelectionPanel from "./SelectionPanel";
 import GroupInspectorPanel from "./GroupInspectorPanel";
 
 type LibraryKind = "fixture_profile" | "look_preset" | "show_template" | "venue_template";
@@ -156,23 +156,29 @@ export default function SmartSidebar() {
     smartSidebarPanel,
     setSmartSidebarPanel,
     selectedFixtureId,
+    selectedFixtureIds,
     selectFixture,
     selectedStageGroup,
     setSelectedStageGroup,
     fixtures,
     dmxGroups,
+    aiInspectorLogs,
   } = useStore();
   const selectedFixture = fixtures.find((fixture) => String(fixture.nodeId) === selectedFixtureId || String(fixture.id) === selectedFixtureId);
   const selectedGroup = dmxGroups.find((group) => group.id === selectedStageGroup || group.name === selectedStageGroup);
+  // Les deux panneaux (projecteur, journal IA) vivent sous un seul onglet « Inspecteur ».
+  // La Bibliothèque a son foyer unique dans Design > Patch (PatchPanel).
+  const inspectorGroupActive = smartSidebarPanel === "inspector" || smartSidebarPanel === "aiInspector";
+  const warningCount = aiInspectorLogs.filter((log) => log.type === "warn").length;
+  const inspectorTabs = [
+    { id: "inspector" as const, label: "Projecteur" },
+    { id: "aiInspector" as const, label: warningCount > 0 ? `Journal (${warningCount})` : "Journal" },
+  ];
   const panelTitle = smartSidebarPanel === "widgets"
     ? "Widgets"
-    : smartSidebarPanel === "library"
-      ? "Bibliotheque"
-      : smartSidebarPanel === "aiInspector"
-        ? "AI Inspector"
-        : smartSidebarPanel === "aiLight"
-          ? "IA Lumiere"
-          : "Inspecteur";
+    : smartSidebarPanel === "aiLight"
+      ? "IA Lumiere"
+      : "Inspecteur";
 
   const closeInspector = React.useCallback(() => {
     selectFixture(null);
@@ -196,14 +202,8 @@ export default function SmartSidebar() {
           <RailButton active={smartSidebarPanel === "widgets"} title="Widgets" onClick={() => setSmartSidebarPanel("widgets")}>
             <SlidersHorizontal className="h-4 w-4" />
           </RailButton>
-          <RailButton active={smartSidebarPanel === "inspector"} title="Inspecteur" onClick={() => setSmartSidebarPanel("inspector")}>
+          <RailButton active={inspectorGroupActive} title="Inspecteur (projecteur, journal IA)" onClick={() => setSmartSidebarPanel("inspector")}>
             <Activity className="h-4 w-4" />
-          </RailButton>
-          <RailButton active={smartSidebarPanel === "library"} title="Bibliotheque" onClick={() => setSmartSidebarPanel("library")}>
-            <Library className="h-4 w-4" />
-          </RailButton>
-          <RailButton active={smartSidebarPanel === "aiInspector"} title="AI Inspector" onClick={() => setSmartSidebarPanel("aiInspector")}>
-            <Terminal className="h-4 w-4" />
           </RailButton>
           <RailButton active={smartSidebarPanel === "aiLight"} title="IA Lumiere" onClick={() => setSmartSidebarPanel("aiLight")}>
             <Wand2 className="h-4 w-4" />
@@ -221,10 +221,30 @@ export default function SmartSidebar() {
           </div>
 
           <div className="min-h-0 flex-1 overflow-y-auto p-3 custom-scrollbar">
+            {inspectorGroupActive && (
+              <div role="tablist" aria-label="Inspecteur" className="mb-3 flex gap-1 rounded-lg border border-white/5 bg-black/25 p-1">
+                {inspectorTabs.map((tab) => {
+                  const active = smartSidebarPanel === tab.id;
+                  return (
+                    <button
+                      key={tab.id}
+                      type="button"
+                      role="tab"
+                      aria-selected={active}
+                      title={tab.label}
+                      onClick={() => setSmartSidebarPanel(tab.id)}
+                      className={`min-w-0 flex-auto whitespace-nowrap rounded-md px-1 py-1.5 text-[10px] font-bold uppercase tracking-normal transition-colors ${
+                        active ? "bg-cyan-400/15 text-cyan-200" : "text-slate-500 hover:bg-white/5 hover:text-white"
+                      }`}
+                    >
+                      {tab.label}
+                    </button>
+                  );
+                })}
+              </div>
+            )}
             {smartSidebarPanel === "widgets" ? (
               <WidgetToolboxPanel />
-            ) : smartSidebarPanel === "library" ? (
-              <SmartLibraryPanel buildMode={appMode === "creator"} />
             ) : smartSidebarPanel === "aiInspector" ? (
               <AiInspectorPanel />
             ) : smartSidebarPanel === "aiLight" ? (
@@ -234,16 +254,21 @@ export default function SmartSidebar() {
                 <InspectorHeader title={selectedGroup?.name || selectedStageGroup} onBack={closeInspector} />
                 <GroupInspectorPanel groupName={selectedStageGroup} />
               </div>
+            ) : selectedFixtureIds.length >= 2 ? (
+              <div className="space-y-3">
+                <InspectorHeader title="Sélection" onBack={closeInspector} />
+                <SelectionPanel fixtureIds={selectedFixtureIds.map(String)} />
+              </div>
             ) : selectedFixtureId ? (
               <div className="space-y-3">
                 <InspectorHeader title={selectedFixture?.name || "Projecteur"} onBack={closeInspector} />
                 <FixtureInspectorPanel fixtureId={selectedFixtureId} layout="sidebar" />
               </div>
             ) : (
-              <div className="flex h-full min-h-[220px] flex-col items-center justify-center rounded-xl border border-amber-500/15 bg-amber-500/[0.04] px-4 text-center">
-                <p className="text-xs font-black uppercase tracking-widest text-white">Inspecteur</p>
-                <p className="mt-2 text-[11px] font-semibold leading-relaxed text-slate-400">
-                  Selectionnez un projecteur, un groupe ou un element de bibliotheque.
+              <div className="flex min-h-[160px] flex-col items-center justify-center gap-3 rounded-xl border border-amber-500/15 bg-amber-500/[0.04] px-4 py-5 text-center">
+                <p className="text-xs font-black uppercase tracking-widest text-white">Aucun projecteur sélectionné</p>
+                <p className="text-[11px] font-semibold leading-relaxed text-slate-400">
+                  Cliquez un projecteur ou un groupe dans le plan pour voir ses réglages.
                 </p>
               </div>
             )}
@@ -425,7 +450,8 @@ function WidgetToolboxPanel() {
   );
 }
 
-function SmartLibraryPanel({ buildMode }: { buildMode: boolean }) {
+// Exporté : monté dans Design > Patch (PatchPanel), foyer unique de la bibliothèque.
+export function SmartLibraryPanel({ buildMode }: { buildMode: boolean }) {
   const {
     smartPads,
     addSmartPad,

@@ -5,6 +5,7 @@ import { dmxEngine } from "@/lib/dmxEngine";
 import { API_BASE } from "@/lib/config";
 import { socket } from "@/lib/socket";
 import useStore from "@/store/useStore";
+// (phase 0) pads SMART lus ici pour afficher la bibliothèque complète
 import { EasingType } from "@/lib/DmxFader";
 import type { TimelineClip } from "@/store/slices/timelineSlice";
 import { clipToPad } from "@/lib/sceneBridge";
@@ -84,6 +85,7 @@ export default function SceneClipPanel({
   selectedClipIds?: string[];
 } = {}) {
   const { addToast, addSmartPad, addClip, clips } = useStore();
+  const smartPads = useStore((s) => s.smartPads);
   // Acces tolerant aux actions clip (ajoutees par l'agent timelineSlice).
   const setClipMask = useStore((s) => (s as unknown as ClipActions).setClipMask);
   const setClipFade = useStore((s) => (s as unknown as ClipActions).setClipFade);
@@ -313,8 +315,11 @@ export default function SceneClipPanel({
           <Sliders className="w-4 h-4 text-cyan-400" />
           SCÈNES
         </h3>
-        <span className="text-[10px] text-slate-500 font-mono bg-slate-800/50 px-2 py-1 rounded">
-          {scenes.length} scènes · {currentValues.length} canaux actifs
+        <span
+          className="text-[10px] text-slate-500 font-mono bg-slate-800/50 px-2 py-1 rounded"
+          title="Scènes enregistrées (base), pads SMART (utilisés par la timeline) et canaux DMX actifs en direct"
+        >
+          {scenes.length} enregistrée{scenes.length > 1 ? "s" : ""} · {smartPads.length} pad{smartPads.length > 1 ? "s" : ""} · {currentValues.length} canal{currentValues.length > 1 ? "ux" : ""} DMX
         </span>
       </div>
 
@@ -539,7 +544,7 @@ export default function SceneClipPanel({
       )}
 
       <div className="flex-1 overflow-y-auto space-y-2 custom-scrollbar">
-        {scenes.length === 0 && (
+        {scenes.length === 0 && smartPads.length === 0 && (
           <div className="text-center py-8">
             <FolderOpen className="w-8 h-8 text-slate-600 mx-auto mb-2" />
             <p className="text-slate-500 text-xs">Aucune scène sauvegardée</p>
@@ -586,6 +591,29 @@ export default function SceneClipPanel({
             </div>
           </div>
         ))}
+
+        {smartPads.length > 0 && (
+          <div className="pt-3">
+            <p className="text-[10px] font-black uppercase tracking-widest text-slate-500 mb-2">
+              Pads SMART ({smartPads.length})
+            </p>
+            <p className="text-[10px] text-slate-600 mb-2">
+              Utilisés par la timeline. Pour les envoyer, utilise le bouton « Pads → Arrangement » ou le panneau des pads.
+            </p>
+            <ul className="space-y-1.5">
+              {smartPads.map(pad => (
+                <li
+                  key={pad.id}
+                  className="bg-[#0a0c10] rounded-xl px-3 py-2 border border-white/5 flex items-center gap-3"
+                >
+                  <span className={`w-3 h-3 rounded-full shrink-0 ${pad.color}`} aria-hidden="true" />
+                  <span className="text-xs font-bold text-white truncate flex-1">{pad.name}</span>
+                  <span className="text-[10px] text-slate-600 font-mono">P{pad.page ?? 1}</span>
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
       </div>
     </div>
   );

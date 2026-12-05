@@ -63,7 +63,7 @@ const DEFAULT_PADS: SmartPad[] = [
 export const DEFAULT_WIDGETS: SmartWidget[] = [
     { id: 'scenePads', label: 'Scenes Live', order: 0, collapsed: false, visible: true },
     { id: 'groupStrips', label: 'Groupes DMX (6 ch)', order: 1, collapsed: false, visible: true },
-    { id: 'stagePlan', label: 'Visualiseur 3D / 2D', order: 1, collapsed: false, visible: true },
+    { id: 'stagePlan', label: 'Plan de feu', order: 1, collapsed: false, visible: true },
     { id: 'zoneControls', label: 'Contrôles de Zone', order: 2, collapsed: false, visible: true },
     { id: 'vjDeck', label: 'VJ / Mapping / Resolume', order: 4, collapsed: false, visible: true },
     { id: 'miniPlaylist', label: 'Mini Playlist', order: 5, collapsed: true, visible: true },

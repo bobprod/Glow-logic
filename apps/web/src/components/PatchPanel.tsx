@@ -11,6 +11,7 @@ import { dmxEngine } from '../lib/dmxEngine';
 import FixtureProfileBuilder from './ui/FixtureProfileBuilder';
 import PatchEditor from './smart/PatchEditor';
 import AutoAddressDialog from './ui/AutoAddressDialog';
+import { SmartLibraryPanel } from './smart/SmartSidebar';
 import { pushHistory } from '../store/history';
 import type { AutoAddressItem, AutoAddressResult } from '../lib/autoAddress';
 
@@ -507,6 +508,7 @@ export default function PatchPanel() {
     addSmartPad,
     currentProjectName,
     showLock,
+    appMode,
   } = useStore();
 
   // Helper to find next free contiguous address block in a universe
@@ -533,7 +535,7 @@ export default function PatchPanel() {
     return 1;
   };
 
-  const [activeTab, setActiveTab] = useState<'assistant' | 'patch' | 'scan' | 'layout'>('patch');
+  const [activeTab, setActiveTab] = useState<'assistant' | 'patch' | 'scan' | 'layout' | 'library'>('patch');
   const [libraryFixtures, setLibraryFixtures] = useState<LibraryFixture[]>([]);
   const [fixtureGroups, setFixtureGroups] = useState<FixtureGroup[]>([]);
   const [savedVenueProfiles, setSavedVenueProfiles] = useState<SavedVenueProfile[]>([]);
@@ -1155,6 +1157,16 @@ export default function PatchPanel() {
           PLAN DE FEU
         </button>
         <button
+          onClick={() => setActiveTab('library')}
+          className={`flex items-center gap-2 px-4 py-3 text-xs font-bold border-b-2 transition-all -mb-px ${
+            activeTab === 'library'
+              ? 'border-cyan-400 text-cyan-400'
+              : 'border-transparent text-slate-500 hover:text-slate-300'
+          }`}
+        >
+          Bibliothèque
+        </button>
+        <button
           onClick={() => setActiveTab('scan')}
           className={`flex items-center gap-2 px-4 py-3 text-xs font-bold border-b-2 transition-all -mb-px ${
             activeTab === 'scan'
@@ -1492,6 +1504,10 @@ export default function PatchPanel() {
               })()}
             </div>
           </div>
+        </div>
+      ) : activeTab === 'library' ? (
+        <div className="flex-1 overflow-y-auto p-4 custom-scrollbar">
+          <SmartLibraryPanel buildMode={appMode === 'creator'} />
         </div>
       ) : activeTab === 'scan' ? (
         <div className="flex-1 overflow-y-auto relative">

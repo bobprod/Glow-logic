@@ -2,6 +2,7 @@ import { socket } from './socket';
 import { dmxForFader, EasingType } from './DmxFader';
 import { effectEngine, EffectConfig } from './EffectEngine';
 import { DmxOfflineQueue, type DmxOfflineQueueStatus } from './dmxOfflineQueue';
+import { setDmxChannel } from './dmxLiveStore';
 
 type ChannelMap = Map<number, number>;
 type DmxSource = 'manual' | 'timeline' | 'background';
@@ -95,6 +96,8 @@ class DmxEngine {
 
         if (!this.frames.has(universe)) this.frames.set(universe, new Map());
         this.frames.get(universe)!.set(channel, Math.round(Math.max(0, Math.min(255, value))));
+        // Écriture optimiste : l'écran montre l'effet tout de suite, sans attendre le serveur.
+        setDmxChannel(universe, channel, this.frames.get(universe)!.get(channel)!);
         if (!this.forceNext.has(universe)) this.forceNext.set(universe, new Set());
         this.forceNext.get(universe)!.add(channel);
 
