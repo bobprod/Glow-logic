@@ -43,7 +43,6 @@ const LivePerformanceView = lazy(() => import("./smart/LivePerformanceView"));
 const LooksBoard = lazy(() => import("./smart/LooksBoard"));
 const PatchPanel = lazy(() => import("./PatchPanel"));
 const OrchestratorController = lazy(() => import("./OrchestratorController"));
-import EffectsArmingControl from "./smart/EffectsArmingControl";
 
 // Custom node types
 const nodeTypes = {
@@ -611,7 +610,6 @@ export default function AppShell({ routeMode }: AppShellProps = {}) {
 
               {/* Bas du rail : armement des effets (laser/pyro/fumigène) + Suivant */}
               <div className="mt-auto flex flex-col gap-1.5">
-                <EffectsArmingControl />
                 {/* Bouton Suivant → (masqué sur sequence/advanced) */}
                 {nextStep && (
                   <button

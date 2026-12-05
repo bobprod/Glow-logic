@@ -122,6 +122,11 @@ export function normalizeProjectState(
     groupLevels: migratedGroups.groupLevels,
     groupMutes: migratedGroups.groupMutes,
     groupColors: migratedGroups.groupColors,
+    // Couches d'effets, plafonds IA et pistes Light REC : absents des anciens fichiers -> vides.
+    effectLayers: asArray(input?.effectLayers),
+    groupMaxIntensity: asRecord<number>(input?.groupMaxIntensity),
+    lightRecTracks: asArray(input?.lightRecTracks),
+    lightRecClips: asArray(input?.lightRecClips),
     showLock: Boolean(input?.showLock ?? fallback.showLock ?? false),
     laserArmed: Boolean(input?.laserArmed ?? fallback.laserArmed ?? false),
     pyroArmed: Boolean(input?.pyroArmed ?? fallback.pyroArmed ?? false),
