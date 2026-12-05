@@ -5,6 +5,7 @@ import LightRecTracks from './timeline/LightRecTracks';
 import { useLightRecPlayback } from './timeline/useLightRecPlayback';
 import Visualizer from './smart/Visualizer';
 import React, { useState, useEffect, useRef, useCallback } from 'react';
+import { createPortal } from 'react-dom';
 import { Play, Pause, SkipBack, SkipForward, Trash2, X, ZoomIn, ZoomOut, Flag, Plus, SlidersHorizontal, GripHorizontal, Magnet, Music, Crosshair, ChevronDown, ChevronRight, MoreHorizontal } from 'lucide-react';
 import { socket } from '../lib/socket';
 import { dmxEngine } from '../lib/dmxEngine';
@@ -17,6 +18,9 @@ import WaveformView from './timeline/WaveformView';
 import SceneClipPanel from './timeline/SceneClipPanel';
 import CueClipPanel from './timeline/CueClipPanel';
 import ChaserTrackPanel from './timeline/ChaserTrackPanel';
+import LooksPalette, { LOOK_DRAG_MIME } from './timeline/LooksPalette';
+import { runGrouped } from '../store/history';
+import type { SmartPad } from '../store/useStore';
 import type { AiInspectorLogType } from '../store/slices/uiSlice';
 import TimelineToolsGroup from './topbar/TimelineToolsGroup';
 
@@ -235,7 +239,17 @@ function resolveType(fixtures: any[] | undefined, universe: number, channel: num
 }
 
 // ─── Main Component ───────────────────────────────────────────
-export default function MacroTimeline() {
+export interface MacroTimelineProps {
+    /**
+     * dock   : bandeau bas de hauteur réglable (défaut, mode Perform).
+     * fill   : occupe tout `portalTarget` (étape Séquencer du mode Design).
+     * hidden : le moteur de lecture tourne, mais rien n'est affiché.
+     */
+    placement?: 'dock' | 'fill' | 'hidden';
+    portalTarget?: HTMLElement | null;
+}
+
+export default function MacroTimeline({ placement = 'dock', portalTarget = null }: MacroTimelineProps = {}) {
     const {
         isTimelineVisible,
         clips, duration, zoom,
@@ -339,13 +353,9 @@ export default function MacroTimeline() {
     // Modals
     const [newClipPending, setNewClipPending] = useState<{ track: TimelineTrackId; startTime: number } | null>(null);
     const [newMarkerPending, setNewMarkerPending] = useState<number | null>(null);
-    // Onglets regroupés : "blocs" = blocs réutilisables (scènes statiques +
-    // chasers animés, même famille) ; "cues" = structure/séquence du show
-    // (niveau différent, gardé à part) ; automations/visualizer = modes d'affichage.
-    const [arrangementTab, setArrangementTab] = useState<'blocs' | 'cues' | 'automations' | 'visualizer'>('blocs');
-    // Sous-vue de l'onglet "Blocs" : un seul panneau à la fois (Scènes OU Chasers)
-    // pour éviter un scroll trop chargé.
-    const [blocsView, setBlocsView] = useState<'scenes' | 'chasers'>('scenes');
+    // Panneau d'outils : looks / chasers / cues = ce qu'on pose sur la timeline ;
+    // automations / visualizer = modes d'affichage.
+    const [arrangementTab, setArrangementTab] = useState<'looks' | 'chasers' | 'cues' | 'automations' | 'visualizer'>('looks');
 
     // Refs
     const tracksBodyRef = useRef<HTMLDivElement>(null); // zone tracks (sans labels)
@@ -401,7 +411,7 @@ export default function MacroTimeline() {
         const observer = new ResizeObserver(updateWidth);
         observer.observe(element);
         return () => observer.disconnect();
-    }, [timelineHeight]);
+    }, [timelineHeight, placement, portalTarget]);
 
     const selectedAutomationTrack = automationTracks.find(track => track.id === selectedAutomationTrackId)
         ?? (selectedKeyframe ? automationTracks.find(track => track.id === selectedKeyframe.trackId) : null)
@@ -946,8 +956,37 @@ export default function MacroTimeline() {
 
     const handleTrackDragOver = (e: React.DragEvent) => { e.preventDefault(); e.dataTransfer.dropEffect = 'move'; };
 
+    // Pose un look (pad enregistré) comme clip. Sans `startTime`, à la suite du dernier clip.
+    const addLookClip = (pad: SmartPad, startTime?: number, trackId: TimelineTrackId = 'lights') => {
+        const LOOK_CLIP_MS = 8000;
+        const endOfClips = clips.reduce((max, clip) => Math.max(max, clip.startTime + clip.duration), 0);
+        const start = Math.max(0, startTime ?? endOfClips);
+        if (start + LOOK_CLIP_MS > duration) setDuration(start + LOOK_CLIP_MS + 10000);
+        addClip({
+            id: `look-${pad.id}-${Date.now()}`,
+            track: trackId,
+            name: pad.name.toUpperCase(),
+            startTime: start,
+            duration: LOOK_CLIP_MS,
+            color: pad.color,
+            textColor: pad.textColor,
+            qlcPage: pad.qlcPage,
+            qlcWidget: pad.qlcWidget,
+        });
+    };
+
     const handleTrackDrop = (e: React.DragEvent, trackId: TimelineTrackId) => {
         e.preventDefault();
+        // Un look glissé depuis la palette : on le pose là où la souris est relâchée.
+        const lookId = e.dataTransfer.getData(LOOK_DRAG_MIME);
+        if (lookId) {
+            const pad = smartPads.find((candidate) => String(candidate.id) === lookId);
+            if (pad && tracksBodyRef.current) {
+                const rect = tracksBodyRef.current.getBoundingClientRect();
+                addLookClip(pad, snapMs(Math.max(0, pxToMs(e.clientX - rect.left, rect.width))), trackId);
+            }
+            return;
+        }
         if (!draggedClipId || !tracksBodyRef.current) return;
         const clip = clips.find(c => c.id === draggedClipId);
         if (!clip) return;
@@ -1158,15 +1197,13 @@ export default function MacroTimeline() {
             return;
         }
 
-        if ((clips.length > 0 || markers.length > 0) && !window.confirm('Remplacer la timeline actuelle par un arrangement base sur les pads ?')) {
-            return;
-        }
-
+        // Pas de fenêtre de confirmation : tout est regroupé en UNE action annulable (Ctrl+Z).
+        const clipDuration = 30000;
+        const totalDuration = Math.max(180000, smartPads.length * clipDuration);
+        runGrouped('Pads → arrangement', () => {
         clips.forEach((clip) => deleteClip(clip.id));
         markers.forEach((marker) => deleteMarker(marker.id));
 
-        const clipDuration = 30000;
-        const totalDuration = Math.max(180000, smartPads.length * clipDuration);
         setDuration(totalDuration);
         setElapsed(0);
         setIsPlaying(false);
@@ -1194,15 +1231,16 @@ export default function MacroTimeline() {
         ].forEach((marker, index) => {
             addMarker({ id: `session-mkr-${Date.now()}-${index}`, ...marker });
         });
+        });
 
         socket.emit('timeline_log', {
             type: 'sys',
-            text: `[Session] ${smartPads.length} pads convertis en arrangement.`,
+            text: `[Session] ${smartPads.length} looks convertis en arrangement.`,
         });
         addToast?.({
             type: 'success',
-            message: 'Arrangement genere',
-            detail: `${smartPads.length} clips crees depuis les pads session.`,
+            message: 'Arrangement généré',
+            detail: `${smartPads.length} clips créés depuis les looks. Ctrl+Z pour annuler.`,
         });
     };
 
@@ -1223,7 +1261,12 @@ export default function MacroTimeline() {
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [timelineCommand]);
 
-    if (!isTimelineVisible) return null;
+    // Le moteur (hooks ci-dessus) tourne toujours. À l'étape Séquencer la timeline est l'outil
+    // de l'étape : elle s'affiche même si l'interrupteur du bandeau était coupé.
+    const isFill = placement === 'fill';
+    if (placement === 'hidden') return null;
+    if (isFill && !portalTarget) return null;
+    if (!isFill && !isTimelineVisible) return null;
 
     const closeTimelineMenu = () => setIsTimelineMenuOpen(false);
 
@@ -1231,7 +1274,7 @@ export default function MacroTimeline() {
     const loopStartPct = loopStart !== null ? msToPct(loopStart) : null;
     const loopEndPct = loopEnd !== null ? msToPct(loopEnd) : null;
 
-    return (
+    const timelineContent = (
         <>
             {newClipPending && (
                 <NewClipModal
@@ -1308,7 +1351,8 @@ export default function MacroTimeline() {
                     </div>
                 );
             })()}
-            {/* ── Drag Handle ── */}
+            {/* ── Drag Handle (bandeau bas seulement) ── */}
+            {!isFill && (
             <div
                 className={`relative h-1.5 bg-[#12141A] border-t border-slate-700 cursor-ns-resize flex items-center justify-center group/handle z-40 shrink-0 ${isResizingPanel ? 'bg-cyan-500/10' : 'hover:bg-cyan-500/5'}`}
                 onMouseDown={handlePanelResizeStart}
@@ -1316,8 +1360,12 @@ export default function MacroTimeline() {
             >
                 <GripHorizontal className={`w-5 h-3 transition-colors ${isResizingPanel ? 'text-cyan-400' : 'text-slate-600 group-hover/handle:text-cyan-400'}`} />
             </div>
+            )}
 
-            <div className="macro-timeline-container relative bg-[#12141A] border-t border-slate-800 z-40 flex shadow-[0_-10px_40px_rgba(0,0,0,0.5)] shrink-0 select-none" style={{ height: timelineHeight }}>
+            <div
+                className={`macro-timeline-container relative bg-[#12141A] border-t border-slate-800 z-40 flex shadow-[0_-10px_40px_rgba(0,0,0,0.5)] select-none ${isFill ? 'flex-1 min-h-0' : 'shrink-0'}`}
+                style={isFill ? undefined : { height: timelineHeight }}
+            >
 
                 {/* ===== Timeline Panel ===== */}
                 <div className="flex-1 flex flex-col border-r border-[#262c36] p-2 overflow-hidden">
@@ -1883,11 +1931,12 @@ export default function MacroTimeline() {
                 </div>
 
                 {/* ===== Arrangement Tools ===== */}
-                <div className="w-[420px] flex flex-col p-2.5 bg-[#12141A]">
+                <div className={`${isFill ? 'w-[520px]' : 'w-[420px]'} shrink-0 flex flex-col p-2.5 bg-[#12141A]`}>
                     <div className="flex items-center gap-1 border-b border-[#262c36] pb-1.5 mb-2">
-                        {/* Contenu : blocs réutilisables (scènes+chasers) puis la séquence du show */}
+                        {/* Une seule rangée : ce qu'on pose sur la timeline (Looks, Chasers, Cues) puis les modes d'affichage */}
                         {[
-                            { id: 'blocs', label: 'Blocs' },
+                            { id: 'looks', label: 'Looks' },
+                            { id: 'chasers', label: 'Chasers' },
                             { id: 'cues', label: 'Cues' },
                         ].map((tab) => (
                             <button
@@ -1905,7 +1954,7 @@ export default function MacroTimeline() {
                         {/* Séparateur : ce qui suit = modes d'affichage, pas du contenu */}
                         <div className="w-px h-5 bg-[#262c36] mx-1" />
                         {[
-                            { id: 'automations', label: 'Auto' },
+                            { id: 'automations', label: 'Automations' },
                             { id: 'visualizer', label: 'Visualiseur' },
                         ].map((tab) => (
                             <button
@@ -1925,33 +1974,21 @@ export default function MacroTimeline() {
                     </div>
 
                     <div className="flex-1 min-h-0 overflow-y-auto custom-scrollbar pr-1">
-                        {arrangementTab === 'blocs' && (
-                            <div className="flex flex-col gap-2 min-h-0 flex-1">
-                                {/* Sous-sélecteur : un seul panneau à la fois (évite le scroll chargé) */}
-                                <div className="flex items-center gap-1 shrink-0">
-                                    {[
-                                        { id: 'scenes', label: 'Scènes', hint: 'Statiques' },
-                                        { id: 'chasers', label: 'Chasers', hint: 'Animés' },
-                                    ].map((sub) => (
-                                        <button
-                                            key={sub.id}
-                                            onClick={() => setBlocsView(sub.id as 'scenes' | 'chasers')}
-                                            className={`flex items-center gap-1.5 h-6 px-2.5 rounded-md text-[10px] font-black uppercase tracking-wider transition-all ${
-                                                blocsView === sub.id
-                                                    ? 'bg-cyan-500/15 text-cyan-300 border border-cyan-500/25'
-                                                    : 'text-slate-500 hover:text-slate-300 border border-transparent'
-                                            }`}
-                                        >
-                                            {sub.label}
-                                            <span className="text-[10px] opacity-60 normal-case font-bold">{sub.hint}</span>
-                                        </button>
-                                    ))}
-                                </div>
-                                <div className="flex-1 min-h-0">
-                                    {blocsView === 'scenes' ? <SceneClipPanel /> : <ChaserTrackPanel />}
-                                </div>
+                        {arrangementTab === 'looks' && (
+                            <div className="flex flex-col gap-3">
+                                <LooksPalette onAdd={(pad) => addLookClip(pad)} />
+                                {/* Anciennes scènes (enregistrées côté serveur) : gardées, repliées par défaut */}
+                                <details className="rounded-lg border border-white/5 bg-black/20">
+                                    <summary className="cursor-pointer select-none px-3 py-2 text-[10px] font-black uppercase tracking-wider text-slate-500 hover:text-slate-300">
+                                        Anciennes scènes
+                                    </summary>
+                                    <div className="p-2">
+                                        <SceneClipPanel />
+                                    </div>
+                                </details>
                             </div>
                         )}
+                        {arrangementTab === 'chasers' && <ChaserTrackPanel />}
                         {arrangementTab === 'cues' && <CueClipPanel />}
                         {arrangementTab === 'visualizer' && (
                             <div className="h-full min-h-[220px]">
@@ -2159,4 +2196,6 @@ export default function MacroTimeline() {
             </div>
         </>
     );
+
+    return isFill && portalTarget ? createPortal(timelineContent, portalTarget) : timelineContent;
 }

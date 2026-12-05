@@ -16,6 +16,8 @@ import {
 import useStore from "@/store/useStore";
 import type { SmartPad } from "@/store/useStore";
 
+const CHASERS_STORAGE_KEY = "glow-logic-chasers";
+
 interface ChaserStep {
   padId: number;
   duration: number; // ms
@@ -34,6 +36,27 @@ export default function ChaserTrackPanel() {
   const { smartPads, triggerSmartPad, bpm, addClip, clips, addToast } = useStore();
 
   const [chasers, setChasers] = useState<Chaser[]>([]);
+  // Les chasers survivent au rechargement (stockage du navigateur). `hydrated` évite d'écraser
+  // la sauvegarde par une liste vide au tout premier rendu.
+  const [hydrated, setHydrated] = useState(false);
+  useEffect(() => {
+    try {
+      const raw = window.localStorage.getItem(CHASERS_STORAGE_KEY);
+      const parsed = raw ? JSON.parse(raw) : null;
+      if (Array.isArray(parsed)) setChasers(parsed as Chaser[]);
+    } catch {
+      // Sauvegarde illisible : on repart d'une liste vide.
+    }
+    setHydrated(true);
+  }, []);
+  useEffect(() => {
+    if (!hydrated) return;
+    try {
+      window.localStorage.setItem(CHASERS_STORAGE_KEY, JSON.stringify(chasers));
+    } catch {
+      // Stockage plein ou bloqué : le chaser reste utilisable pour la session.
+    }
+  }, [chasers, hydrated]);
   const [activeChaser, setActiveChaser] = useState<string | null>(null);
   const [currentStep, setCurrentStep] = useState(0);
   const [isPlaying, setIsPlaying] = useState(false);

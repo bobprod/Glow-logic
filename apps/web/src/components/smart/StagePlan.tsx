@@ -59,9 +59,16 @@ function resolveGroupForFixture(fixture: PatchedFixture, groups: DmxGroup[]) {
 
 export interface StagePlanProps {
   capabilities?: "perform" | "build";
+  /**
+   * Impose le rôle du plan en Design : true = édition (étape Placer), false = sélection (étape Programmer).
+   * Absent : l'interrupteur « Edit » reste disponible (ancien comportement).
+   */
+  forcedEditMode?: boolean;
+  /** Affiche le bandeau de métriques (fixtures visibles, hors plan, groupes) : étape Placer. */
+  showBuildMetrics?: boolean;
 }
 
-export default function StagePlan({ capabilities = "perform" }: StagePlanProps) {
+export default function StagePlan({ capabilities = "perform", forcedEditMode, showBuildMetrics }: StagePlanProps) {
   const {
     setSmartSidebarPanel,
     fixtures,
@@ -90,7 +97,9 @@ export default function StagePlan({ capabilities = "perform" }: StagePlanProps) 
   } = useStore();
   const buildMode = capabilities === "build";
   // L'édition (déplacer, ajouter, retirer) n'existe qu'en Design : en Perform le plan sert à sélectionner.
-  const stagePlanEditMode = buildMode && storeEditMode;
+  const isRoleForced = buildMode && forcedEditMode !== undefined;
+  const stagePlanEditMode = buildMode && (isRoleForced ? Boolean(forcedEditMode) : storeEditMode);
+  const metricsVisible = buildMode && (showBuildMetrics ?? !isRoleForced);
 
   const planRef = useRef<HTMLDivElement | null>(null);
   const [draggingId, setDraggingId] = useState<string | null>(null);
@@ -326,10 +335,12 @@ export default function StagePlan({ capabilities = "perform" }: StagePlanProps) 
       <div className="flex flex-col gap-3 rounded-xl border border-white/5 bg-black/25 p-3 sm:flex-row sm:items-center sm:justify-between">
         <div>
           <p className="text-[10px] font-black uppercase tracking-widest text-cyan-400">
-            {buildMode ? "Plan de feu Build" : "Plan de scene"}
+            {!buildMode ? "Plan de scène" : isRoleForced ? (stagePlanEditMode ? "Plan de feu · placer" : "Plan de feu · choisir") : "Plan de feu Build"}
           </p>
           <p className="text-[11px] font-semibold text-slate-500">
-            {visibleFixtures.length} fixtures visibles{buildMode ? `, ${hiddenCount} hors plan` : ""}
+            {isRoleForced && !stagePlanEditMode
+              ? "Cliquez un projecteur pour le régler"
+              : `${visibleFixtures.length} fixtures visibles${buildMode ? `, ${hiddenCount} hors plan` : ""}`}
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
@@ -345,7 +356,7 @@ export default function StagePlan({ capabilities = "perform" }: StagePlanProps) 
             {previewMode ? <EyeOff className="h-3.5 w-3.5" /> : <Eye className="h-3.5 w-3.5" />}
             {previewMode ? "Preview" : "Live"}
           </button>
-          {buildMode && (
+          {buildMode && !isRoleForced && (
           <button
               type="button"
               onClick={() => setStagePlanEditMode(!stagePlanEditMode)}
@@ -599,7 +610,11 @@ export default function StagePlan({ capabilities = "perform" }: StagePlanProps) 
 
         {visibleFixtures.length === 0 && (
           <div className="pointer-events-none absolute inset-0 flex items-center justify-center text-center text-xs font-semibold text-slate-500">
-            Activez le mode Edit puis ajoutez des fixtures au plan.
+            {isRoleForced
+              ? stagePlanEditMode
+                ? "Aucun projecteur sur le plan. Cliquez « + Fixture » pour en placer un."
+                : "Aucun projecteur sur le plan. Allez à l'étape « Placer » pour les poser."
+              : "Activez le mode Edit puis ajoutez des fixtures au plan."}
           </div>
         )}
 
@@ -609,7 +624,8 @@ export default function StagePlan({ capabilities = "perform" }: StagePlanProps) 
       </div>
 
       {/* Quick Strip — visible when a fixture is selected and sidebar inspector is not already open */}
-      {selectedFixtureId && !selectedStageGroup && (
+      {/* À l'étape Programmer le réglage se fait dans le tiroir « Réglages » : une seule façon de régler. */}
+      {!isRoleForced && selectedFixtureId && !selectedStageGroup && (
         <FixtureQuickStrip
           fixtureId={selectedFixtureId}
           onOpenInspector={() => {
@@ -618,7 +634,7 @@ export default function StagePlan({ capabilities = "perform" }: StagePlanProps) 
         />
       )}
       </div>
-      {buildMode && (
+      {metricsVisible && (
         <BuildPlanPanel
           fixturesCount={fixtures.length}
           visibleCount={visibleFixtures.length}

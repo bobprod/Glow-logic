@@ -223,7 +223,7 @@ export default function CueClipPanel() {
 
     addToast({
       type: "success",
-      message: "Cue list ajoutee a la timeline",
+      message: "Cue list ajoutée à la timeline",
       detail: `${selectedList.cues.length} cue(s)`,
     });
   }, [addClip, addMarker, addToast, clips, selectedList]);
