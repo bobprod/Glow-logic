@@ -32,6 +32,7 @@ import { useCrashRecovery } from "../hooks/useCrashRecovery";
 import { useOfflineProjectBackup } from "../hooks/useOfflineProjectBackup";
 import { redoHistory, undoHistory } from "../store/history";
 import { ensureAuthToken, setAuthToken } from "../lib/config";
+import { stepLayout, stepHasPanels } from "../lib/stepLayout";
 
 // Lazy loading for heavy components
 const SmartDashboard = lazy(() => import("./SmartDashboard"));
@@ -43,7 +44,6 @@ const LivePerformanceView = lazy(() => import("./smart/LivePerformanceView"));
 const LooksBoard = lazy(() => import("./smart/LooksBoard"));
 const PatchPanel = lazy(() => import("./PatchPanel"));
 const OrchestratorController = lazy(() => import("./OrchestratorController"));
-import EffectsArmingControl from "./smart/EffectsArmingControl";
 
 // Custom node types
 const nodeTypes = {
@@ -64,7 +64,7 @@ const getId = () => `node-${idCounter++}`;
 const GUIDED_STEPS: { key: DesignStep; n: number; label: string; sub: string }[] = [
   { key: "patch", n: 1, label: "Patch", sub: "Qu'ai-je ?" },
   { key: "place", n: 2, label: "Placer", sub: "Où sont-ils ?" },
-  { key: "program", n: 3, label: "Programmer", sub: "Quels états ?" },
+  { key: "program", n: 3, label: "Programmer", sub: "Quelle ambiance ?" },
   { key: "sequence", n: 4, label: "Séquencer", sub: "Dans quel ordre ?" },
 ];
 const GUIDED_ORDER: DesignStep[] = GUIDED_STEPS.map((s) => s.key);
@@ -244,6 +244,9 @@ export default function AppShell({ routeMode }: AppShellProps = {}) {
     livePerformanceMode, setLivePerformanceMode,
   } = useStore();
   const [aiPanelOpen, setAiPanelOpen] = useState(false);
+  // Emplacement où la timeline s'affiche en grand à l'étape Séquencer (voir stepLayout).
+  const [sequenceSlot, setSequenceSlot] = useState<HTMLElement | null>(null);
+  const layout = stepLayout(designStep, appMode);
   const [authReady, setAuthReady] = useState(false);
   const [needsPairing, setNeedsPairing] = useState(false);
   const [pairingToken, setPairingToken] = useState("");
@@ -431,7 +434,8 @@ export default function AppShell({ routeMode }: AppShellProps = {}) {
       if (e.key === "Tab") {
         e.preventDefault();
         if (e.shiftKey) {
-          setIsBottomPanelVisible(!isBottomPanelVisible);
+          // Maj+Tab masque le tiroir « Réglages » : seulement là où il existe (étape Programmer).
+          if (stepHasPanels(designStep).bottom) setIsBottomPanelVisible(!isBottomPanelVisible);
         } else {
           // En Design, Tab avance dans les étapes réellement affichées (designStep).
           const currentIdx = GUIDED_ORDER.indexOf(designStep);
@@ -440,16 +444,11 @@ export default function AppShell({ routeMode }: AppShellProps = {}) {
         }
       }
 
-      // Keys 1, 2 -> Right panel tabs
-      if (e.key === "1") {
+      // Touche 1 -> panneau « Looks » (étape Programmer uniquement ; la touche 2 n'avait aucun effet visible).
+      if (e.key === "1" && stepHasPanels(designStep).right) {
         e.preventDefault();
         setIsRightPanelVisible(true);
         setActiveRightTab("scenes");
-      }
-      if (e.key === "2") {
-        e.preventDefault();
-        setIsRightPanelVisible(true);
-        setActiveRightTab("cues");
       }
 
       // Escape -> Deselect fixture
@@ -504,7 +503,7 @@ export default function AppShell({ routeMode }: AppShellProps = {}) {
   }
 
   return (
-    <div className="flex flex-col w-screen h-screen bg-black overflow-hidden relative select-none">
+    <div className="flex flex-col w-screen h-screen bg-black overflow-clip relative select-none">
       <MidiListener />
       <GamepadController />
       {/* Une seule écoute dmx_sync pour tout (plan 2D, 3D, timeline) : plus liée au canvas 3D. */}
@@ -517,7 +516,7 @@ export default function AppShell({ routeMode }: AppShellProps = {}) {
 
       <div className="flex-1 flex overflow-hidden relative">
         {appMode === "smart" && (
-          <Suspense fallback={<div className="flex-1 flex items-center justify-center text-slate-500 text-sm">Loading Smart Dashboard...</div>}>
+          <Suspense fallback={<div className="flex-1 flex items-center justify-center text-slate-500 text-sm">Chargement du tableau de bord…</div>}>
             <SmartDashboard />
           </Suspense>
         )}
@@ -609,9 +608,8 @@ export default function AppShell({ routeMode }: AppShellProps = {}) {
                 </span>
               </button>
 
-              {/* Bas du rail : armement des effets (laser/pyro/fumigène) + Suivant */}
+              {/* Bas du rail : bouton Suivant → (masqué sur sequence/advanced). L'armement laser/pyro est dans la barre du haut. */}
               <div className="mt-auto flex flex-col gap-1.5">
-                <EffectsArmingControl />
                 {/* Bouton Suivant → (masqué sur sequence/advanced) */}
                 {nextStep && (
                   <button
@@ -628,30 +626,27 @@ export default function AppShell({ routeMode }: AppShellProps = {}) {
             <div className="flex-1 flex flex-col overflow-hidden relative min-w-0 h-full">
               <div className="flex-1 flex flex-col overflow-hidden relative min-h-0">
                 {designStep === "patch" && (
-                  <Suspense fallback={<div className="flex-1 flex items-center justify-center text-slate-500 text-sm">Loading Patch...</div>}>
+                  <Suspense fallback={<div className="flex-1 flex items-center justify-center text-slate-500 text-sm">Chargement du patch…</div>}>
                     <PatchPanel />
                   </Suspense>
                 )}
 
-                {designStep === "place" && (
+                {layout.stage !== "none" && (
                   <div className="flex-1 flex flex-col overflow-hidden relative min-h-0">
-                    {/* Outil de l'étape : le plan en édition. Le résultat (2D/3D) est dans le panneau de la timeline. */}
+                    {/* Placer : plan en édition + métriques. Programmer : plan en sélection (le réglage est dans le tiroir). */}
                     <Suspense fallback={<div className="flex-1 flex items-center justify-center text-slate-500 text-sm">Chargement du plan…</div>}>
-                      <StagePlan capabilities="build" />
+                      <StagePlan
+                        capabilities="build"
+                        forcedEditMode={layout.stage === "edit"}
+                        showBuildMetrics={layout.buildMetrics}
+                      />
                     </Suspense>
                   </div>
                 )}
 
-                {designStep === "program" && (
-                  <Suspense fallback={<div className="flex-1 flex items-center justify-center text-slate-500 text-sm">Loading Stage Plan...</div>}>
-                    <StagePlan capabilities="build" />
-                  </Suspense>
-                )}
-
-                {designStep === "sequence" && (
-                  <Suspense fallback={<div className="flex-1 flex items-center justify-center text-slate-500 text-sm">Chargement du plan…</div>}>
-                    <StagePlan capabilities="build" />
-                  </Suspense>
+                {/* Séquencer : la timeline (montée plus bas, moteur toujours actif) s'affiche ici en grand. */}
+                {layout.timeline === "fill" && (
+                  <div ref={setSequenceSlot} className="flex-1 flex flex-col overflow-hidden relative min-h-0" />
                 )}
 
                 {designStep === "advanced" && (
@@ -662,7 +657,7 @@ export default function AppShell({ routeMode }: AppShellProps = {}) {
               </div>
 
               {/* Panneau bas (Fixture Controller) — uniquement à l'étape "program" */}
-              {designStep === "program" && isBottomPanelVisible && (
+              {layout.controlsDrawer && isBottomPanelVisible && (
                 <div className="h-[260px] min-h-[180px] max-h-[380px] border-t border-white/5 bg-[#0a0c10] flex flex-col relative shrink-0 z-30 shadow-[0_-5px_25px_rgba(0,0,0,0.5)]">
                   {/* Tab handle button */}
                   <button
@@ -674,7 +669,7 @@ export default function AppShell({ routeMode }: AppShellProps = {}) {
                   </button>
 
                   <div className="flex-1 overflow-hidden h-full">
-                    <Suspense fallback={<div className="h-full flex items-center justify-center text-slate-500 text-sm">Loading Fixture Controller...</div>}>
+                    <Suspense fallback={<div className="h-full flex items-center justify-center text-slate-500 text-sm">Chargement des réglages…</div>}>
                       <FixtureController className="h-full border-0 rounded-none bg-transparent" />
                     </Suspense>
                   </div>
@@ -682,7 +677,7 @@ export default function AppShell({ routeMode }: AppShellProps = {}) {
               )}
 
               {/* Restore bottom panel button — uniquement à l'étape "program" */}
-              {designStep === "program" && !isBottomPanelVisible && (
+              {layout.controlsDrawer && !isBottomPanelVisible && (
                 <button
                   onClick={() => setIsBottomPanelVisible(true)}
                   className="absolute bottom-4 left-6 px-3.5 py-2 rounded-xl bg-cyan-500/10 hover:bg-cyan-500/20 border border-cyan-500/20 text-[10px] font-black tracking-wider text-cyan-400 hover:text-cyan-300 transition-all shadow-[0_0_15px_rgba(6,182,212,0.2)] cursor-pointer z-50 font-mono"
@@ -694,10 +689,10 @@ export default function AppShell({ routeMode }: AppShellProps = {}) {
             </div>
 
             {/* PANNEAU DROIT : Scènes — uniquement à l'étape "program" */}
-            {designStep === "program" && isRightPanelVisible && (
+            {layout.looksPanel && isRightPanelVisible && (
               <div className="w-[360px] max-[1100px]:w-[280px] min-w-[240px] max-w-[40vw] border-l border-white/5 bg-[#0c0e12] flex flex-col z-40 relative h-full overflow-hidden shadow-2xl">
                 <div className="flex items-center justify-between bg-[#07090e] border-b border-white/5 px-3 py-2 shrink-0">
-                  <h2 className="text-[10px] font-black uppercase tracking-widest text-slate-300">Scènes</h2>
+                  <h2 className="text-[10px] font-black uppercase tracking-widest text-slate-300">Looks</h2>
                   <button
                     onClick={() => setIsRightPanelVisible(false)}
                     className="p-1.5 text-slate-600 hover:text-slate-300 transition-colors cursor-pointer"
@@ -707,7 +702,7 @@ export default function AppShell({ routeMode }: AppShellProps = {}) {
                   </button>
                 </div>
                 <div className="flex-1 min-h-0 overflow-hidden">
-                  <Suspense fallback={<div className="h-full flex items-center justify-center text-slate-500 text-sm">Loading Looks...</div>}>
+                  <Suspense fallback={<div className="h-full flex items-center justify-center text-slate-500 text-sm">Chargement des looks…</div>}>
                     <LooksBoard onCreateWithAi={() => setAiPanelOpen(true)} />
                   </Suspense>
                 </div>
@@ -715,7 +710,7 @@ export default function AppShell({ routeMode }: AppShellProps = {}) {
             )}
 
             {/* Restore right panel floating tab — uniquement à l'étape "program" */}
-            {designStep === "program" && !isRightPanelVisible && (
+            {layout.looksPanel && !isRightPanelVisible && (
               <button
                 onClick={() => setIsRightPanelVisible(true)}
                 className="absolute top-20 right-4 p-2 bg-cyan-500/10 hover:bg-cyan-500/20 border border-cyan-500/20 rounded-xl text-xs font-bold text-cyan-400 hover:text-cyan-300 transition-all shadow-[0_0_15px_rgba(6,182,212,0.15)] cursor-pointer z-50"
@@ -742,7 +737,7 @@ export default function AppShell({ routeMode }: AppShellProps = {}) {
                   </button>
                 </div>
                 <div className="flex-1 min-h-0 overflow-hidden">
-                  <Suspense fallback={<div className="h-full flex items-center justify-center text-slate-500 text-sm">Loading IA Lumière...</div>}>
+                  <Suspense fallback={<div className="h-full flex items-center justify-center text-slate-500 text-sm">Chargement de l'IA Lumière…</div>}>
                     <OrchestratorController />
                   </Suspense>
                 </div>
@@ -752,11 +747,12 @@ export default function AppShell({ routeMode }: AppShellProps = {}) {
           );
         })()}
       </div>
-      <Suspense fallback={<div className="h-[200px] flex items-center justify-center text-slate-500 text-sm">Loading Timeline...</div>}>
-        <MacroTimeline />
+      {/* Le moteur de lecture reste monté à toutes les étapes ; seul son affichage change (stepLayout). */}
+      <Suspense fallback={layout.timeline === "dock" ? <div className="h-[200px] flex items-center justify-center text-slate-500 text-sm">Chargement de la timeline…</div> : null}>
+        <MacroTimeline placement={layout.timeline} portalTarget={sequenceSlot} />
       </Suspense>
       {livePerformanceMode && (
-        <Suspense fallback={<div className="fixed inset-0 z-[1000] flex items-center justify-center bg-black text-sm text-slate-400">Loading Live Performance...</div>}>
+        <Suspense fallback={<div className="fixed inset-0 z-[1000] flex items-center justify-center bg-black text-sm text-slate-400">Chargement du mode live…</div>}>
           <LivePerformanceView />
         </Suspense>
       )}

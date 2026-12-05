@@ -5,10 +5,7 @@ import { dmxEngine } from "@/lib/dmxEngine";
 import { API_BASE } from "@/lib/config";
 import { socket } from "@/lib/socket";
 import useStore from "@/store/useStore";
-// (phase 0) pads SMART lus ici pour afficher la bibliothèque complète
 import { EasingType } from "@/lib/DmxFader";
-import type { TimelineClip } from "@/store/slices/timelineSlice";
-import { clipToPad } from "@/lib/sceneBridge";
 import {
   Save,
   FolderOpen,
@@ -18,37 +15,7 @@ import {
   Sliders,
   Lightbulb,
   Timer,
-  Eye,
-  EyeOff,
-  CheckSquare,
-  Square,
-  Grid3x3,
 } from "lucide-react";
-
-const ACCENT = "#22d3ee"; // cyan-400
-
-/**
- * Signature des actions clip exposees par la timelineSlice. On y accede via un
- * cast tolerant afin que ce composant compile seul, meme si la slice n'a pas
- * encore type ces actions (meme approche que SceneMaskEditor).
- */
-type ClipActions = {
-  setClipMask?: (clipId: string, channels: number[] | undefined) => void;
-  setClipFade?: (clipId: string, seconds: number) => void;
-};
-
-/** Derive les canaux DMX (absolus) representes par les dmxCommands d'un clip. */
-function deriveClipChannels(clip: TimelineClip | undefined): number[] {
-  if (!clip || !Array.isArray(clip.dmxCommands)) return [];
-  const channels = new Set<number>();
-  for (const cmd of clip.dmxCommands) {
-    const ch = Number(cmd?.channel);
-    if (Number.isFinite(ch)) channels.add(ch);
-  }
-  return Array.from(channels)
-    .filter((ch) => ch >= 1 && ch <= 512)
-    .sort((a, b) => a - b);
-}
 
 interface DmxValue {
   universe: number;
@@ -77,56 +44,11 @@ const COLORS = [
   { label: "Lime", bg: "bg-lime-500", text: "text-lime-400", hex: "#84cc16" },
 ];
 
-export default function SceneClipPanel({
-  selectedClipIds,
-}: {
-  /** Ids des clips selectionnes dans la timeline. Optionnel pour rester
-   *  retro-compatible avec l'appel actuel `<SceneClipPanel />`. */
-  selectedClipIds?: string[];
-} = {}) {
+// Anciennes scènes enregistrées côté serveur (/api/scenes), gardées en lecture et en ajout à la timeline.
+// Les looks actuels vivent dans LooksBoard / LooksPalette.
+export default function SceneClipPanel() {
   const { addToast, addSmartPad, addClip, clips } = useStore();
-  const smartPads = useStore((s) => s.smartPads);
-  // Acces tolerant aux actions clip (ajoutees par l'agent timelineSlice).
-  const setClipMask = useStore((s) => (s as unknown as ClipActions).setClipMask);
-  const setClipFade = useStore((s) => (s as unknown as ClipActions).setClipFade);
 
-  // Clip cible = unique clip selectionne (sinon rien a editer).
-  const selectedClip = useMemo<TimelineClip | undefined>(() => {
-    if (!selectedClipIds || selectedClipIds.length !== 1) return undefined;
-    return clips.find((c) => c.id === selectedClipIds[0]);
-  }, [clips, selectedClipIds]);
-
-  const clipChannels = useMemo(() => deriveClipChannels(selectedClip), [selectedClip]);
-
-  // enabledChannels: undefined/absent => tous appliques ; [] => aucun.
-  const clipEnabled = selectedClip?.enabledChannels;
-  const clipMaskActive = Array.isArray(clipEnabled);
-  const clipEnabledSet = useMemo(
-    () => (Array.isArray(clipEnabled) ? new Set<number>(clipEnabled) : null),
-    [clipEnabled],
-  );
-  const isClipChannelEnabled = (ch: number): boolean =>
-    clipEnabledSet ? clipEnabledSet.has(ch) : true;
-  const clipEnabledCount = clipMaskActive
-    ? (clipEnabled as number[]).filter((ch) => ch >= 1 && ch <= 512).length
-    : clipChannels.length;
-
-  const toggleClipChannel = useCallback(
-    (ch: number) => {
-      if (!selectedClip || !setClipMask) return;
-      const base = Array.isArray(selectedClip.enabledChannels)
-        ? selectedClip.enabledChannels
-        : clipChannels;
-      const set = new Set<number>(base);
-      if (set.has(ch)) set.delete(ch);
-      else set.add(ch);
-      setClipMask(
-        selectedClip.id,
-        Array.from(set).sort((a, b) => a - b),
-      );
-    },
-    [selectedClip, setClipMask, clipChannels],
-  );
   const [scenes, setScenes] = useState<Scene[]>([]);
   const [sceneName, setSceneName] = useState("");
   const [sceneColor, setSceneColor] = useState(COLORS[0]);
@@ -289,24 +211,10 @@ export default function SceneClipPanel({
     });
     addToast({
       type: "success",
-      message: "Scene ajoutee a la timeline",
+      message: "Scène ajoutée à la timeline",
       detail: scene.name,
     });
   }, [addClip, addToast, clips, fadeTime, sceneColor]);
-
-  // Clip -> Pad : convertit le clip selectionne en SmartPad via le bridge pur,
-  // puis reutilise addSmartPad tel quel (id genere ici, comme attendu par l'action).
-  const sendClipToPad = useCallback(
-    (clip: TimelineClip) => {
-      addSmartPad({ id: Date.now(), ...clipToPad(clip) });
-      addToast({
-        type: "success",
-        message: "Clip envoyé vers les pads",
-        detail: clip.name,
-      });
-    },
-    [addSmartPad, addToast],
-  );
 
   return (
     <div className="bg-[#12141a] border border-[#262c36] rounded-2xl p-5 w-full max-w-md shrink-0 flex flex-col max-h-[80vh]">
@@ -319,7 +227,7 @@ export default function SceneClipPanel({
           className="text-[10px] text-slate-500 font-mono bg-slate-800/50 px-2 py-1 rounded"
           title="Scènes enregistrées (base), pads SMART (utilisés par la timeline) et canaux DMX actifs en direct"
         >
-          {scenes.length} enregistrée{scenes.length > 1 ? "s" : ""} · {smartPads.length} pad{smartPads.length > 1 ? "s" : ""} · {currentValues.length} canal{currentValues.length > 1 ? "ux" : ""} DMX
+          {scenes.length} enregistrée{scenes.length > 1 ? "s" : ""} · {currentValues.length} canal{currentValues.length > 1 ? "ux" : ""} DMX
         </span>
       </div>
 
@@ -405,146 +313,8 @@ export default function SceneClipPanel({
         )}
       </div>
 
-      {/* ===== Editeur du clip selectionne (Fade A3 + Masque A2) ===== */}
-      {selectedClip && (
-        <div className="mb-4 rounded-xl border border-cyan-500/20 bg-[#0a0c10] p-3 space-y-3">
-          <div className="flex items-center justify-between gap-2">
-            <div className="flex min-w-0 items-center gap-2">
-              <Sliders className="h-3.5 w-3.5 shrink-0 text-cyan-400" />
-              <h4 className="truncate text-[11px] font-black uppercase tracking-widest text-white">
-                Clip · {selectedClip.name}
-              </h4>
-            </div>
-            <button
-              type="button"
-              onClick={() => sendClipToPad(selectedClip)}
-              disabled={!selectedClip}
-              title="Créer un pad Smart depuis ce clip"
-              className="flex shrink-0 items-center gap-1 rounded-lg border border-amber-500/30 bg-amber-500/10 px-2 py-1 text-[9px] font-black uppercase tracking-wider text-amber-300 transition-colors hover:bg-amber-500/20 disabled:opacity-30"
-            >
-              <Grid3x3 className="h-3 w-3" />
-              → Pad
-            </button>
-            <span
-              className="shrink-0 rounded-full px-2 py-0.5 text-[10px] font-bold"
-              style={
-                clipMaskActive
-                  ? { background: "rgba(34,211,238,0.12)", color: ACCENT }
-                  : { background: "rgba(255,255,255,0.06)", color: "#94a3b8" }
-              }
-            >
-              {clipMaskActive ? `${clipEnabledCount} actif(s)` : "Tous"}
-            </span>
-          </div>
-
-          {/* Fade (secondes) -> setClipFade */}
-          <div>
-            <div className="flex items-center justify-between mb-1.5">
-              <span className="text-[10px] text-slate-500 font-bold uppercase tracking-widest">
-                <Timer className="w-3 h-3 inline mr-1" />
-                Fade
-              </span>
-              <span className="text-[10px] text-cyan-400 font-mono">
-                {(selectedClip.fadeSeconds ?? 0) === 0
-                  ? "Instant"
-                  : `${(selectedClip.fadeSeconds ?? 0).toFixed(1)}s`}
-              </span>
-            </div>
-            <div className="flex items-center gap-2">
-              <input
-                type="range"
-                min={0}
-                max={10}
-                step={0.1}
-                value={selectedClip.fadeSeconds ?? 0}
-                onChange={(e) => setClipFade?.(selectedClip.id, Number(e.target.value))}
-                className="flex-1 accent-cyan-400"
-              />
-              <input
-                type="number"
-                min={0}
-                step={0.1}
-                value={selectedClip.fadeSeconds ?? 0}
-                onChange={(e) =>
-                  setClipFade?.(selectedClip.id, Math.max(0, Number(e.target.value) || 0))
-                }
-                className="w-16 bg-[#0a0c10] border border-[#262c36] rounded-lg px-2 py-1 text-[11px] text-white text-right focus:outline-none focus:border-cyan-500/50"
-              />
-              <span className="text-[10px] text-slate-500">s</span>
-            </div>
-          </div>
-
-          {/* Mini editeur de masque -> setClipMask */}
-          <div>
-            <div className="flex items-center justify-between mb-1.5">
-              <span className="text-[10px] text-slate-500 font-bold uppercase tracking-widest">
-                <Eye className="w-3 h-3 inline mr-1" />
-                Masque canaux
-              </span>
-            </div>
-            <div className="rounded-lg border border-white/5 bg-black/25 px-3 py-1.5 text-[10px] text-slate-500 mb-2">
-              {clipMaskActive ? (
-                <>Seuls les canaux actifs sont appliques par le clip. Les autres sont masques.</>
-              ) : (
-                <>Aucun masque : tous les canaux du clip s&apos;appliquent (comportement par defaut).</>
-              )}
-            </div>
-            <div className="grid grid-cols-2 gap-1.5 mb-2">
-              <button
-                onClick={() => setClipMask?.(selectedClip.id, [])}
-                title="Masquer tous les canaux"
-                className="flex items-center justify-center gap-1.5 rounded-lg border border-white/5 bg-black/25 px-2 py-1.5 text-[10px] font-bold text-slate-300 transition-colors hover:border-white/20"
-              >
-                <EyeOff className="h-3.5 w-3.5" />
-                Tout desactiver
-              </button>
-              <button
-                onClick={() => setClipMask?.(selectedClip.id, undefined)}
-                title="Activer tous les canaux (supprime le masque)"
-                className="flex items-center justify-center gap-1.5 rounded-lg border border-white/5 bg-black/25 px-2 py-1.5 text-[10px] font-bold text-slate-300 transition-colors hover:border-white/20"
-              >
-                <Eye className="h-3.5 w-3.5" />
-                Tout activer
-              </button>
-            </div>
-            {clipChannels.length === 0 ? (
-              <div className="flex flex-col items-center justify-center gap-1.5 rounded-lg border border-dashed border-white/10 bg-black/20 py-4 text-center">
-                <Square className="h-6 w-6 text-slate-600" />
-                <p className="text-[11px] text-slate-500">Aucun canal DMX dans ce clip</p>
-              </div>
-            ) : (
-              <div className="grid grid-cols-6 gap-1.5">
-                {clipChannels.map((ch) => {
-                  const on = isClipChannelEnabled(ch);
-                  return (
-                    <button
-                      key={ch}
-                      onClick={() => toggleClipChannel(ch)}
-                      title={
-                        on
-                          ? `Canal ${ch} actif — cliquer pour masquer`
-                          : `Canal ${ch} masque — cliquer pour activer`
-                      }
-                      className="flex flex-col items-center justify-center gap-0.5 rounded-md border py-1.5 text-[10px] font-bold transition-colors"
-                      style={
-                        on
-                          ? { borderColor: ACCENT, background: "rgba(34,211,238,0.12)", color: ACCENT }
-                          : { borderColor: "rgba(255,255,255,0.06)", background: "rgba(0,0,0,0.25)", color: "#475569" }
-                      }
-                    >
-                      {on ? <CheckSquare className="h-3 w-3" /> : <Square className="h-3 w-3" />}
-                      <span className="font-mono">{ch}</span>
-                    </button>
-                  );
-                })}
-              </div>
-            )}
-          </div>
-        </div>
-      )}
-
       <div className="flex-1 overflow-y-auto space-y-2 custom-scrollbar">
-        {scenes.length === 0 && smartPads.length === 0 && (
+        {scenes.length === 0 && (
           <div className="text-center py-8">
             <FolderOpen className="w-8 h-8 text-slate-600 mx-auto mb-2" />
             <p className="text-slate-500 text-xs">Aucune scène sauvegardée</p>
@@ -592,28 +362,6 @@ export default function SceneClipPanel({
           </div>
         ))}
 
-        {smartPads.length > 0 && (
-          <div className="pt-3">
-            <p className="text-[10px] font-black uppercase tracking-widest text-slate-500 mb-2">
-              Pads SMART ({smartPads.length})
-            </p>
-            <p className="text-[10px] text-slate-600 mb-2">
-              Utilisés par la timeline. Pour les envoyer, utilise le bouton « Pads → Arrangement » ou le panneau des pads.
-            </p>
-            <ul className="space-y-1.5">
-              {smartPads.map(pad => (
-                <li
-                  key={pad.id}
-                  className="bg-[#0a0c10] rounded-xl px-3 py-2 border border-white/5 flex items-center gap-3"
-                >
-                  <span className={`w-3 h-3 rounded-full shrink-0 ${pad.color}`} aria-hidden="true" />
-                  <span className="text-xs font-bold text-white truncate flex-1">{pad.name}</span>
-                  <span className="text-[10px] text-slate-600 font-mono">P{pad.page ?? 1}</span>
-                </li>
-              ))}
-            </ul>
-          </div>
-        )}
       </div>
     </div>
   );
