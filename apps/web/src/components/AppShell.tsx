@@ -42,6 +42,7 @@ const FixtureController = lazy(() => import("./FixtureController"));
 const GuidedTour = lazy(() => import("./ui/GuidedTour"));
 const LivePerformanceView = lazy(() => import("./smart/LivePerformanceView"));
 const LooksBoard = lazy(() => import("./smart/LooksBoard"));
+import SceneRecorder from "./smart/SceneRecorder";
 const PatchPanel = lazy(() => import("./PatchPanel"));
 const OrchestratorController = lazy(() => import("./OrchestratorController"));
 
@@ -668,7 +669,8 @@ export default function AppShell({ routeMode }: AppShellProps = {}) {
                     <span>▼</span> CONTROLES
                   </button>
 
-                  <div className="flex-1 overflow-hidden h-full">
+                  <SceneRecorder />
+                  <div className="flex-1 overflow-hidden min-h-0">
                     <Suspense fallback={<div className="h-full flex items-center justify-center text-slate-500 text-sm">Chargement des réglages…</div>}>
                       <FixtureController className="h-full border-0 rounded-none bg-transparent" />
                     </Suspense>
