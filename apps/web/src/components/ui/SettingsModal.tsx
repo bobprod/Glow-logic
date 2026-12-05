@@ -2051,8 +2051,8 @@ export function SettingsModal({ onClose }: { onClose: () => void }) {
                           <span><kbd className={kbd}>L</kbd></span>
                         </div>
                         <div className="flex items-center justify-between bg-black/30 px-3 py-2 rounded-lg border border-white/5">
-                          <span>Play / Pause</span>
-                          <span><kbd className={kbd}>Espace</kbd></span>
+                          <span>Blackout</span>
+                          <span><kbd className={kbd}>B</kbd> / <kbd className={kbd}>Maj</kbd>+<kbd className={kbd}>Espace</kbd></span>
                         </div>
                       </div>
                     </div>

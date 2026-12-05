@@ -571,6 +571,8 @@ function ScenePad({
       onPointerLeave={isFlashMode ? handleFlashOff : undefined}
       onKeyDown={(event) => {
         if (event.key !== "Enter" && event.key !== " ") return;
+        // Empêche Maj+Espace de déclencher aussi le blackout global (useSmartHotkeys).
+        event.stopPropagation();
         if (isFlashMode) {
           if (!event.repeat) handleFlashOn();
         } else {

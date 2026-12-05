@@ -54,9 +54,9 @@ export default function GuidedTour() {
       body: "Programme le show dans le temps: lecture, clips, markers et conversion des pads session vers une timeline.",
     },
     {
-      selector: ".timeline-arrangement-generate-button",
+      selector: ".timeline-more-menu-button",
       title: "Pads vers timeline",
-      body: "Transforme les pads de session en arrangement de depart, puis cale les clips, markers et transitions au tempo du show.",
+      body: "Dans le menu ⋯ de la timeline : transforme les pads de session en arrangement de depart, puis cale les clips, markers et transitions au tempo du show.",
     },
     {
       selector: ".timeline-auto-track-button",

@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useEffect, useMemo, useRef, useState } from "react";
-import { BookOpen, Eye, EyeOff, MapPinned, MousePointer2, Pencil, Plus, Settings2, Trash2 } from "lucide-react";
+import { Eye, EyeOff, MapPinned, MousePointer2, Pencil, Plus, Settings2, Trash2 } from "lucide-react";
 import useStore, { type DmxGroup, type PatchedFixture } from "../../store/useStore";
 import { normalizeStageGridPosition, type StageGridPosition } from "../../lib/stagePlanMapping";
 import {
@@ -27,6 +27,7 @@ import {
 } from "../../lib/stagePlanTools";
 import { redoHistory, runGrouped, undoHistory } from "../../store/history";
 import FixtureQuickStrip from "./FixtureQuickStrip";
+import LiveFixtureLight from "./LiveFixtureLight";
 
 function fixtureKey(fixture: PatchedFixture) {
   return String(fixture.nodeId || fixture.id);
@@ -79,7 +80,7 @@ export default function StagePlan({ capabilities = "perform" }: StagePlanProps) 
     setSelectedFixtureId,
     setSelectedStageGroup,
     stagePlanHidden,
-    stagePlanEditMode,
+    stagePlanEditMode: storeEditMode,
     setStagePlanEditMode,
     previewMode,
     setPreviewMode,
@@ -88,6 +89,8 @@ export default function StagePlan({ capabilities = "perform" }: StagePlanProps) 
     removeFixtureFromPlan,
   } = useStore();
   const buildMode = capabilities === "build";
+  // L'édition (déplacer, ajouter, retirer) n'existe qu'en Design : en Perform le plan sert à sélectionner.
+  const stagePlanEditMode = buildMode && storeEditMode;
 
   const planRef = useRef<HTMLDivElement | null>(null);
   const [draggingId, setDraggingId] = useState<string | null>(null);
@@ -318,15 +321,15 @@ export default function StagePlan({ capabilities = "perform" }: StagePlanProps) 
   const hiddenCount = hiddenFixtures.length;
 
   return (
-    <div className={buildMode ? "grid h-full min-h-0 grid-cols-[minmax(0,1fr)_320px] gap-3 p-3" : "space-y-3"}>
-      <div className="space-y-3">
+    <div className={buildMode ? "grid h-full min-h-0 grid-cols-[minmax(0,1fr)_320px] grid-rows-[minmax(0,1fr)] gap-3 p-3" : "space-y-3"}>
+      <div className={buildMode ? "flex min-h-0 flex-col gap-3" : "space-y-3"}>
       <div className="flex flex-col gap-3 rounded-xl border border-white/5 bg-black/25 p-3 sm:flex-row sm:items-center sm:justify-between">
         <div>
           <p className="text-[10px] font-black uppercase tracking-widest text-cyan-400">
             {buildMode ? "Plan de feu Build" : "Plan de scene"}
           </p>
           <p className="text-[11px] font-semibold text-slate-500">
-            {visibleFixtures.length} fixtures visibles, {hiddenCount} hors plan
+            {visibleFixtures.length} fixtures visibles{buildMode ? `, ${hiddenCount} hors plan` : ""}
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
@@ -342,18 +345,20 @@ export default function StagePlan({ capabilities = "perform" }: StagePlanProps) 
             {previewMode ? <EyeOff className="h-3.5 w-3.5" /> : <Eye className="h-3.5 w-3.5" />}
             {previewMode ? "Preview" : "Live"}
           </button>
+          {buildMode && (
           <button
-            type="button"
-            onClick={() => setStagePlanEditMode(!stagePlanEditMode)}
-            className={`flex items-center gap-1.5 rounded-lg border px-3 py-2 text-[10px] font-black uppercase tracking-widest ${
-              stagePlanEditMode
-                ? "border-cyan-400/40 bg-cyan-400/10 text-cyan-200"
-                : "border-white/10 bg-black/30 text-slate-300 hover:bg-white/5"
-            }`}
-          >
-            {stagePlanEditMode ? <MousePointer2 className="h-3.5 w-3.5" /> : <Pencil className="h-3.5 w-3.5" />}
-            Edit
-          </button>
+              type="button"
+              onClick={() => setStagePlanEditMode(!stagePlanEditMode)}
+              className={`flex items-center gap-1.5 rounded-lg border px-3 py-2 text-[10px] font-black uppercase tracking-widest ${
+                stagePlanEditMode
+                  ? "border-cyan-400/40 bg-cyan-400/10 text-cyan-200"
+                  : "border-white/10 bg-black/30 text-slate-300 hover:bg-white/5"
+              }`}
+            >
+              {stagePlanEditMode ? <MousePointer2 className="h-3.5 w-3.5" /> : <Pencil className="h-3.5 w-3.5" />}
+              Edit
+            </button>
+          )}
           {stagePlanEditMode && (
             <>
               <button
@@ -477,7 +482,7 @@ export default function StagePlan({ capabilities = "perform" }: StagePlanProps) 
             selectFixtureInStore(null);
           }
         }}
-        className="relative min-h-[420px] overflow-hidden rounded-xl border border-white/5 bg-[#050608] shadow-inner outline-none focus:border-cyan-400/20"
+        className={`relative overflow-hidden rounded-xl border border-white/5 bg-[#050608] shadow-inner outline-none focus:border-cyan-400/20 ${buildMode ? "min-h-0 flex-1" : "min-h-[420px]"}`}
       >
         {previewMode && (
           <div className="absolute left-3 right-3 top-3 z-20 rounded-lg border border-amber-400/25 bg-amber-400/10 px-3 py-2 text-center text-[10px] font-black uppercase tracking-widest text-amber-200">
@@ -512,7 +517,10 @@ export default function StagePlan({ capabilities = "perform" }: StagePlanProps) 
             <div
               key={id}
               className="absolute z-10 flex -translate-x-1/2 -translate-y-1/2 flex-col items-center gap-1"
-              style={{ left: `${position.x}%`, top: `${position.y}%` }}
+              style={{
+                left: `clamp(48px, ${position.x}%, calc(100% - 48px))`,
+                top: `clamp(34px, ${position.y}%, calc(100% - 34px))`,
+              }}
             >
               <button
                 type="button"
@@ -543,15 +551,7 @@ export default function StagePlan({ capabilities = "perform" }: StagePlanProps) 
                 title={stagePlanEditMode ? "Glisser pour deplacer, clic droit pour retirer du plan" : fixture.name}
               >
                 {isMovingFixture(fixture) ? "LY" : "FX"}
-                {!muted && level > 0 && (
-                  <span
-                    className="pointer-events-none absolute left-1/2 top-9 h-16 w-7 -translate-x-1/2 rounded-b-full blur-sm"
-                    style={{
-                      background: `linear-gradient(to bottom, ${groupColor}bb, transparent)`,
-                      opacity: Math.min(0.5, level / 180),
-                    }}
-                  />
-                )}
+                <LiveFixtureLight fixture={fixture} muted={muted} />
               </button>
               <button
                 type="button"
@@ -625,7 +625,6 @@ export default function StagePlan({ capabilities = "perform" }: StagePlanProps) 
           hiddenCount={hiddenCount}
           groupsCount={dmxGroups.length}
           editMode={stagePlanEditMode}
-          onOpenLibrary={() => setSmartSidebarPanel("library")}
           onEnableEdit={() => setStagePlanEditMode(true)}
         />
       )}
@@ -639,7 +638,6 @@ function BuildPlanPanel({
   hiddenCount,
   groupsCount,
   editMode,
-  onOpenLibrary,
   onEnableEdit,
 }: {
   fixturesCount: number;
@@ -647,7 +645,6 @@ function BuildPlanPanel({
   hiddenCount: number;
   groupsCount: number;
   editMode: boolean;
-  onOpenLibrary: () => void;
   onEnableEdit: () => void;
 }) {
   return (
@@ -665,19 +662,7 @@ function BuildPlanPanel({
       </div>
 
       <div className="mt-3 space-y-2 rounded-xl border border-white/5 bg-black/25 p-3">
-        <p className="text-[10px] font-black uppercase tracking-widest text-slate-400">Workflow</p>
-        <p className="text-[11px] font-semibold leading-relaxed text-slate-500">
-          Ajoutez les profils depuis la Bibliotheque, puis placez les projecteurs ici. La position sauvegardee est `gridPosition` et alimente aussi la previz 3D.
-        </p>
         <div className="flex flex-col gap-2">
-          <button
-            type="button"
-            onClick={onOpenLibrary}
-            className="flex items-center justify-center gap-1.5 rounded-lg border border-cyan-500/20 bg-cyan-500/10 px-3 py-2 text-[10px] font-black uppercase tracking-widest text-cyan-200 hover:bg-cyan-500/20"
-          >
-            <BookOpen className="h-3.5 w-3.5" />
-            Bibliotheque
-          </button>
           <button
             type="button"
             onClick={onEnableEdit}
@@ -690,12 +675,6 @@ function BuildPlanPanel({
         </div>
       </div>
 
-      <div className="mt-3 rounded-xl border border-amber-400/15 bg-amber-400/[0.05] p-3">
-        <p className="text-[10px] font-black uppercase tracking-widest text-amber-200">Migration C8c</p>
-        <p className="mt-1 text-[11px] font-semibold leading-relaxed text-slate-500">
-          L'ancien plan 2D de PatchPanel est remplace par ce composant commun. Les outils avances de patch resteront migrables en sous-composants `smart/patch/*`.
-        </p>
-      </div>
     </aside>
   );
 }

@@ -5,6 +5,7 @@ import { GripVertical, Music2, Pencil, Plus, Save, Trash2 } from "lucide-react";
 import useStore, { type DmxGroup } from "../../store/useStore";
 import { dmxEngine } from "../../lib/dmxEngine";
 import { socket } from "../../lib/socket";
+import { effectiveGroupLevel } from "../../lib/effectLayers";
 
 const LIVE_GROUP_ZONE_IDS: Record<string, number> = {
   Face: 1,
@@ -59,6 +60,7 @@ export default function GroupStrips({ performanceMode = false, readonly = false 
     deleteGroupPreset,
     groupLevels,
     groupMutes,
+    groupMaxIntensity,
     midiLearnMode,
     midiLearnActiveControl,
     setMidiLearnActiveControl,
@@ -116,7 +118,8 @@ export default function GroupStrips({ performanceMode = false, readonly = false 
 
   const setLevel = (group: DmxGroup, level: number) => {
     setGroupLevel(group.id, level);
-    emitGroupIntensity(group, level, masterDimmer);
+    // Sortie vers le serveur plafonnée par le plafond du groupe (le curseur reste libre).
+    emitGroupIntensity(group, effectiveGroupLevel(level, groupMaxIntensity[group.id]), masterDimmer);
   };
 
   const startRename = (group: DmxGroup) => {

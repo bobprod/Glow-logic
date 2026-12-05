@@ -17,8 +17,8 @@ const DEFAULT_AI_INSPECTOR_LOGS: AiInspectorLogEntry[] = [];
 let showLockBeforeLivePerformance = false;
 
 export interface UISlice {
-    smartSidebarPanel: 'widgets' | 'inspector' | 'library' | 'aiInspector' | 'aiLight';
-    setSmartSidebarPanel: (panel: 'widgets' | 'inspector' | 'library' | 'aiInspector' | 'aiLight') => void;
+    smartSidebarPanel: 'widgets' | 'inspector' | 'aiInspector' | 'aiLight';
+    setSmartSidebarPanel: (panel: 'widgets' | 'inspector' | 'aiInspector' | 'aiLight') => void;
     openTool: 'diagnostic' | 'preflight' | 'recovery' | null;
     setOpenTool: (tool: 'diagnostic' | 'preflight' | 'recovery' | null) => void;
     appMode: 'smart' | 'creator';

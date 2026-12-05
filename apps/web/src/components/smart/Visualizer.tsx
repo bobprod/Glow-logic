@@ -1,19 +1,47 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useState, useSyncExternalStore } from "react";
 import { Box, Maximize2, Minimize2, Map as MapIcon } from "lucide-react";
 import VisualizerView from "../VisualizerView";
 import StagePlan from "./StagePlan";
+import useStore from "../../store/useStore";
 
 type VisualizerMode = "3d" | "2d";
 
-// Visualiseur unique : bascule 3D / 2D et ouverture détachée (plein écran dans l'app).
-// Une seule instance affichée à la fois côté tableau de bord ; la 2D réutilise le vrai plan de feu.
-export default function Visualizer() {
-  const [mode, setMode] = useState<VisualizerMode>("3d");
-  const [detached, setDetached] = useState(false);
+// Mode 2D/3D partagé par toutes les instances : une bascule change partout (tableau de bord,
+// étape Placer, onglet de la timeline), au lieu d'une bascule par endroit.
+let sharedMode: VisualizerMode = "3d";
+const modeListeners = new Set<() => void>();
+function setSharedMode(next: VisualizerMode) {
+  sharedMode = next;
+  modeListeners.forEach((fn) => fn());
+}
+function subscribeMode(fn: () => void) {
+  modeListeners.add(fn);
+  return () => {
+    modeListeners.delete(fn);
+  };
+}
 
-  const body = mode === "3d" ? <VisualizerView /> : <StagePlan capabilities="build" />;
+// Visualiseur unique : bascule 3D / 2D et agrandissement plein écran dans l'app.
+// `fill` : occupe toute la hauteur du parent au lieu d'une hauteur fixe.
+// `compact` (timeline) : plan seul, sur toute la largeur, sans panneau de patch ; une ligne de
+// compteurs au-dessus. L'édition (bibliothèque, activer édition) reste dans Design.
+export default function Visualizer({ fill = false, compact = false }: { fill?: boolean; compact?: boolean }) {
+  const mode = useSyncExternalStore(subscribeMode, () => sharedMode, () => "3d" as VisualizerMode);
+  const setMode = setSharedMode;
+  const [expanded, setDetached] = useState(false);
+  const detached = expanded;
+  const fixtureCount = useStore((s) => s.fixtures.length);
+  const groupCount = useStore((s) => s.dmxGroups.length);
+
+  const plan = compact ? <StagePlan capabilities="perform" /> : <StagePlan capabilities="build" />;
+  const body = mode === "3d" ? <VisualizerView /> : plan;
+  const summary = compact && mode === "2d" ? (
+    <p className="border-b border-white/5 px-3 py-1 text-[10px] font-bold uppercase tracking-widest text-slate-400">
+      {fixtureCount} projecteur{fixtureCount > 1 ? "s" : ""} · {groupCount} groupe{groupCount > 1 ? "s" : ""}
+    </p>
+  ) : null;
 
   const toolbar = (
     <div className="flex items-center gap-1.5">
@@ -40,10 +68,10 @@ export default function Visualizer() {
         type="button"
         onClick={() => setDetached((value) => !value)}
         className="flex items-center gap-1 rounded-lg border border-white/10 bg-black/40 px-2 py-1 text-[10px] font-black uppercase tracking-widest text-slate-300 hover:bg-white/5"
-        title={detached ? "Revenir dans le tableau de bord" : "Agrandir le visualiseur"}
+        title={detached ? "Réduire le visualiseur" : "Agrandir le visualiseur"}
       >
         {detached ? <Minimize2 className="h-3 w-3" /> : <Maximize2 className="h-3 w-3" />}
-        {detached ? "Réduire" : "Détacher"}
+        {detached ? "Réduire" : "Agrandir"}
       </button>
     </div>
   );
@@ -61,11 +89,12 @@ export default function Visualizer() {
   }
 
   return (
-    <div className="flex h-[420px] min-h-0 flex-col overflow-hidden rounded-xl border border-white/5 bg-[#0a0c10]">
+    <div className={`flex min-h-0 flex-col overflow-hidden rounded-xl border border-white/5 bg-[#0a0c10] ${fill ? "h-full flex-1" : "h-[420px]"}`}>
       <div className="flex items-center justify-between gap-2 border-b border-white/5 px-2 py-1.5">
         <span className="text-[10px] font-black uppercase tracking-widest text-slate-400">Visualiseur</span>
         {toolbar}
       </div>
+      {summary}
       <div className="relative min-h-0 flex-1">{body}</div>
     </div>
   );
