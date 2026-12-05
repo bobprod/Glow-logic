@@ -332,7 +332,13 @@ export default function StagePlan({ capabilities = "perform", forcedEditMode, sh
   return (
     <div className={buildMode ? "grid h-full min-h-0 grid-cols-[minmax(0,1fr)_320px] grid-rows-[minmax(0,1fr)] gap-3 p-3" : "space-y-3"}>
       <div className={buildMode ? "flex min-h-0 flex-col gap-3" : "space-y-3"}>
-      <div className="flex flex-col gap-3 rounded-xl border border-white/5 bg-black/25 p-3 sm:flex-row sm:items-center sm:justify-between">
+      {/* Consigne en Programmer : affichée en bas de l'écran, à la place de l'en-tête. */}
+      {isRoleForced && !stagePlanEditMode && (
+        <div className="pointer-events-none fixed bottom-4 left-1/2 z-40 -translate-x-1/2 rounded-full border border-cyan-400/30 bg-black/80 px-4 py-2 text-xs font-semibold text-cyan-200 shadow-xl backdrop-blur-md">
+          Cliquez un projecteur pour le régler
+        </div>
+      )}
+      <div className={`${isRoleForced && !stagePlanEditMode ? "hidden" : "flex"} flex-col gap-3 rounded-xl border border-white/5 bg-black/25 p-3 sm:flex-row sm:items-center sm:justify-between`}>
         <div>
           <p className="text-[10px] font-black uppercase tracking-widest text-cyan-400">
             {!buildMode ? "Plan de scène" : isRoleForced ? (stagePlanEditMode ? "Plan de feu · placer" : "Plan de feu · choisir") : "Plan de feu Build"}
@@ -609,18 +615,20 @@ export default function StagePlan({ capabilities = "perform", forcedEditMode, sh
         )}
 
         {visibleFixtures.length === 0 && (
-          <div className="pointer-events-none absolute inset-0 flex items-center justify-center text-center text-xs font-semibold text-slate-500">
+          <div className="pointer-events-none absolute inset-x-0 top-2 z-10 flex justify-center px-10 text-center"><span className="rounded-md bg-black/60 px-2.5 py-1 text-xs font-semibold text-slate-400">
             {isRoleForced
               ? stagePlanEditMode
                 ? "Aucun projecteur sur le plan. Cliquez « + Fixture » pour en placer un."
                 : "Aucun projecteur sur le plan. Allez à l'étape « Placer » pour les poser."
               : "Activez le mode Edit puis ajoutez des fixtures au plan."}
-          </div>
+            </span></div>
         )}
 
-        <div className="pointer-events-none absolute bottom-2 right-3 z-20 text-[9px] font-bold uppercase tracking-widest text-slate-600">
-          Glisser : lasso · Ctrl+molette : zoom · Alt+glisser : déplacer la vue
-        </div>
+        {visibleFixtures.length > 0 && (
+          <div className="pointer-events-none absolute bottom-2 right-3 z-20 text-[9px] font-bold uppercase tracking-widest text-slate-600">
+            Glisser : lasso · Ctrl+molette : zoom · Alt+glisser : déplacer la vue
+          </div>
+        )}
       </div>
 
       {/* Quick Strip — visible when a fixture is selected and sidebar inspector is not already open */}

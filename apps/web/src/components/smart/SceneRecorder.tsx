@@ -156,7 +156,7 @@ export default function SceneRecorder() {
   };
 
   return (
-    <div className="flex items-center gap-3 border-b border-white/5 bg-black/30 px-4 py-2">
+    <div className="flex shrink-0 items-center gap-2 border-b border-white/5 bg-black/30 px-3 py-1.5 md:gap-3 md:px-4 md:py-2">
       <span className="text-[10px] font-black uppercase tracking-wider text-slate-400">Scène</span>
       {!recording ? (
         <button
@@ -179,7 +179,7 @@ export default function SceneRecorder() {
           Arrêter · {(elapsedMs / 1000).toFixed(1)} s
         </button>
       )}
-      <span className="text-[10px] text-slate-500">
+      <span className="hidden truncate text-[10px] text-slate-500 md:inline">
         {canRecord ? `${selected.length} projecteur(s) sélectionné(s)` : "Sélectionnez des projecteurs dans le plan"}
       </span>
     </div>

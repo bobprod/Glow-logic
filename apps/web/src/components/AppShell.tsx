@@ -586,29 +586,6 @@ export default function AppShell({ routeMode }: AppShellProps = {}) {
                 );
               })}
 
-              {/* Séparateur + échappatoire Avancé */}
-              <div className="my-1.5 h-px bg-white/5" />
-              <button
-                onClick={() => setDesignStep("advanced")}
-                className={`flex items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-xs tracking-wide transition-all cursor-pointer border ${
-                  designStep === "advanced"
-                    ? "bg-purple-500/15 border-purple-500/40 text-purple-300"
-                    : "border-transparent text-slate-400 hover:text-slate-200 hover:bg-white/5"
-                }`}
-              >
-                <span
-                  className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-full ${
-                    designStep === "advanced" ? "bg-purple-500 text-white" : "bg-white/5 text-slate-500"
-                  }`}
-                >
-                  <Settings2 className="h-3.5 w-3.5" />
-                </span>
-                <span className="min-w-0 flex-1">
-                  <span className="block font-semibold leading-tight">Avancé</span>
-                  <span className="block text-[10px] text-slate-500 leading-tight">Graphe nodal</span>
-                </span>
-              </button>
-
               {/* Bas du rail : bouton Suivant → (masqué sur sequence/advanced). L'armement laser/pyro est dans la barre du haut. */}
               <div className="mt-auto flex flex-col gap-1.5">
                 {/* Bouton Suivant → (masqué sur sequence/advanced) */}
@@ -659,7 +636,7 @@ export default function AppShell({ routeMode }: AppShellProps = {}) {
 
               {/* Panneau bas (Fixture Controller) — uniquement à l'étape "program" */}
               {layout.controlsDrawer && isBottomPanelVisible && (
-                <div className="h-[260px] min-h-[180px] max-h-[380px] border-t border-white/5 bg-[#0a0c10] flex flex-col relative shrink-0 z-30 shadow-[0_-5px_25px_rgba(0,0,0,0.5)]">
+                <div className="h-[clamp(170px,36vh,260px)] border-t border-white/5 bg-[#0a0c10] flex flex-col relative shrink-0 z-30 shadow-[0_-5px_25px_rgba(0,0,0,0.5)]">
                   {/* Tab handle button */}
                   <button
                     onClick={() => setIsBottomPanelVisible(false)}
@@ -692,7 +669,7 @@ export default function AppShell({ routeMode }: AppShellProps = {}) {
 
             {/* PANNEAU DROIT : Scènes — uniquement à l'étape "program" */}
             {layout.looksPanel && isRightPanelVisible && (
-              <div className="w-[360px] max-[1100px]:w-[280px] min-w-[240px] max-w-[40vw] border-l border-white/5 bg-[#0c0e12] flex flex-col z-40 relative h-full overflow-hidden shadow-2xl">
+              <div className="w-[300px] max-[1100px]:w-[240px] min-w-[210px] max-w-[36vw] border-l border-white/5 bg-[#0c0e12] flex flex-col z-40 relative h-full overflow-hidden shadow-2xl">
                 <div className="flex items-center justify-between bg-[#07090e] border-b border-white/5 px-3 py-2 shrink-0">
                   <h2 className="text-[10px] font-black uppercase tracking-widest text-slate-300">Looks</h2>
                   <button
