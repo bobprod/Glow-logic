@@ -25,7 +25,7 @@ export default function ApcPadGrid({ touch = false }: { touch?: boolean }) {
 
   return (
     // Grille fluide : elle remplit la largeur ET la hauteur disponibles (pads non carrés forcés).
-    <div className={`grid h-full min-h-[120px] grid-cols-8 grid-rows-8 ${touch ? "gap-2" : "gap-1"}`}>
+    <div className={`grid h-full min-h-[56px] grid-cols-8 grid-rows-8 ${touch ? "gap-2" : "gap-1"}`}>
       {ROW_COLORS.map((color, row) =>
         Array.from({ length: 8 }, (_, col) => {
           const pad = padAt(row * 8 + col);

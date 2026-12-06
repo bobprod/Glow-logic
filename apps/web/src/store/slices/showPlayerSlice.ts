@@ -58,7 +58,7 @@ export interface ShowPlayerSlice {
   setAudioSource: (src: 'player' | 'mic') => void;
   fetchDmxGroups: () => Promise<void>;
   setDmxGroups: (groups: DmxGroup[]) => void;
-  addDmxGroup: () => void;
+  addDmxGroup: (opts?: { fixtureIds?: string[] }) => void;
   updateDmxGroup: (id: string, updates: Partial<DmxGroup>) => void;
   deleteDmxGroup: (id: string) => void;
   reorderDmxGroups: (fromOrder: number, toOrder: number) => void;
@@ -297,15 +297,16 @@ export const createShowPlayerSlice: StateCreator<any, [], [], ShowPlayerSlice> =
       groupColors: s.groupColors,
       groupPresets: s.groupPresets,
     })),
-    addDmxGroup: () => {
+    addDmxGroup: (opts) => {
       const state = get();
       if (state.dmxGroups.length >= 12) return;
       const order = state.dmxGroups.length;
+      // Les projecteurs sont rangés dans le groupe dès la création : pas de réassignation après coup.
       const group: DmxGroup = {
         id: `${slugify(`Groupe ${order + 1}`)}-${Date.now().toString(36)}`,
         name: `Groupe ${order + 1}`,
         color: '#22d3ee',
-        fixtureIds: [],
+        fixtureIds: Array.isArray(opts?.fixtureIds) ? [...opts.fixtureIds] : [],
         order,
       };
       let activeGroupId = group.id;

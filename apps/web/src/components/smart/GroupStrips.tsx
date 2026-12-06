@@ -53,6 +53,7 @@ export default function GroupStrips({ performanceMode = false, readonly = false 
     addDmxGroup,
     updateDmxGroup,
     deleteDmxGroup,
+    addToast,
     reorderDmxGroups,
     groupPresets,
     saveGroupPreset,
@@ -227,7 +228,9 @@ export default function GroupStrips({ performanceMode = false, readonly = false 
                   <button
                     onClick={() => {
                       if (showLock) return;
-                      if (window.confirm(`Supprimer le groupe "${group.name}" ?`)) deleteDmxGroup(group.id);
+                      // Pas de confirmation native : le groupe reste restaurable avec Ctrl+Z.
+                      deleteDmxGroup(group.id);
+                      addToast({ type: "info", message: `Groupe « ${group.name} » supprimé`, detail: "Ctrl+Z pour le restaurer." });
                     }}
                     disabled={showLock}
                     className="rounded p-1 text-red-300 hover:bg-red-500/10 disabled:opacity-30"
@@ -320,7 +323,7 @@ export default function GroupStrips({ performanceMode = false, readonly = false 
           <button
             type="button"
             disabled={dmxGroups.length >= 12}
-            onClick={addDmxGroup}
+            onClick={() => addDmxGroup()}
             title={dmxGroups.length >= 12 ? "Maximum 12 groupes" : "Ajouter un groupe"}
             className="flex min-h-[260px] flex-col items-center justify-center gap-2 rounded-xl border border-dashed border-cyan-500/30 bg-cyan-500/[0.04] p-4 text-xs font-black text-cyan-200 hover:bg-cyan-500/10 disabled:opacity-40"
           >
