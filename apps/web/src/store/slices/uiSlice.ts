@@ -34,6 +34,9 @@ export interface UISlice {
     setIsTimelineVisible: (visible: boolean) => void;
     isSidebarVisible: boolean;
     setIsSidebarVisible: (visible: boolean) => void;
+    // Rail des étapes DESIGN (Patch, Placer, Programmer…) : replié en icônes pour libérer de la place.
+    isDesignRailCollapsed: boolean;
+    setIsDesignRailCollapsed: (collapsed: boolean) => void;
     selectedFixtureId: string | null;
     setSelectedFixtureId: (id: string | null) => void;
     selectedFixtureIds: string[];
@@ -55,6 +58,10 @@ export interface UISlice {
     setShowLock: (locked: boolean) => void;
     livePerformanceMode: boolean;
     setLivePerformanceMode: (on: boolean) => void;
+    // Surface de contrôle des scènes dans la fenêtre Programmer : pads APC mini ou boutons « Scènes live ».
+    // Les deux lisent la même donnée (smartPads) et déclenchent la même scène.
+    padSurface: 'apc' | 'live';
+    setPadSurface: (surface: 'apc' | 'live') => void;
     // Source de vérité UNIQUE pour "scène en live / lecture-seule".
     // Aujourd'hui dérivée directement de livePerformanceMode (le flag pivot),
     // mais centralisée ici pour que SceneController/GroupStrips ne dépendent
@@ -94,10 +101,14 @@ export const createUISlice: StateCreator<UISlice, [], [], UISlice> = (set) => ({
     designStep: 'patch',
     // designStep pilote la zone Design seule ; proView (vue Manuel/Smart) reste indépendant.
     setDesignStep: (step) => set({ designStep: step }),
+    // Valeurs de départ identiques côté serveur et navigateur (sinon erreur d'hydratation).
+    // Sur téléphone, AppShell replie la timeline, la sidebar et le tiroir CONTROLES au montage.
     isTimelineVisible: true,
     setIsTimelineVisible: (visible) => set({ isTimelineVisible: visible }),
     isSidebarVisible: true,
     setIsSidebarVisible: (visible) => set({ isSidebarVisible: visible }),
+    isDesignRailCollapsed: false,
+    setIsDesignRailCollapsed: (collapsed) => set({ isDesignRailCollapsed: collapsed }),
     selectedFixtureId: null,
     setSelectedFixtureId: (id) => set({ selectedFixtureId: id }),
     selectedFixtureIds: [],
@@ -144,9 +155,9 @@ export const createUISlice: StateCreator<UISlice, [], [], UISlice> = (set) => ({
     }),
     selectedStageGroup: null,
     setSelectedStageGroup: (group) => set({ selectedStageGroup: group }),
-    // Écran court (tablette, ~450-550 px de haut) : la bande CONTROLES démarre repliée
+    // Téléphone ou écran court (moins de 560 px de haut) : AppShell replie la bande CONTROLES au montage
     // pour laisser le plan de feu visible. Le bouton CONTROLES la rouvre.
-    isBottomPanelVisible: typeof window === "undefined" || window.innerHeight >= 560,
+    isBottomPanelVisible: true,
     setIsBottomPanelVisible: (visible) => set({ isBottomPanelVisible: visible }),
     isRightPanelVisible: true,
     setIsRightPanelVisible: (visible) => set({ isRightPanelVisible: visible }),
@@ -157,6 +168,8 @@ export const createUISlice: StateCreator<UISlice, [], [], UISlice> = (set) => ({
         setHistoryLock(locked);
         set({ showLock: locked });
     },
+    padSurface: 'apc',
+    setPadSurface: (surface) => set({ padSurface: surface }),
     livePerformanceMode: false,
     // isLive reste synchronisé avec livePerformanceMode (même valeur).
     // On le maintient comme champ stocké plutôt que getter pour rester

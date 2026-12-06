@@ -20,7 +20,7 @@ import ColorPickerNode from "./nodes/ColorPickerNode";
 import FixtureNode from "./nodes/FixtureNode";
 
 import { Suspense, lazy } from "react";
-import { Settings2, Check, ArrowRight, Wand2, X } from "lucide-react";
+import { Settings2, Check, ArrowRight, Wand2, X, PanelLeftClose, PanelLeftOpen } from "lucide-react";
 import TopBar from "./TopBar";
 import MidiListener from "./MidiListener";
 import GamepadController from "./GamepadController";
@@ -42,7 +42,6 @@ const FixtureController = lazy(() => import("./FixtureController"));
 const GuidedTour = lazy(() => import("./ui/GuidedTour"));
 const LivePerformanceView = lazy(() => import("./smart/LivePerformanceView"));
 const LooksBoard = lazy(() => import("./smart/LooksBoard"));
-import SceneRecorder from "./smart/SceneRecorder";
 const PatchPanel = lazy(() => import("./PatchPanel"));
 const OrchestratorController = lazy(() => import("./OrchestratorController"));
 
@@ -238,6 +237,7 @@ export default function AppShell({ routeMode }: AppShellProps = {}) {
     appMode, setAppMode, proView, setProView,
     designStep, setDesignStep,
     isBottomPanelVisible, setIsBottomPanelVisible,
+    isDesignRailCollapsed, setIsDesignRailCollapsed,
     isRightPanelVisible, setIsRightPanelVisible,
     activeRightTab, setActiveRightTab,
     selectFixture,
@@ -245,6 +245,18 @@ export default function AppShell({ routeMode }: AppShellProps = {}) {
     livePerformanceMode, setLivePerformanceMode,
   } = useStore();
   const [aiPanelOpen, setAiPanelOpen] = useState(false);
+
+  // Réglages d'affichage selon la taille de l'écran, appliqués une seule fois après le montage
+  // (le store démarre identique côté serveur et navigateur, pour éviter l'erreur d'hydratation).
+  useEffect(() => {
+    const ui = useStore.getState();
+    const narrow = window.innerWidth < 768;
+    if (narrow) {
+      ui.setIsTimelineVisible(false);
+      ui.setIsSidebarVisible(false);
+    }
+    if (narrow || window.innerHeight < 560) ui.setIsBottomPanelVisible(false);
+  }, []);
   // Emplacement où la timeline s'affiche en grand à l'étape Séquencer (voir stepLayout).
   const [sequenceSlot, setSequenceSlot] = useState<HTMLElement | null>(null);
   const layout = stepLayout(designStep, appMode);
@@ -528,13 +540,31 @@ export default function AppShell({ routeMode }: AppShellProps = {}) {
               ? GUIDED_ORDER[activeIdx + 1]
               : null;
           return (
-          <div className="relative flex-1 flex overflow-hidden bg-[#07090e]">
+          <div className="relative flex-1 flex flex-col md:flex-row min-h-0 overflow-hidden bg-[#07090e]">
             {/* RAIL GAUCHE : pipeline numéroté 4 étapes + Avancé */}
-            <nav className="w-[150px] max-[1100px]:w-[120px] shrink-0 border-r border-white/5 bg-[#0a0c10] flex flex-col p-3 gap-1.5">
+            {/* Sur téléphone et tablette étroite, le rail devient une bande horizontale défilante (étapes en icônes + nom). */}
+            <nav
+              aria-label="Étapes du mode DESIGN"
+              className={`w-full ${isDesignRailCollapsed ? "md:w-[52px]" : "md:w-[124px]"} md:transition-[width] md:duration-200 shrink-0 border-b md:border-b-0 md:border-r border-white/5 bg-[#0a0c10] flex flex-row md:flex-col overflow-x-auto md:overflow-visible p-2 gap-1.5`}
+            >
+              {/* Replier / déplier le rail (tablette et bureau) : libère de la place pour le plan et les réglages. */}
+              <button
+                type="button"
+                onClick={() => setIsDesignRailCollapsed(!isDesignRailCollapsed)}
+                aria-pressed={isDesignRailCollapsed}
+                aria-label={isDesignRailCollapsed ? "Déplier le menu des étapes" : "Replier le menu des étapes"}
+                title={isDesignRailCollapsed ? "Déplier le menu des étapes" : "Replier le menu des étapes"}
+                className={`hidden md:flex h-7 items-center rounded-md border border-white/5 text-slate-500 transition-colors hover:bg-white/5 hover:text-slate-200 cursor-pointer ${
+                  isDesignRailCollapsed ? "justify-center" : "justify-end px-2"
+                }`}
+              >
+                {isDesignRailCollapsed ? <PanelLeftOpen className="h-4 w-4" /> : <PanelLeftClose className="h-4 w-4" />}
+              </button>
+
               {/* Copilote centrale : IA Lumière, dispo depuis toutes les étapes */}
               <button
                 onClick={() => setAiPanelOpen((v) => !v)}
-                className={`flex items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-xs tracking-wide transition-all cursor-pointer border ${
+                className={`flex items-center gap-2 rounded-lg ${isDesignRailCollapsed ? "md:justify-center md:px-0" : ""} px-2 py-1.5 text-left text-xs tracking-wide transition-all cursor-pointer border ${
                   aiPanelOpen
                     ? "bg-violet-500/25 border-violet-400/60 text-violet-200 shadow-[0_0_18px_rgba(139,92,246,0.35)]"
                     : "bg-violet-500/10 border-violet-500/40 text-violet-300 hover:bg-violet-500/20"
@@ -544,13 +574,13 @@ export default function AppShell({ routeMode }: AppShellProps = {}) {
                 <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-violet-500 text-white">
                   <Wand2 className="h-3.5 w-3.5" />
                 </span>
-                <span className="min-w-0 flex-1">
+                <span className={`min-w-0 flex-1 ${isDesignRailCollapsed ? "md:hidden" : ""}`}>
                   <span className="block font-semibold leading-tight">IA Lumière</span>
-                  <span className="block text-[10px] text-violet-400/70 leading-tight">Copilote</span>
+                  <span className="block text-[11px] text-violet-300/80 leading-tight">Copilote</span>
                 </span>
               </button>
 
-              <div className="my-1.5 h-px bg-white/5" />
+              <div className="my-1.5 hidden md:block h-px bg-white/5" />
 
               {GUIDED_STEPS.map((step) => {
                 const stepIdx = GUIDED_ORDER.indexOf(step.key);
@@ -561,7 +591,9 @@ export default function AppShell({ routeMode }: AppShellProps = {}) {
                   <button
                     key={step.key}
                     onClick={() => setDesignStep(step.key)}
-                    className={`flex items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-xs tracking-wide transition-all cursor-pointer border ${
+                    title={`${step.label} : ${step.sub}`}
+                    aria-current={isActive ? "step" : undefined}
+                    className={`flex items-center gap-2 rounded-lg ${isDesignRailCollapsed ? "md:justify-center md:px-0" : ""} px-2 py-1.5 text-left text-xs tracking-wide transition-all cursor-pointer border ${
                       isActive
                         ? "bg-purple-500/15 border-purple-500/40 text-purple-300"
                         : "border-transparent text-slate-400 hover:text-slate-200 hover:bg-white/5"
@@ -578,9 +610,9 @@ export default function AppShell({ routeMode }: AppShellProps = {}) {
                     >
                       {isDone ? <Check className="h-3.5 w-3.5" /> : step.n}
                     </span>
-                    <span className="min-w-0 flex-1">
+                    <span className={`min-w-0 flex-1 ${isDesignRailCollapsed ? "md:hidden" : ""}`}>
                       <span className="block font-semibold leading-tight">{step.label}</span>
-                      <span className="block text-[10px] text-slate-500 leading-tight">{step.sub}</span>
+                      <span className="hidden md:block text-[11px] text-slate-400 leading-tight">{step.sub}</span>
                     </span>
                   </button>
                 );
@@ -592,16 +624,18 @@ export default function AppShell({ routeMode }: AppShellProps = {}) {
                 {nextStep && (
                   <button
                     onClick={() => setDesignStep(nextStep)}
-                    className="flex items-center justify-center gap-1.5 rounded-lg border border-purple-500/30 bg-purple-500/10 px-2.5 py-2 text-xs font-bold tracking-wide text-purple-300 transition-all hover:bg-purple-500/20 cursor-pointer"
+                    title="Étape suivante"
+                    aria-label="Étape suivante"
+                    className="flex items-center justify-center gap-1.5 rounded-lg border border-purple-500/30 bg-purple-500/10 px-2 py-1.5 text-xs font-bold tracking-wide text-purple-300 transition-all hover:bg-purple-500/20 cursor-pointer"
                   >
-                    Suivant <ArrowRight className="h-3.5 w-3.5" />
+                    <span className={isDesignRailCollapsed ? "md:hidden" : ""}>Suivant</span> <ArrowRight className="h-3.5 w-3.5" />
                   </button>
                 )}
               </div>
             </nav>
 
             {/* ZONE CENTRALE : viewport contextuel selon designStep */}
-            <div className="flex-1 flex flex-col overflow-hidden relative min-w-0 h-full">
+            <div className="flex-1 flex flex-col overflow-hidden relative min-w-0 min-h-0 h-full">
               <div className="flex-1 flex flex-col overflow-hidden relative min-h-0">
                 {designStep === "patch" && (
                   <Suspense fallback={<div className="flex-1 flex items-center justify-center text-slate-500 text-sm">Chargement du patch…</div>}>
@@ -636,7 +670,7 @@ export default function AppShell({ routeMode }: AppShellProps = {}) {
 
               {/* Panneau bas (Fixture Controller) — uniquement à l'étape "program" */}
               {layout.controlsDrawer && isBottomPanelVisible && (
-                <div className="h-[clamp(170px,36vh,260px)] border-t border-white/5 bg-[#0a0c10] flex flex-col relative shrink-0 z-30 shadow-[0_-5px_25px_rgba(0,0,0,0.5)]">
+                <div className="h-[clamp(150px,32dvh,260px)] md:h-[clamp(170px,36vh,260px)] border-t border-white/5 bg-[#0a0c10] flex flex-col relative shrink-0 z-30 shadow-[0_-5px_25px_rgba(0,0,0,0.5)]">
                   {/* Tab handle button */}
                   <button
                     onClick={() => setIsBottomPanelVisible(false)}
@@ -646,7 +680,6 @@ export default function AppShell({ routeMode }: AppShellProps = {}) {
                     <span>▼</span> CONTROLES
                   </button>
 
-                  <SceneRecorder />
                   <div className="flex-1 overflow-hidden min-h-0">
                     <Suspense fallback={<div className="h-full flex items-center justify-center text-slate-500 text-sm">Chargement des réglages…</div>}>
                       <FixtureController className="h-full border-0 rounded-none bg-transparent" />
@@ -669,7 +702,7 @@ export default function AppShell({ routeMode }: AppShellProps = {}) {
 
             {/* PANNEAU DROIT : Scènes — uniquement à l'étape "program" */}
             {layout.looksPanel && isRightPanelVisible && (
-              <div className="w-[300px] max-[1100px]:w-[240px] min-w-[210px] max-w-[36vw] border-l border-white/5 bg-[#0c0e12] flex flex-col z-40 relative h-full overflow-hidden shadow-2xl">
+              <div className="w-full md:w-[236px] md:min-w-[200px] md:max-w-[30vw] border-t md:border-t-0 md:border-l border-white/5 bg-[#0c0e12] flex flex-col z-40 relative h-[40dvh] md:h-full min-h-0 overflow-hidden shadow-2xl">
                 <div className="flex items-center justify-between bg-[#07090e] border-b border-white/5 px-3 py-2 shrink-0">
                   <h2 className="text-[10px] font-black uppercase tracking-widest text-slate-300">Looks</h2>
                   <button

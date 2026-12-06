@@ -16,22 +16,14 @@ interface FixtureControllerProps {
 }
 
 export default function FixtureController({ className = "" }: FixtureControllerProps) {
-  const {
-    fixtures,
-    fetchFixtures,
-    selectedFixtureId,
-    selectFixture: selectFixtureInStore,
-    selectedFixtureIds,
-  } = useStore();
-
-  // focusMode / setFocusMode are added by the state agent (uiSlice). Tolerant
-  // access so this component compiles even if the store shape lags behind.
-  const store = useStore() as unknown as {
-    focusMode?: boolean;
-    setFocusMode?: (v: boolean) => void;
-  };
-  const focusMode = store.focusMode ?? false;
-  const setFocusMode = store.setFocusMode ?? (() => {});
+  // Sélecteurs : le tiroir ne se redessine plus à chaque changement du store.
+  const fixtures = useStore((s) => s.fixtures);
+  const fetchFixtures = useStore((s) => s.fetchFixtures);
+  const selectedFixtureId = useStore((s) => s.selectedFixtureId);
+  const selectFixtureInStore = useStore((s) => s.selectFixture);
+  const selectedFixtureIds = useStore((s) => s.selectedFixtureIds);
+  const focusMode = useStore((s) => s.focusMode) ?? false;
+  const setFocusMode = useStore((s) => s.setFocusMode) ?? (() => {});
 
   // Display-only filter: a fixture is "used" when it has at least one patched
   // channel. Does NOT mutate the store — filtering happens at render time only.
@@ -55,8 +47,8 @@ export default function FixtureController({ className = "" }: FixtureControllerP
 
   return (
     <div className={`flex h-full w-full gap-4 overflow-hidden bg-[#090b0e] p-4 text-slate-300 ${className}`}>
-      <aside className="w-[240px] shrink-0 rounded-xl border border-white/5 bg-[#12141A] p-3">
-        <div className="mb-3 flex items-center justify-between gap-2">
+      <aside className="w-[200px] shrink-0 overflow-y-auto overflow-x-hidden rounded-xl border border-white/5 bg-[#12141A] p-3">
+        <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2">
             <Lightbulb className="h-4 w-4 text-cyan-400" />
             <h2 className="text-xs font-black uppercase tracking-widest text-white">Projecteurs</h2>
@@ -65,7 +57,7 @@ export default function FixtureController({ className = "" }: FixtureControllerP
             type="button"
             onClick={() => setFocusMode(!focusMode)}
             aria-pressed={focusMode}
-            title={focusMode ? "Afficher toutes les fixtures" : "Afficher uniquement les fixtures utilisees"}
+            title={focusMode ? "Afficher tous les projecteurs" : "Afficher seulement les projecteurs qui ont des canaux patchés"}
             className={`flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-[10px] font-black uppercase tracking-widest transition-all ${
               focusMode
                 ? "border-cyan-400/40 bg-cyan-400/10 text-cyan-200"

@@ -99,12 +99,12 @@ export default function TopBar() {
   };
 
   return (
-    <div className="min-h-[4rem] py-2 bg-[#0a0c10]/95 backdrop-blur-xl border-b border-white/5 flex flex-nowrap items-center gap-x-2 px-3 z-50 shrink-0 sticky top-0 overflow-x-auto">
+    <div className="min-h-[4rem] py-2 bg-[#0a0c10]/95 backdrop-blur-xl border-b border-white/5 flex flex-wrap md:flex-nowrap items-center gap-x-2 gap-y-2 px-2 md:px-3 z-50 shrink-0 sticky top-0 md:overflow-x-auto">
       <div className="shrink-0">
         <ModeGroup goHome={goHome} />
       </div>
 
-      <div className="flex shrink-0 flex-nowrap items-center justify-center gap-x-2">
+      <div className="flex shrink-0 flex-wrap md:flex-nowrap items-center justify-center gap-x-2 gap-y-2">
         <TempoGroup />
         <div className="h-5 w-px bg-white/10 shrink-0" />
         {/* Bouton Statut : ouvre un sous-menu (LASER, PYRO, sorties, timeline, projet). */}

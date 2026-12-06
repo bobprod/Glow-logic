@@ -100,6 +100,7 @@ const useStore = create<StoreState>()(
         appMode: state.appMode,
         proView: state.proView,
         designStep: state.designStep,
+        isDesignRailCollapsed: state.isDesignRailCollapsed,
         smartSidebarPanel: state.smartSidebarPanel,
         showLock: state.showLock,
         timelineHeight: state.timelineHeight,

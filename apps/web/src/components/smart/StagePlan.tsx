@@ -27,7 +27,7 @@ import {
 } from "../../lib/stagePlanTools";
 import { redoHistory, runGrouped, undoHistory } from "../../store/history";
 import FixtureQuickStrip from "./FixtureQuickStrip";
-import ApcMiniPanel from "./ApcMiniPanel";
+import PadSurfacePanel from "./PadSurfacePanel";
 import LiveFixtureLight from "./LiveFixtureLight";
 
 function fixtureKey(fixture: PatchedFixture) {
@@ -331,13 +331,14 @@ export default function StagePlan({ capabilities = "perform", forcedEditMode, sh
   const hiddenCount = hiddenFixtures.length;
 
   return (
-    <div className={buildMode ? "grid h-full min-h-0 grid-cols-[minmax(0,1fr)_320px] grid-rows-[minmax(0,1fr)] gap-3 p-3" : "space-y-3"}>
+    <div className={buildMode ? "grid h-full min-h-0 grid-cols-1 md:grid-cols-[minmax(0,1fr)_320px] grid-rows-[minmax(0,1fr)] gap-3 p-2 md:p-3 overflow-y-auto md:overflow-visible" : "space-y-3"}>
       <div className={buildMode ? "flex min-h-0 flex-col gap-3" : "space-y-3"}>
-      {/* Consigne en Programmer : affichée en bas de l'écran, à la place de l'en-tête. */}
-      {isRoleForced && !stagePlanEditMode && (
-        <div className="pointer-events-none fixed bottom-4 left-1/2 z-40 -translate-x-1/2 rounded-full border border-cyan-400/30 bg-black/80 px-4 py-2 text-xs font-semibold text-cyan-200 shadow-xl backdrop-blur-md">
+      {/* Consigne en Programmer : une ligne dans le flux (ne recouvre plus les réglages),
+          affichée seulement tant qu'aucun projecteur n'est sélectionné. */}
+      {isRoleForced && !stagePlanEditMode && selectedIds.length === 0 && (
+        <p role="status" className="shrink-0 rounded-lg border border-cyan-400/20 bg-cyan-500/5 px-3 py-1.5 text-xs font-semibold text-cyan-200">
           Cliquez un projecteur pour le régler
-        </div>
+        </p>
       )}
       <div className={`${isRoleForced && !stagePlanEditMode ? "hidden" : "flex"} flex-col gap-3 rounded-xl border border-white/5 bg-black/25 p-3 sm:flex-row sm:items-center sm:justify-between`}>
         <div>
@@ -643,7 +644,7 @@ export default function StagePlan({ capabilities = "perform", forcedEditMode, sh
         />
       )}
       </div>
-      {buildMode && isRoleForced && !stagePlanEditMode && <ApcMiniPanel />}
+      {buildMode && isRoleForced && !stagePlanEditMode && <PadSurfacePanel />}
       {metricsVisible && (
         <BuildPlanPanel
           fixturesCount={fixtures.length}

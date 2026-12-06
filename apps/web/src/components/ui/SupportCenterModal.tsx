@@ -124,7 +124,7 @@ export function SupportCenterModal({ onClose }: SupportCenterModalProps) {
 
   return createPortal(
     <div className="fixed inset-0 z-[100] flex items-center justify-center bg-black/80 backdrop-blur-md">
-      <div className="w-full max-w-5xl h-[84vh] bg-[#12141A] border border-cyan-500/20 rounded-2xl shadow-2xl shadow-cyan-500/5 overflow-hidden flex flex-col">
+      <div className="w-full max-w-5xl h-[92dvh] md:h-[84vh] bg-[#12141A] border border-cyan-500/20 rounded-2xl shadow-2xl shadow-cyan-500/5 overflow-hidden flex flex-col">
         <header className="h-16 border-b border-white/5 px-5 flex items-center justify-between bg-black/25 shrink-0">
           <div>
             <h2 className="text-white font-black text-sm uppercase tracking-widest flex items-center gap-2">

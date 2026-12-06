@@ -10,6 +10,25 @@
   --color-foreground: var(--foreground);
   --font-sans: Arial, Helvetica, sans-serif;
   --font-mono: "Cascadia Mono", "Segoe UI Mono", Consolas, monospace;
+
+  /* Points de rupture unique : sm = grand téléphone, md = tablette, lg = petit bureau, xl = bureau.
+     Toute mise en page responsive doit utiliser ces valeurs, pas des pixels codés en dur. */
+  --breakpoint-sm: 40rem; /* 640px */
+  --breakpoint-md: 48rem; /* 768px : tablette */
+  --breakpoint-lg: 64rem; /* 1024px */
+  --breakpoint-xl: 80rem; /* 1280px : bureau */
+}
+
+/* Cible tactile minimale (44 px), pour les pads et boutons utilisés au doigt. */
+.touch-target {
+  min-width: 44px;
+  min-height: 44px;
+}
+
+/* Hauteur de l'application : suit la barre d'adresse mobile (dvh), avec repli sur vh. */
+.app-height {
+  height: 100vh;
+  height: 100dvh;
 }
 
 @media (prefers-color-scheme: dark) {

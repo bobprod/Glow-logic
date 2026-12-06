@@ -1363,8 +1363,8 @@ export default function MacroTimeline({ placement = 'dock', portalTarget = null 
             )}
 
             <div
-                className={`macro-timeline-container relative bg-[#12141A] border-t border-slate-800 z-40 flex shadow-[0_-10px_40px_rgba(0,0,0,0.5)] select-none ${isFill ? 'flex-1 min-h-0' : 'shrink-0'}`}
-                style={isFill ? undefined : { height: timelineHeight }}
+                className={`macro-timeline-container relative bg-[#12141A] border-t border-slate-800 z-40 flex shadow-[0_-10px_40px_rgba(0,0,0,0.5)] select-none max-w-full ${isFill ? 'flex-1 min-h-0' : 'shrink-0'}`}
+                style={isFill ? undefined : { height: `min(${timelineHeight}px, 40dvh)` }}
             >
 
                 {/* ===== Timeline Panel ===== */}
