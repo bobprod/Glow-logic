@@ -20,9 +20,9 @@ const ZONE_IDS: Record<string, number> = { Face: 1, Piste: 2, Bar: 3, Dancefloor
 
 // Fader vertical (0–100) piloté à la souris ou au doigt.
 function VFader({
-  value, onChange, label, title, disabled = false, muted = false,
+  value, onChange, label, title, disabled = false, muted = false, tall = false,
 }: {
-  value: number; onChange: (v: number) => void; label: string; title: string; disabled?: boolean; muted?: boolean;
+  value: number; onChange: (v: number) => void; label: string; title: string; disabled?: boolean; muted?: boolean; tall?: boolean;
 }) {
   const track = useRef<HTMLDivElement>(null);
   const setFromPointer = useCallback((clientY: number) => {
@@ -61,7 +61,7 @@ function VFader({
           if (e.key === "ArrowUp" || e.key === "ArrowRight") onChange(Math.min(100, value + 5));
           if (e.key === "ArrowDown" || e.key === "ArrowLeft") onChange(Math.max(0, value - 5));
         }}
-        className={`relative h-24 w-5 cursor-pointer touch-none rounded-full ${disabled ? "opacity-30" : ""}`}
+        className={`relative ${tall ? "h-40 w-8" : "h-24 w-5"} cursor-pointer touch-none rounded-full ${disabled ? "opacity-30" : ""}`}
       >
         <div className="absolute left-1/2 h-full w-1.5 -translate-x-1/2 rounded-full bg-white/10" />
         <div
@@ -78,7 +78,9 @@ function VFader({
   );
 }
 
-export default function ApcMiniPanel() {
+// touch : variante PERFORM (cibles ≥ 44 px, faders plus hauts). Même logique et même état
+// que la version Programmer : les deux vues ne divergent jamais.
+export default function ApcMiniPanel({ touch = false }: { touch?: boolean }) {
   const dmxGroups = useStore((s) => s.dmxGroups);
   const groupLevels = useStore((s) => s.groupLevels);
   const groupMutes = useStore((s) => s.groupMutes);
@@ -154,9 +156,9 @@ export default function ApcMiniPanel() {
       {/* Grille 8 × 8 pads + colonne de boutons de scène à droite */}
       <div className="flex gap-2">
         <div className="flex-1">
-          <ApcPadGrid />
+          <ApcPadGrid touch={touch} />
         </div>
-        <div className="flex w-3 flex-col gap-1">
+        <div className={`flex flex-col gap-1 ${touch ? "w-11 gap-2" : "w-3"}`}>
           {Array.from({ length: 8 }, (_, row) => {
             const inRow = padsInRow(smartPads, row);
             const rowActive = inRow.some(padActive);
@@ -169,7 +171,7 @@ export default function ApcMiniPanel() {
                 title={inRow.length === 0 ? `Rangée ${row + 1} : vide` : `Rangée ${row + 1} : ${rowActive ? "arrêter" : "lancer"}`}
                 aria-label={`Rangée ${row + 1}`}
                 aria-pressed={rowActive}
-                className={`aspect-square w-full rounded-[2px] transition-colors disabled:opacity-30 ${
+                className={`aspect-square w-full rounded-[2px] transition-colors disabled:opacity-30 ${touch ? "min-h-[44px]" : ""} ${
                   rowActive ? "bg-emerald-400 shadow-[0_0_6px_#34d399]" : "bg-white/15 hover:bg-white/30"
                 }`}
               />
@@ -192,7 +194,7 @@ export default function ApcMiniPanel() {
               title={group ? `${muted ? "Réactiver" : "Couper"} ${group.name}` : "Pas de groupe"}
               aria-label={group ? `Mute ${group.name}` : `Piste ${col + 1}`}
               aria-pressed={muted}
-              className={`aspect-square rounded-[2px] transition-colors disabled:opacity-30 ${
+              className={`aspect-square rounded-[2px] transition-colors disabled:opacity-30 ${touch ? "min-h-[44px]" : ""} ${
                 !group ? "bg-[#3a0000]" : muted ? "bg-red-500 shadow-[0_0_6px_#ef4444]" : "bg-[#5a0000] hover:bg-[#7a0000]"
               }`}
             />
@@ -213,6 +215,7 @@ export default function ApcMiniPanel() {
               title={group ? `Niveau du groupe ${group.name}` : "Pas de groupe"}
               disabled={!group}
               muted={group ? groupMutes[group.id] === true : false}
+              tall={touch}
             />
           );
         })}
@@ -222,6 +225,7 @@ export default function ApcMiniPanel() {
             onChange={(v) => setMasterDimmer(Math.round((v / 100) * 255))}
             label="Master"
             title="Master dimmer"
+            tall={touch}
           />
         </div>
       </div>
