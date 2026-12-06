@@ -7,6 +7,7 @@ import { applyMaster } from '../../lib/masterScale';
 import { buildFrame, buildRelease, padToScene, planFlash, toCrossfadeTargets, toKeyedFixtures, type Frame } from '../../lib/sceneEngine';
 import { toggleLayer } from '../../lib/padActivity';
 import type { SceneMotion } from '../../lib/sceneMotion';
+import type { RecipeRef } from '../../lib/lookRecipes/types';
 import { startSceneMotionPlayback, stopSceneMotionPlayback } from '../../lib/sceneMotionPlayer';
 import { normalizeStageGridPosition, type StageGridPosition } from '../../lib/stagePlanMapping';
 import { isReplayingHistory, pushHistory } from '../history';
@@ -30,6 +31,8 @@ export type SmartPad = {
     flash?: boolean;
     // Mouvement enregistré (lyres qui bougent) : rejoué en boucle tant que le pad est actif.
     motion?: SceneMotion;
+    // Recette de la bibliothèque « Prêts à l'emploi » d'où vient ce pad (absente pour un look enregistré).
+    recipe?: RecipeRef;
     // MIDI mapping
     midiNote: number;        // 0-127, -1 = not mapped
     midiChannel: number;     // 1-16
@@ -190,6 +193,13 @@ function normalizeEnabledChannels(channels: unknown): number[] | undefined {
     return Array.from(new Set(cleaned)).sort((a, b) => a - b);
 }
 
+function normalizeRecipeRef(recipe: unknown): RecipeRef | undefined {
+    const candidate = recipe as Partial<RecipeRef> | undefined;
+    if (!candidate || typeof candidate.id !== 'string' || candidate.id.length === 0) return undefined;
+    const intensity = Number(candidate.params?.intensity);
+    return { id: candidate.id, params: { intensity: Number.isFinite(intensity) ? Math.max(0, Math.min(100, intensity)) : 100 } };
+}
+
 function normalizeSceneMotion(motion: unknown): SceneMotion | undefined {
     const candidate = motion as Partial<SceneMotion> | undefined;
     if (!candidate || !Array.isArray(candidate.frames) || !(Number(candidate.durationMs) > 0)) return undefined;
@@ -226,6 +236,7 @@ export function normalizeSmartPads(pads: unknown): SmartPad[] {
             enabledChannels: normalizeEnabledChannels(pad.enabledChannels),
             flash: pad.flash === true ? true : undefined,
             motion: normalizeSceneMotion(pad.motion),
+            recipe: normalizeRecipeRef(pad.recipe),
             midiNote: Number(pad.midiNote ?? -1),
             midiChannel: Number(pad.midiChannel || 1),
             gridCol: Number(pad.gridCol ?? slot % 4),
