@@ -627,7 +627,7 @@ export default function StagePlan({ capabilities = "perform", forcedEditMode, sh
         )}
 
         {visibleFixtures.length > 0 && (
-          <div className="pointer-events-none absolute bottom-2 right-3 z-20 text-[9px] font-bold uppercase tracking-widest text-slate-600">
+          <div className="pointer-events-none absolute left-2 right-2 top-1.5 z-20 text-[9px] font-bold uppercase leading-tight tracking-widest text-slate-600 md:right-auto">
             Glisser : lasso · Ctrl+molette : zoom · Alt+glisser : déplacer la vue
           </div>
         )}
