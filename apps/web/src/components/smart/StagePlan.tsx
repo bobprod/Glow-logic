@@ -27,6 +27,7 @@ import {
 } from "../../lib/stagePlanTools";
 import { redoHistory, runGrouped, undoHistory } from "../../store/history";
 import FixtureQuickStrip from "./FixtureQuickStrip";
+import ApcMiniPanel from "./ApcMiniPanel";
 import LiveFixtureLight from "./LiveFixtureLight";
 
 function fixtureKey(fixture: PatchedFixture) {
@@ -642,6 +643,7 @@ export default function StagePlan({ capabilities = "perform", forcedEditMode, sh
         />
       )}
       </div>
+      {buildMode && isRoleForced && !stagePlanEditMode && <ApcMiniPanel />}
       {metricsVisible && (
         <BuildPlanPanel
           fixturesCount={fixtures.length}
