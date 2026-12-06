@@ -8,7 +8,7 @@
 //  - Clear = arrêter toutes les scènes actives.
 
 import React, { useCallback, useRef } from "react";
-import { Settings } from "lucide-react";
+import { Eraser, Settings } from "lucide-react";
 import useStore from "../../store/useStore";
 import { socket } from "../../lib/socket";
 import { effectiveGroupLevel } from "../../lib/effectLayers";
@@ -17,6 +17,55 @@ import { padsInRow, rowLaunchTargets } from "../../lib/apcPanel";
 import ApcPadGrid from "./ApcPadGrid";
 
 const ZONE_IDS: Record<string, number> = { Face: 1, Piste: 2, Bar: 3, Dancefloor: 4 };
+
+// Clear en icône (gomme), placé dans l'en-tête. Arrête toutes les scènes actives.
+// Le libellé « Clear » apparaît doucement au survol.
+export function ApcClearButton() {
+  const smartPads = useStore((s) => s.smartPads);
+  const smartActiveScene = useStore((s) => s.smartActiveScene);
+  const smartActiveLayers = useStore((s) => s.smartActiveLayers);
+  const triggerSmartPad = useStore((s) => s.triggerSmartPad);
+  const padActive = (pad: { qlcWidget: number }) => isPadActive(smartActiveScene, smartActiveLayers, pad.qlcWidget);
+  const anyActive = smartPads.some(padActive);
+
+  return (
+    <button
+      type="button"
+      onClick={() => smartPads.filter(padActive).forEach((pad) => triggerSmartPad(pad))}
+      disabled={!anyActive}
+      aria-label="Clear"
+      title="Arrêter toutes les scènes actives"
+      className="group flex items-center gap-1 rounded-md border border-white/5 bg-white/5 px-1.5 py-1 text-slate-400 opacity-60 transition-all duration-300 hover:bg-white/10 hover:opacity-100 disabled:opacity-25"
+    >
+      <Eraser className="h-3.5 w-3.5" />
+      <span className="max-w-0 overflow-hidden whitespace-nowrap text-[9px] font-bold uppercase tracking-widest opacity-0 transition-all duration-300 group-hover:max-w-[40px] group-hover:opacity-100">
+        Clear
+      </span>
+    </button>
+  );
+}
+
+// Légende des contrôles, ouverte par l'engrenage placé dans l'en-tête du panneau.
+export function ApcLegend() {
+  return (
+    <details className="group relative">
+      <summary
+        className="flex cursor-pointer list-none items-center rounded-md border border-white/10 bg-black/40 p-1 text-slate-400 hover:text-white"
+        title="Rôle des contrôles"
+        aria-label="Rôle des contrôles"
+      >
+        <Settings className="h-3.5 w-3.5" />
+      </summary>
+      <div className="absolute right-0 top-8 z-30 w-60 rounded-lg border border-white/10 bg-[#12141A] p-2.5 text-[10px] leading-relaxed text-slate-300 shadow-2xl">
+        <p><b className="text-cyan-300">Pads</b> : lancer / arrêter un look.</p>
+        <p><b className="text-cyan-300">Faders 1–8</b> : niveau de chaque groupe.</p>
+        <p><b className="text-cyan-300">Fader 9</b> : master dimmer.</p>
+        <p><b className="text-red-300">Boutons rouges</b> : couper le groupe (mute).</p>
+        <p><b className="text-emerald-300">Boutons de droite</b> : lancer ou arrêter la rangée.</p>
+      </div>
+    </details>
+  );
+}
 
 // Fader vertical (0–100) piloté à la souris ou au doigt.
 function VFader({
@@ -34,7 +83,7 @@ function VFader({
   }, [onChange]);
 
   return (
-    <div className="flex flex-1 flex-col items-center gap-1" title={title}>
+    <div className="flex min-h-0 min-w-0 flex-1 flex-col items-center gap-1" title={title}>
       <div
         ref={track}
         role="slider"
@@ -61,7 +110,7 @@ function VFader({
           if (e.key === "ArrowUp" || e.key === "ArrowRight") onChange(Math.min(100, value + 5));
           if (e.key === "ArrowDown" || e.key === "ArrowLeft") onChange(Math.max(0, value - 5));
         }}
-        className={`relative ${tall ? "h-40 w-8" : "h-24 w-5"} cursor-pointer touch-none rounded-full ${disabled ? "opacity-30" : ""}`}
+        className={`relative min-h-[60px] w-full flex-1 cursor-pointer touch-none ${tall ? "max-w-[32px]" : "max-w-[20px]"} rounded-full ${disabled ? "opacity-30" : ""}`}
       >
         <div className="absolute left-1/2 h-full w-1.5 -translate-x-1/2 rounded-full bg-white/10" />
         <div
@@ -73,7 +122,7 @@ function VFader({
           style={{ bottom: `calc(${value}% - 5px)` }}
         />
       </div>
-      <span className="max-w-full truncate text-[9px] font-bold text-slate-500">{label}</span>
+      <span className="w-full truncate text-center text-[8px] font-bold text-slate-500 sm:text-[9px]" title={title}>{label}</span>
     </div>
   );
 }
@@ -116,46 +165,11 @@ export default function ApcMiniPanel({ touch = false }: { touch?: boolean }) {
     });
   };
 
-  const stopAll = () => {
-    smartPads.filter(padActive).forEach((pad) => triggerSmartPad(pad));
-  };
-
-  const anyActive = smartPads.some(padActive);
-
   return (
-    <div className="flex flex-col gap-3">
-      {/* Commandes du haut : légende des contrôles + Clear */}
-      <div className="flex items-center justify-between gap-2">
-        <details className="group relative">
-          <summary
-            className="flex cursor-pointer list-none items-center rounded-md border border-white/10 bg-black/40 p-1.5 text-slate-400 hover:text-white"
-            title="Rôle des contrôles"
-            aria-label="Rôle des contrôles"
-          >
-            <Settings className="h-3.5 w-3.5" />
-          </summary>
-          <div className="absolute left-0 top-8 z-30 w-60 rounded-lg border border-white/10 bg-[#12141A] p-2.5 text-[10px] leading-relaxed text-slate-300 shadow-2xl">
-            <p><b className="text-cyan-300">Pads</b> : lancer / arrêter un look.</p>
-            <p><b className="text-cyan-300">Faders 1–8</b> : niveau de chaque groupe.</p>
-            <p><b className="text-cyan-300">Fader 9</b> : master dimmer.</p>
-            <p><b className="text-red-300">Boutons rouges</b> : couper le groupe (mute).</p>
-            <p><b className="text-emerald-300">Boutons de droite</b> : lancer ou arrêter la rangée.</p>
-          </div>
-        </details>
-        <button
-          type="button"
-          onClick={stopAll}
-          disabled={!anyActive}
-          title="Arrêter toutes les scènes actives"
-          className="rounded-md border border-white/10 bg-black/40 px-2 py-1 text-[9px] font-black uppercase tracking-widest text-slate-400 hover:text-white disabled:opacity-40"
-        >
-          Clear
-        </button>
-      </div>
-
+    <div className="flex h-full min-h-0 flex-col gap-1.5">
       {/* Grille 8 × 8 pads + colonne de boutons de scène à droite */}
-      <div className="flex gap-2">
-        <div className="flex-1">
+      <div className="flex min-h-[120px] flex-[3] gap-2">
+        <div className="flex min-w-0 flex-1">
           <ApcPadGrid touch={touch} />
         </div>
         <div className={`flex flex-col gap-1 ${touch ? "w-11 gap-2" : "w-3"}`}>
@@ -171,7 +185,7 @@ export default function ApcMiniPanel({ touch = false }: { touch?: boolean }) {
                 title={inRow.length === 0 ? `Rangée ${row + 1} : vide` : `Rangée ${row + 1} : ${rowActive ? "arrêter" : "lancer"}`}
                 aria-label={`Rangée ${row + 1}`}
                 aria-pressed={rowActive}
-                className={`aspect-square w-full rounded-[2px] transition-colors disabled:opacity-30 ${touch ? "min-h-[44px]" : ""} ${
+                className={`w-full flex-1 rounded-[2px] transition-colors disabled:opacity-30 ${touch ? "min-h-[44px]" : "min-h-[10px]"} ${
                   rowActive ? "bg-emerald-400 shadow-[0_0_6px_#34d399]" : "bg-white/15 hover:bg-white/30"
                 }`}
               />
@@ -181,7 +195,7 @@ export default function ApcMiniPanel({ touch = false }: { touch?: boolean }) {
       </div>
 
       {/* Boutons de piste : mute du groupe correspondant */}
-      <div className="grid grid-cols-8 gap-1">
+      <div className="grid h-6 shrink-0 grid-cols-8 gap-1">
         {Array.from({ length: 8 }, (_, col) => {
           const group = groups[col];
           const muted = group ? groupMutes[group.id] === true : false;
@@ -203,7 +217,7 @@ export default function ApcMiniPanel({ touch = false }: { touch?: boolean }) {
       </div>
 
       {/* Faders : un par groupe + master */}
-      <div className="mt-auto flex items-end gap-1.5">
+      <div className="flex min-h-[90px] min-w-0 flex-[2] items-stretch gap-1">
         {Array.from({ length: 8 }, (_, i) => {
           const group = groups[i];
           return (
@@ -219,7 +233,7 @@ export default function ApcMiniPanel({ touch = false }: { touch?: boolean }) {
             />
           );
         })}
-        <div className="ml-2 flex">
+        <div className="flex min-w-0 flex-1 border-l border-white/10 pl-1.5">
           <VFader
             value={Math.round((masterDimmer / 255) * 100)}
             onChange={(v) => setMasterDimmer(Math.round((v / 100) * 255))}

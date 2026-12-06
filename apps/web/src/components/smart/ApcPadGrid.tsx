@@ -24,7 +24,8 @@ export default function ApcPadGrid({ touch = false }: { touch?: boolean }) {
     smartPads.find((pad) => pad.page === Math.floor(index / SLOTS_PER_PAGE) && pad.slot === index % SLOTS_PER_PAGE);
 
   return (
-    <div className={`grid grid-cols-8 ${touch ? "gap-2" : "gap-1"}`}>
+    // Grille fluide : elle remplit la largeur ET la hauteur disponibles (pads non carrés forcés).
+    <div className={`grid h-full min-h-[120px] grid-cols-8 grid-rows-8 ${touch ? "gap-2" : "gap-1"}`}>
       {ROW_COLORS.map((color, row) =>
         Array.from({ length: 8 }, (_, col) => {
           const pad = padAt(row * 8 + col);
@@ -37,7 +38,7 @@ export default function ApcPadGrid({ touch = false }: { touch?: boolean }) {
               onClick={() => pad && triggerSmartPad(pad)}
               title={pad ? `${pad.name} : cliquer pour ${isActive ? "arrêter" : "lancer"}` : "Emplacement libre"}
               aria-pressed={isActive}
-              className={`flex aspect-square items-center justify-center overflow-hidden rounded-[3px] font-bold disabled:cursor-default ${
+              className={`flex h-full w-full min-h-[14px] items-center justify-center overflow-hidden rounded-[3px] font-bold disabled:cursor-default ${
                 touch ? "min-h-[44px] min-w-[44px] text-[11px]" : "text-[8px]"
               }`}
               style={{

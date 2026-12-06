@@ -5,7 +5,7 @@
 
 import React, { useState } from "react";
 import useStore from "../../store/useStore";
-import ApcMiniPanel from "./ApcMiniPanel";
+import ApcMiniPanel, { ApcClearButton, ApcLegend } from "./ApcMiniPanel";
 import { isPadActive } from "../../lib/padActivity";
 import { PAGE_COUNT, SLOTS_PER_PAGE } from "../../lib/padSlots";
 
@@ -14,11 +14,14 @@ export default function PadSurfacePanel() {
   const setPadSurface = useStore((s) => s.setPadSurface);
 
   return (
-    <aside className="flex h-full min-h-0 flex-col gap-3 overflow-y-auto rounded-xl border border-white/5 bg-black/30 p-3">
+    <aside className={`flex h-full min-h-0 flex-col gap-2 rounded-xl border border-white/5 bg-black/30 p-2 ${padSurface === "apc" ? "overflow-hidden pr-7" : "overflow-y-auto"}`}>
       <div className="flex items-center justify-between gap-2">
         <p className="text-[10px] font-black uppercase tracking-widest text-cyan-400">
-          {padSurface === "apc" ? "Akai APC mini" : "Scènes live"}
+          {padSurface === "apc" ? "APC mini" : "Scènes live"}
         </p>
+        <div className="flex items-center gap-1.5">
+          {padSurface === "apc" && <ApcClearButton />}
+          {padSurface === "apc" && <ApcLegend />}
         <div className="flex rounded-lg border border-white/10 bg-black/40 p-0.5">
           {(["apc", "live"] as const).map((surface) => (
             <button
@@ -33,6 +36,7 @@ export default function PadSurfacePanel() {
               {surface === "apc" ? "APC" : "Live"}
             </button>
           ))}
+        </div>
         </div>
       </div>
 
