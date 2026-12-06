@@ -152,7 +152,7 @@ export default function OrchestratorController({ fixtures: propFixtures = [] }: 
     fixtures: storeFixtures,
     addSmartPad, updateSmartPad, deleteSmartPad, smartPads: pads,
     setGroupLevel, setGroupMute, setGroupColor,
-    groupLevels, groupMutes, groupColors,
+    groupLevels, groupMutes, groupColors, groupMaxIntensity,
     bpm, smartBlackout, setSmartBlackout,
     addClip, viewStart,
     playlist, currentTrackIndex, updateTrackSettings,
@@ -169,7 +169,7 @@ export default function OrchestratorController({ fixtures: propFixtures = [] }: 
   // ─── System prompt builder ────────────────────────────────────────────────
   const buildSystemPrompt = () => {
     const groupsInfo = Object.entries(groupLevels).map(([g, lvl]) =>
-      `  - ${g}: niveau=${lvl}%, muet=${groupMutes[g] ? 'oui' : 'non'}, couleur=${groupColors[g]}`
+      `  - ${g}: niveau=${lvl}%, plafond=${groupMaxIntensity[g] ?? 100}% (la sortie ne dépasse jamais le plafond), muet=${groupMutes[g] ? 'oui' : 'non'}, couleur=${groupColors[g]}`
     ).join('\n');
 
     const padsInfo = pads.map(p =>

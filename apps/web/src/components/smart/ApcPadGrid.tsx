@@ -1,0 +1,58 @@
+"use client";
+
+// Grille 8 × 8 de l'Akai APC mini : 64 pads reliés aux scènes (smartPads).
+// Utilisée à l'étape Programmer (taille standard) et dans le widget PERFORM (variante tactile, cibles ≥ 44 px).
+// Chaque pad appelle triggerSmartPad : même scène, même état actif que le widget Scènes live.
+
+import React from "react";
+import useStore from "../../store/useStore";
+import { isPadActive } from "../../lib/padActivity";
+import { SLOTS_PER_PAGE } from "../../lib/padSlots";
+
+// Ligne 1 = rangée des scènes (blanche), lignes 2 à 8 = rangées de couleur.
+const ROW_COLORS = ["#f4f4f4", "#7a0000", "#7a4500", "#6b6b00", "#007a00", "#007a7a", "#00007a", "#7a007a"];
+// 16 emplacements par page : pad n = page n/16, slot n%16 (même répartition que la liste des looks).
+
+export default function ApcPadGrid({ touch = false }: { touch?: boolean }) {
+  const smartPads = useStore((s) => s.smartPads);
+  const smartActiveScene = useStore((s) => s.smartActiveScene);
+  const smartActiveLayers = useStore((s) => s.smartActiveLayers);
+  const triggerSmartPad = useStore((s) => s.triggerSmartPad);
+
+  // Retrouve la scène enregistrée à l'emplacement d'un pad (n = 0 à 63).
+  const padAt = (index: number) =>
+    smartPads.find((pad) => pad.page === Math.floor(index / SLOTS_PER_PAGE) && pad.slot === index % SLOTS_PER_PAGE);
+
+  return (
+    <div className={`grid grid-cols-8 ${touch ? "gap-2" : "gap-1"}`}>
+      {ROW_COLORS.map((color, row) =>
+        Array.from({ length: 8 }, (_, col) => {
+          const pad = padAt(row * 8 + col);
+          const isActive = pad !== undefined && isPadActive(smartActiveScene, smartActiveLayers, pad.qlcWidget);
+          return (
+            <button
+              key={`${row}:${col}`}
+              type="button"
+              disabled={!pad}
+              onClick={() => pad && triggerSmartPad(pad)}
+              title={pad ? `${pad.name} : cliquer pour ${isActive ? "arrêter" : "lancer"}` : "Emplacement libre"}
+              aria-pressed={isActive}
+              className={`flex aspect-square items-center justify-center overflow-hidden rounded-[3px] font-bold disabled:cursor-default ${
+                touch ? "min-h-[44px] min-w-[44px] text-[11px]" : "text-[8px]"
+              }`}
+              style={{
+                backgroundColor: color,
+                // Pads blancs : texte sombre pour rester lisible.
+                color: row === 0 ? "#111111" : "#ffffff",
+                opacity: pad ? 1 : 0.35,
+                boxShadow: isActive ? "0 0 8px 2px #ffffff" : undefined,
+              }}
+            >
+              {pad ? pad.name.replace(/^Scène\s*/, "S") : ""}
+            </button>
+          );
+        }),
+      )}
+    </div>
+  );
+}

@@ -1,9 +1,9 @@
 import osc from 'osc';
 import type { Server as SocketIOServer } from 'socket.io';
+import { dispatch } from '../core/commandBus';
 import { dmxRouter } from './dmxRouter';
 import { getSetting } from './database';
 import { applyBlackout } from './liveControl';
-import { ingestSyncClock } from './syncClock';
 
 // ============================================================
 // OSC Bidirectional Control Surface — Glow Logic
@@ -91,24 +91,24 @@ function handleMessage(oscMsg: { address?: unknown; args?: unknown }, io: Socket
             if (!Number.isInteger(universe) || universe < 0) return;
             if (!Number.isInteger(channel) || channel < 1 || channel > 512) return;
             const value = clamp(Math.round(clamp(f, 0, 1) * 255), 0, 255);
-            // safety-gated via le routeur
-            dmxRouter.setChannel(universe, channel, value);
+            // Passe par le bus (origine osc) : validation, routeur DMX.
+            dispatch({ type: 'dmx.set', payload: { universe, channel, value } }, 'osc');
             return;
         }
 
         if (address === '/glow/blackout') {
             const v = firstNumberArg(oscMsg);
             if (v === null) return;
-            applyBlackout(io, v >= 0.5);
+            applyBlackout(io, v >= 0.5, 'osc');
             return;
         }
 
         if (address === '/glow/bpm') {
             const v = firstNumberArg(oscMsg);
             if (v === null) return;
-            // Même chemin que l'API HTTP /api/sync/bpm : une seule source de tempo.
-            const state = ingestSyncClock({ bpm: clamp(v, 20, 300), source: 'manual' });
-            io.emit('sync:bpm', state);
+            // Même chemin que l'API HTTP /api/sync/bpm : une seule source de tempo (le bus).
+            const result = dispatch({ type: 'tempo.bpm', payload: { bpm: clamp(v, 20, 300) } }, 'osc');
+            io.emit('sync:bpm', result.data);
             return;
         }
     } catch (err) {

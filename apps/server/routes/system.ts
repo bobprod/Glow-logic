@@ -1,3 +1,4 @@
+import { getErrorMessage } from "../utils/errors";
 import express, { Router } from "express";
 import type { Server } from "socket.io";
 import { updateArtNetTarget } from "../services/artnet";
@@ -24,9 +25,6 @@ import { executeShowActions, type ShowActionInput } from "../services/showAction
 import { diagnoseSystem } from "../services/anomalyDetector";
 import { getAllSettings, setSetting } from "../services/database";
 
-function getErrorMessage(error: unknown) {
-  return error instanceof Error ? error.message : String(error);
-}
 
 // Routes système : réglages, diagnostic, support, licence, safety, Show Actions, Resolume, sync.
 // Montées dans index.ts au même endroit qu'avant (après le middleware /api requireAuth).

@@ -19,17 +19,6 @@ const COLOR_PRESETS = [
   { name: "Magenta", color: "#ec4899", r: 255, g: 0, b: 180, w: 0 },
 ];
 
-const COLOR_WHEEL_PRESETS = [
-  { name: "Blanc", value: 5, color: "#ffffff" },
-  { name: "Rouge", value: 80, color: "#ef4444" },
-  { name: "Orange", value: 140, color: "#f97316" },
-  { name: "Jaune", value: 20, color: "#facc15" },
-  { name: "Vert", value: 120, color: "#22c55e" },
-  { name: "Cyan", value: 60, color: "#22d3ee" },
-  { name: "Bleu", value: 40, color: "#3b82f6" },
-  { name: "Magenta", value: 150, color: "#ec4899" },
-];
-
 function absChannel(fixture: PatchedFixture, channel: DmxChannel) {
   return Number(fixture.startAddress || fixture.start_address || 1) + Number(channel.channel || 1) - 1;
 }
@@ -44,7 +33,9 @@ interface FixtureQuickStripProps {
 }
 
 export default function FixtureQuickStrip({ fixtureId, onOpenInspector }: FixtureQuickStripProps) {
-  const { fixtures, selectedFixtureIds } = useStore();
+  // Sélecteurs : le bandeau ne se redessine plus à chaque changement du store.
+  const fixtures = useStore((s) => s.fixtures);
+  const selectedFixtureIds = useStore((s) => s.selectedFixtureIds);
   const [values, setValues] = useState<Record<string, number>>({});
 
   const fixture = fixtures.find((f) => f.nodeId === fixtureId) || null;
@@ -254,21 +245,10 @@ export default function FixtureQuickStrip({ fixtureId, onOpenInspector }: Fixtur
                   </button>
                 ))
               : colorWheelCh
-                ? COLOR_WHEEL_PRESETS.map((preset) => (
-                    <button
-                      key={preset.name}
-                      type="button"
-                      onClick={() => sendChannel(colorWheelCh.type, preset.value)}
-                      className="group flex flex-col items-center gap-1 rounded-lg border border-white/10 bg-black/25 px-1 py-2 text-[9px] font-bold text-slate-400 transition-all hover:border-white/25 hover:text-white"
-                      title={preset.name}
-                    >
-                      <span
-                        className="block h-4 w-4 rounded-full border border-white/10 shadow-md"
-                        style={{ backgroundColor: preset.color }}
-                      />
-                      <span className="hidden sm:block">{preset.name}</span>
-                    </button>
-                  ))
+                ? (
+                    // Pas de couleurs « toutes faites » : chaque cran de la roue dépend du projecteur.
+                    <p className="col-span-full text-[11px] text-slate-400">Roue de couleurs : réglez-la dans le tiroir CONTROLES.</p>
+                  )
                 : null}
           </div>
         </div>

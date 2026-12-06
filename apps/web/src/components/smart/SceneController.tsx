@@ -56,7 +56,7 @@ type ContextState = {
 } | null;
 
 type SceneControllerProps = {
-  variant?: "sidebar" | "widget" | "performance";
+  variant?: "widget" | "performance";
   readonly?: boolean;
 };
 
@@ -73,7 +73,7 @@ function firstFreeSlot(pads: SmartPad[], page: number) {
   return SLOTS.find((slot) => !pads.some((pad) => pad.page === page && pad.slot === slot)) ?? null;
 }
 
-export default function SceneController({ variant = "sidebar", readonly = false }: SceneControllerProps) {
+export default function SceneController({ variant = "widget", readonly = false }: SceneControllerProps) {
   const {
     smartPads,
     smartActiveScene,
@@ -571,6 +571,8 @@ function ScenePad({
       onPointerLeave={isFlashMode ? handleFlashOff : undefined}
       onKeyDown={(event) => {
         if (event.key !== "Enter" && event.key !== " ") return;
+        // Empêche Maj+Espace de déclencher aussi le blackout global (useSmartHotkeys).
+        event.stopPropagation();
         if (isFlashMode) {
           if (!event.repeat) handleFlashOn();
         } else {

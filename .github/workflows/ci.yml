@@ -10,7 +10,7 @@ on:
 jobs:
   verify:
     name: Typecheck, API, UI smoke
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
 
     steps:
       - name: Checkout

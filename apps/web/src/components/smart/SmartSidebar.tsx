@@ -15,11 +15,12 @@ import {
   FileUp,
   GripVertical,
   LayoutGrid,
-  Library,
+  MoreVertical,
   Music2,
   Package,
   Search,
   SlidersHorizontal,
+  Target,
   Terminal,
   Wand2,
   X,
@@ -31,6 +32,7 @@ import { DEFAULT_WIDGETS, type SmartWidgetType } from "../../store/slices/smartM
 import OrchestratorController from "../OrchestratorController";
 import AiInspectorPanel from "./AiInspectorPanel";
 import FixtureInspectorPanel from "./FixtureInspectorPanel";
+import SelectionPanel from "./SelectionPanel";
 import GroupInspectorPanel from "./GroupInspectorPanel";
 
 type LibraryKind = "fixture_profile" | "look_preset" | "show_template" | "venue_template";
@@ -156,23 +158,29 @@ export default function SmartSidebar() {
     smartSidebarPanel,
     setSmartSidebarPanel,
     selectedFixtureId,
+    selectedFixtureIds,
     selectFixture,
     selectedStageGroup,
     setSelectedStageGroup,
     fixtures,
     dmxGroups,
+    aiInspectorLogs,
   } = useStore();
   const selectedFixture = fixtures.find((fixture) => String(fixture.nodeId) === selectedFixtureId || String(fixture.id) === selectedFixtureId);
   const selectedGroup = dmxGroups.find((group) => group.id === selectedStageGroup || group.name === selectedStageGroup);
+  // Les deux panneaux (projecteur, journal IA) vivent sous un seul onglet « Inspecteur ».
+  // La Bibliothèque a son foyer unique dans Design > Patch (PatchPanel).
+  const inspectorGroupActive = smartSidebarPanel === "inspector" || smartSidebarPanel === "aiInspector";
+  const warningCount = aiInspectorLogs.filter((log) => log.type === "warn").length;
+  const inspectorTabs = [
+    { id: "inspector" as const, label: "Projecteur" },
+    { id: "aiInspector" as const, label: warningCount > 0 ? `Journal (${warningCount})` : "Journal" },
+  ];
   const panelTitle = smartSidebarPanel === "widgets"
     ? "Widgets"
-    : smartSidebarPanel === "library"
-      ? "Bibliotheque"
-      : smartSidebarPanel === "aiInspector"
-        ? "AI Inspector"
-        : smartSidebarPanel === "aiLight"
-          ? "IA Lumiere"
-          : "Inspecteur";
+    : smartSidebarPanel === "aiLight"
+      ? "IA Lumiere"
+      : "Inspecteur";
 
   const closeInspector = React.useCallback(() => {
     selectFixture(null);
@@ -190,20 +198,14 @@ export default function SmartSidebar() {
   }, [closeInspector, smartSidebarPanel]);
 
   return (
-    <aside className="h-full w-[316px] shrink-0 border-r border-white/5 pr-3">
+    <aside className="h-full w-full shrink-0 border-r border-white/5 pr-2 md:w-[248px]">
       <div className="flex h-full overflow-hidden rounded-xl border border-white/5 bg-[#12141A] shadow-xl">
         <nav className="flex w-9 shrink-0 flex-col items-center gap-1 border-r border-white/5 bg-black/25 py-2">
           <RailButton active={smartSidebarPanel === "widgets"} title="Widgets" onClick={() => setSmartSidebarPanel("widgets")}>
             <SlidersHorizontal className="h-4 w-4" />
           </RailButton>
-          <RailButton active={smartSidebarPanel === "inspector"} title="Inspecteur" onClick={() => setSmartSidebarPanel("inspector")}>
+          <RailButton active={inspectorGroupActive} title="Inspecteur (projecteur, journal IA)" onClick={() => setSmartSidebarPanel("inspector")}>
             <Activity className="h-4 w-4" />
-          </RailButton>
-          <RailButton active={smartSidebarPanel === "library"} title="Bibliotheque" onClick={() => setSmartSidebarPanel("library")}>
-            <Library className="h-4 w-4" />
-          </RailButton>
-          <RailButton active={smartSidebarPanel === "aiInspector"} title="AI Inspector" onClick={() => setSmartSidebarPanel("aiInspector")}>
-            <Terminal className="h-4 w-4" />
           </RailButton>
           <RailButton active={smartSidebarPanel === "aiLight"} title="IA Lumiere" onClick={() => setSmartSidebarPanel("aiLight")}>
             <Wand2 className="h-4 w-4" />
@@ -220,11 +222,31 @@ export default function SmartSidebar() {
             )}
           </div>
 
-          <div className="min-h-0 flex-1 overflow-y-auto p-3 custom-scrollbar">
+          <div className="min-h-0 flex-1 overflow-y-auto p-2 custom-scrollbar">
+            {inspectorGroupActive && (
+              <div role="tablist" aria-label="Inspecteur" className="mb-3 flex gap-1 rounded-lg border border-white/5 bg-black/25 p-1">
+                {inspectorTabs.map((tab) => {
+                  const active = smartSidebarPanel === tab.id;
+                  return (
+                    <button
+                      key={tab.id}
+                      type="button"
+                      role="tab"
+                      aria-selected={active}
+                      title={tab.label}
+                      onClick={() => setSmartSidebarPanel(tab.id)}
+                      className={`min-w-0 flex-auto whitespace-nowrap rounded-md px-1 py-1.5 text-[10px] font-bold uppercase tracking-normal transition-colors ${
+                        active ? "bg-cyan-400/15 text-cyan-200" : "text-slate-500 hover:bg-white/5 hover:text-white"
+                      }`}
+                    >
+                      {tab.label}
+                    </button>
+                  );
+                })}
+              </div>
+            )}
             {smartSidebarPanel === "widgets" ? (
               <WidgetToolboxPanel />
-            ) : smartSidebarPanel === "library" ? (
-              <SmartLibraryPanel buildMode={appMode === "creator"} />
             ) : smartSidebarPanel === "aiInspector" ? (
               <AiInspectorPanel />
             ) : smartSidebarPanel === "aiLight" ? (
@@ -234,16 +256,21 @@ export default function SmartSidebar() {
                 <InspectorHeader title={selectedGroup?.name || selectedStageGroup} onBack={closeInspector} />
                 <GroupInspectorPanel groupName={selectedStageGroup} />
               </div>
+            ) : selectedFixtureIds.length >= 2 ? (
+              <div className="space-y-3">
+                <InspectorHeader title="Sélection" onBack={closeInspector} />
+                <SelectionPanel fixtureIds={selectedFixtureIds.map(String)} />
+              </div>
             ) : selectedFixtureId ? (
               <div className="space-y-3">
                 <InspectorHeader title={selectedFixture?.name || "Projecteur"} onBack={closeInspector} />
                 <FixtureInspectorPanel fixtureId={selectedFixtureId} layout="sidebar" />
               </div>
             ) : (
-              <div className="flex h-full min-h-[220px] flex-col items-center justify-center rounded-xl border border-amber-500/15 bg-amber-500/[0.04] px-4 text-center">
-                <p className="text-xs font-black uppercase tracking-widest text-white">Inspecteur</p>
-                <p className="mt-2 text-[11px] font-semibold leading-relaxed text-slate-400">
-                  Selectionnez un projecteur, un groupe ou un element de bibliotheque.
+              <div className="flex min-h-[160px] flex-col items-center justify-center gap-3 rounded-xl border border-amber-500/15 bg-amber-500/[0.04] px-4 py-5 text-center">
+                <p className="text-xs font-black uppercase tracking-widest text-white">Aucun projecteur sélectionné</p>
+                <p className="text-[11px] font-semibold leading-relaxed text-slate-400">
+                  Cliquez un projecteur ou un groupe dans le plan pour voir ses réglages.
                 </p>
               </div>
             )}
@@ -330,16 +357,35 @@ function WidgetToolboxPanel() {
     event.dataTransfer.effectAllowed = "move";
   };
 
+  // Menu ⋮ d'un widget (Solo, Monter, Descendre) : un seul ouvert à la fois, fermé au clic ailleurs ou sur Échap.
+  const [menuId, setMenuId] = useState<SmartWidgetType | null>(null);
+  const menuRef = useRef<HTMLDivElement | null>(null);
+  useEffect(() => {
+    if (menuId === null) return undefined;
+    const onDown = (event: MouseEvent) => {
+      if (menuRef.current && !menuRef.current.contains(event.target as Node)) setMenuId(null);
+    };
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setMenuId(null);
+    };
+    document.addEventListener("mousedown", onDown);
+    document.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("mousedown", onDown);
+      document.removeEventListener("keydown", onKey);
+    };
+  }, [menuId]);
+
   return (
-    <div className="space-y-3">
-      <section className="rounded-xl border border-white/5 bg-black/20 p-2.5">
-        <div className="mb-2 flex items-center justify-between gap-2">
-          <span className="flex min-w-0 items-center gap-2 text-[10px] font-black uppercase tracking-widest text-white">
+    <div className="space-y-2">
+      <section className="rounded-xl border border-white/5 bg-black/20 p-2">
+        <div className="mb-1.5 flex items-center justify-between gap-2">
+          <span className="flex min-w-0 items-center gap-1.5 text-[10px] font-black uppercase tracking-widest text-white">
             <LayoutGrid className="h-3.5 w-3.5 text-cyan-300" />
             Dashboard
           </span>
-          <span className="rounded-full border border-cyan-500/20 bg-cyan-500/10 px-1.5 py-0.5 text-[9px] font-black text-cyan-300">
-            {visibleCount}
+          <span className="rounded-full border border-cyan-500/20 bg-cyan-500/10 px-1.5 py-0.5 text-[10px] font-black text-cyan-300" title="Widgets visibles / total">
+            {visibleCount}/{sortedWidgets.length}
           </span>
         </div>
         <div className="grid grid-cols-2 gap-1">
@@ -348,7 +394,7 @@ function WidgetToolboxPanel() {
               key={preset.id}
               type="button"
               onClick={() => applyPreset(preset.visible)}
-              className="min-h-8 rounded-lg border border-white/10 bg-black/30 px-2 text-[9px] font-black uppercase tracking-wider text-slate-400 transition-colors hover:border-cyan-500/30 hover:text-cyan-200"
+              className="min-h-7 rounded-md border border-white/10 bg-black/30 px-1.5 text-[10px] font-black uppercase tracking-wide text-slate-300 transition-colors hover:border-cyan-500/30 hover:text-cyan-200"
             >
               {preset.label}
             </button>
@@ -356,76 +402,88 @@ function WidgetToolboxPanel() {
         </div>
       </section>
 
-      <section className="space-y-2">
-        <div className="flex items-center justify-between px-1">
-          <span className="text-[9px] font-black uppercase tracking-widest text-slate-500">Selection</span>
-          <span className="text-[9px] font-black uppercase tracking-widest text-slate-500">{visibleCount}/{sortedWidgets.length}</span>
-        </div>
+      <ul className="space-y-1">
         {sortedWidgets.map((widget, index) => (
-          <div
+          <li
             key={widget.id}
             draggable
             onDragStart={(event) => onWidgetDragStart(event, widget.id)}
-            className={`group rounded-xl border p-2.5 transition-colors ${
+            className={`group relative flex items-center gap-1 rounded-lg border py-1 pl-1 pr-1 transition-colors ${
               widget.visible
                 ? "border-cyan-500/20 bg-cyan-500/[0.04]"
                 : "border-white/5 bg-black/20"
             }`}
           >
-            <div className="flex items-center gap-2">
-              <GripVertical className="h-4 w-4 shrink-0 cursor-grab text-slate-600 transition-colors group-hover:text-slate-300" />
+            <GripVertical className="h-4 w-4 shrink-0 cursor-grab text-slate-600 transition-colors group-hover:text-slate-300" />
+            <button
+              type="button"
+              onClick={() => updateSmartWidget(widget.id, { visible: !widget.visible, collapsed: widget.visible ? widget.collapsed : false })}
+              aria-pressed={widget.visible}
+              className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md hover:bg-white/5"
+              title={widget.visible ? "Masquer le widget" : "Afficher le widget"}
+              aria-label={`${widget.visible ? "Masquer" : "Afficher"} ${widget.label}`}
+            >
+              {widget.visible ? (
+                <Eye className="h-3.5 w-3.5 text-cyan-300" />
+              ) : (
+                <EyeOff className="h-3.5 w-3.5 text-slate-500" />
+              )}
+            </button>
+            <span className="min-w-0 flex-1 line-clamp-2 break-words text-[11px] font-bold normal-case leading-tight tracking-normal text-white" title={widget.label}>
+              {widget.label}
+            </span>
+            <div ref={menuId === widget.id ? menuRef : undefined} className="relative shrink-0">
               <button
                 type="button"
-                onClick={() => updateSmartWidget(widget.id, { visible: !widget.visible, collapsed: widget.visible ? widget.collapsed : false })}
-                className="flex min-w-0 flex-1 items-center gap-2 text-left"
-                title={widget.visible ? "Masquer le widget" : "Afficher le widget"}
+                onClick={() => setMenuId(menuId === widget.id ? null : widget.id)}
+                aria-haspopup="menu"
+                aria-expanded={menuId === widget.id}
+                aria-label={`Actions du widget ${widget.label}`}
+                className="flex h-7 w-7 items-center justify-center rounded-md text-slate-400 hover:bg-white/5 hover:text-white"
               >
-                <span className="min-w-0 flex-1 truncate text-[10px] font-black uppercase tracking-wider text-white">
-                  {widget.label}
-                </span>
-                {widget.visible ? (
-                  <Eye className="h-3.5 w-3.5 shrink-0 text-cyan-300" />
-                ) : (
-                  <EyeOff className="h-3.5 w-3.5 shrink-0 text-slate-600" />
-                )}
+                <MoreVertical className="h-4 w-4" />
               </button>
+              {menuId === widget.id && (
+                // Les derniers widgets ouvrent leur menu vers le haut, pour ne pas sortir de la colonne.
+                <div role="menu" className={`absolute right-0 z-30 w-44 overflow-hidden rounded-lg border border-white/10 bg-[#0a0c10] py-1 shadow-xl ${index >= sortedWidgets.length - 3 ? "bottom-full mb-1" : "top-full mt-1"}`}>
+                  <button
+                    role="menuitem"
+                    type="button"
+                    onClick={() => { keepOnlyWidget(widget.id); setMenuId(null); }}
+                    className="flex w-full items-center gap-2 px-3 py-2 text-left text-xs font-semibold text-slate-200 hover:bg-white/5"
+                  >
+                    <Target className="h-3.5 w-3.5" /> Garder seulement celui-ci
+                  </button>
+                  <button
+                    role="menuitem"
+                    type="button"
+                    disabled={index === 0}
+                    onClick={() => { moveWidget(widget.id, -1); setMenuId(null); }}
+                    className="flex w-full items-center gap-2 px-3 py-2 text-left text-xs font-semibold text-slate-200 hover:bg-white/5 disabled:cursor-not-allowed disabled:opacity-40"
+                  >
+                    <ChevronUp className="h-3.5 w-3.5" /> Monter
+                  </button>
+                  <button
+                    role="menuitem"
+                    type="button"
+                    disabled={index === sortedWidgets.length - 1}
+                    onClick={() => { moveWidget(widget.id, 1); setMenuId(null); }}
+                    className="flex w-full items-center gap-2 px-3 py-2 text-left text-xs font-semibold text-slate-200 hover:bg-white/5 disabled:cursor-not-allowed disabled:opacity-40"
+                  >
+                    <ChevronDown className="h-3.5 w-3.5" /> Descendre
+                  </button>
+                </div>
+              )}
             </div>
-            <div className="mt-2 flex items-center justify-end gap-1">
-              <button
-                type="button"
-                onClick={() => keepOnlyWidget(widget.id)}
-                className="mr-auto rounded-md border border-white/10 bg-black/25 px-2 py-1 text-[9px] font-black uppercase tracking-wider text-slate-500 transition-colors hover:border-cyan-500/30 hover:text-cyan-200"
-                title="Garder uniquement ce widget"
-              >
-                Solo
-              </button>
-              <button
-                type="button"
-                onClick={() => moveWidget(widget.id, -1)}
-                disabled={index === 0}
-                className="rounded-md border border-white/10 bg-black/25 p-1 text-slate-500 transition-colors hover:text-white disabled:cursor-not-allowed disabled:opacity-30"
-                title="Monter"
-              >
-                <ChevronUp className="h-3.5 w-3.5" />
-              </button>
-              <button
-                type="button"
-                onClick={() => moveWidget(widget.id, 1)}
-                disabled={index === sortedWidgets.length - 1}
-                className="rounded-md border border-white/10 bg-black/25 p-1 text-slate-500 transition-colors hover:text-white disabled:cursor-not-allowed disabled:opacity-30"
-                title="Descendre"
-              >
-                <ChevronDown className="h-3.5 w-3.5" />
-              </button>
-            </div>
-          </div>
+          </li>
         ))}
-      </section>
+      </ul>
     </div>
   );
 }
 
-function SmartLibraryPanel({ buildMode }: { buildMode: boolean }) {
+// Exporté : monté dans Design > Patch (PatchPanel), foyer unique de la bibliothèque.
+export function SmartLibraryPanel({ buildMode }: { buildMode: boolean }) {
   const {
     smartPads,
     addSmartPad,

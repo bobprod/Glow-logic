@@ -1,9 +1,11 @@
 "use client";
 
+import SelectionSpreadBar from "./SelectionSpreadBar";
 import React, { useEffect, useMemo } from "react";
 import { Lightbulb, VolumeX } from "lucide-react";
 import useStore, { type DmxGroup } from "../../store/useStore";
 import { socket } from "../../lib/socket";
+import { EFFECT_PAD_COUNT, effectiveGroupLevel, normalizeMaxIntensity, type EffectLayer } from "../../lib/effectLayers";
 
 const COLOR_PRESETS = [
   { label: "Cyan", hex: "#22d3ee" },
@@ -36,10 +38,17 @@ export default function GroupInspectorPanel({ groupName }: { groupName: string }
     updateDmxGroup,
     groupLevels,
     groupMutes,
+    groupMaxIntensity,
     setGroupLevel,
     setGroupMute,
     setGroupColor,
+    setGroupMaxIntensity,
     selectFixture,
+    effectLayers,
+    updateEffectLayer,
+    setEffectLayerEnabled,
+    removeEffectLayer,
+    setPadEnabled,
   } = useStore();
 
   useEffect(() => {
@@ -67,13 +76,17 @@ export default function GroupInspectorPanel({ groupName }: { groupName: string }
   const muted = groupMutes[group.id] === true;
   const color = group.color || "#ffffff";
 
+  const cap = normalizeMaxIntensity(groupMaxIntensity[group.id]);
+
   const changeLevel = (value: number) => {
     setGroupLevel(group.id, value);
     if (group.backendZone) {
+      // Sortie plafonnée : le curseur reste libre, le serveur reçoit au plus le plafond.
+      const out = effectiveGroupLevel(value, cap);
       socket.emit("smart:zone_intensity", {
         zoneId: LIVE_GROUP_ZONE_IDS[group.backendZone],
         groupName: group.backendZone,
-        value: Math.round((value / 100) * 255),
+        value: Math.round((out / 100) * 255),
       });
     }
   };
@@ -119,6 +132,40 @@ export default function GroupInspectorPanel({ groupName }: { groupName: string }
           aria-label="Intensite du groupe"
         />
 
+        <label className="mb-1 mt-3 flex items-center justify-between text-[10px] font-black uppercase tracking-widest text-slate-400">
+          Plafond max
+          <span className="text-amber-300">{cap}%</span>
+        </label>
+        <input
+          type="range"
+          min={0}
+          max={100}
+          value={cap}
+          onChange={(event) => setGroupMaxIntensity(group.id, Number(event.target.value))}
+          className="w-full accent-amber-400"
+          aria-label="Plafond d'intensite du groupe"
+        />
+        {cap < level && (
+          <p className="mt-1 text-[10px] font-semibold text-amber-300">Sortie reelle limitee a {cap}% (IA et curseur).</p>
+        )}
+
+        <label className="mb-1 mt-3 flex items-center justify-between text-[10px] font-black uppercase tracking-widest text-slate-400">
+          Plafond max
+          <span className="text-amber-300">{cap}%</span>
+        </label>
+        <input
+          type="range"
+          min={0}
+          max={100}
+          value={cap}
+          onChange={(event) => setGroupMaxIntensity(group.id, Number(event.target.value))}
+          className="w-full accent-amber-400"
+          aria-label="Plafond d'intensite du groupe"
+        />
+        {cap < level && (
+          <p className="mt-1 text-[10px] font-semibold text-amber-300">Sortie reelle limitee a {cap}% (IA et curseur).</p>
+        )}
+
         <div className="mt-4">
           <div className="mb-2 flex items-center justify-between">
             <span className="text-[10px] font-black uppercase tracking-widest text-slate-400">Couleur</span>
@@ -155,6 +202,133 @@ export default function GroupInspectorPanel({ groupName }: { groupName: string }
           <VolumeX className="h-4 w-4" />
           {muted ? "Demuter" : "Muter"}
         </button>
+      </section>
+
+      {assignedFixtures.length >= 2 && (
+        <section className="space-y-1.5">
+          <p className="text-[10px] font-black uppercase tracking-widest text-slate-500">Effets rapides</p>
+          <SelectionSpreadBar fixtures={assignedFixtures} layout="stack" />
+        </section>
+      )}
+
+      <section className="rounded-xl border border-white/5 bg-black/25 p-3">
+        <p className="mb-2 text-[10px] font-black uppercase tracking-widest text-slate-400">Couches d'effet</p>
+        <p className="mb-2 text-[10px] font-semibold text-slate-500">Empilees dans l'ordre. Ajoutez une vague depuis « Effets rapides ».</p>
+        <div className="mb-2 grid grid-cols-8 gap-1">
+          {Array.from({ length: EFFECT_PAD_COUNT }, (_, i) => i + 1).map((slot) => {
+            const padLayers = effectLayers.filter((layer) => layer.padSlot === slot);
+            const padOn = padLayers.some((layer) => layer.enabled);
+            return (
+              <button
+                key={slot}
+                type="button"
+                disabled={padLayers.length === 0}
+                onClick={() => setPadEnabled(slot, !padOn)}
+                title={`Pad E${slot} : ${padLayers.length} couche(s)`}
+                className={`rounded-md border py-1 text-[10px] font-black disabled:opacity-30 ${padOn ? "border-cyan-300/50 bg-cyan-400/20 text-cyan-100" : "border-white/10 bg-black/30 text-slate-400"}`}
+              >
+                E{slot}
+              </button>
+            );
+          })}
+        </div>
+        {effectLayers.length === 0 ? (
+          <p className="rounded-lg border border-dashed border-white/10 p-2 text-center text-[11px] font-semibold text-slate-500">Aucune couche.</p>
+        ) : (
+          <div className="space-y-1.5">
+            {effectLayers.map((layer: EffectLayer) => (
+              <div key={layer.id} className="flex flex-wrap items-center gap-2 rounded-lg border border-white/5 bg-black/30 px-2 py-1.5 text-[11px] font-bold text-slate-300">
+                <input
+                  type="checkbox"
+                  checked={layer.enabled}
+                  onChange={(event) => setEffectLayerEnabled(layer.id, event.target.checked)}
+                  className="accent-cyan-400"
+                  aria-label={`Activer ${layer.name}`}
+                />
+                <span className="min-w-0 flex-1 truncate">{layer.name}</span>
+                <span className="text-[10px] text-slate-500">{layer.targets.length} canal(aux)</span>
+                <select
+                  value={layer.padSlot ?? 0}
+                  onChange={(event) => updateEffectLayer(layer.id, { padSlot: Number(event.target.value) || null })}
+                  className="rounded-md border border-white/10 bg-black/40 px-1 py-0.5 text-[10px] text-slate-200"
+                  aria-label={`Pad de ${layer.name}`}
+                >
+                  <option value={0}>Aucun pad</option>
+                  {Array.from({ length: EFFECT_PAD_COUNT }, (_, i) => i + 1).map((slot) => (
+                    <option key={slot} value={slot}>E{slot}</option>
+                  ))}
+                </select>
+                <button
+                  type="button"
+                  onClick={() => removeEffectLayer(layer.id)}
+                  className="rounded-md border border-red-500/20 px-1.5 py-0.5 text-[10px] text-red-300 hover:bg-red-500/10"
+                >
+                  Supprimer
+                </button>
+              </div>
+            ))}
+          </div>
+        )}
+      </section>
+
+      <section className="rounded-xl border border-white/5 bg-black/25 p-3">
+        <p className="mb-2 text-[10px] font-black uppercase tracking-widest text-slate-400">Couches d'effet</p>
+        <p className="mb-2 text-[10px] font-semibold text-slate-500">Empilees dans l'ordre. Ajoutez une vague depuis « Effets rapides ».</p>
+        <div className="mb-2 grid grid-cols-8 gap-1">
+          {Array.from({ length: EFFECT_PAD_COUNT }, (_, i) => i + 1).map((slot) => {
+            const padLayers = effectLayers.filter((layer) => layer.padSlot === slot);
+            const padOn = padLayers.some((layer) => layer.enabled);
+            return (
+              <button
+                key={slot}
+                type="button"
+                disabled={padLayers.length === 0}
+                onClick={() => setPadEnabled(slot, !padOn)}
+                title={`Pad E${slot} : ${padLayers.length} couche(s)`}
+                className={`rounded-md border py-1 text-[10px] font-black disabled:opacity-30 ${padOn ? "border-cyan-300/50 bg-cyan-400/20 text-cyan-100" : "border-white/10 bg-black/30 text-slate-400"}`}
+              >
+                E{slot}
+              </button>
+            );
+          })}
+        </div>
+        {effectLayers.length === 0 ? (
+          <p className="rounded-lg border border-dashed border-white/10 p-2 text-center text-[11px] font-semibold text-slate-500">Aucune couche.</p>
+        ) : (
+          <div className="space-y-1.5">
+            {effectLayers.map((layer: EffectLayer) => (
+              <div key={layer.id} className="flex flex-wrap items-center gap-2 rounded-lg border border-white/5 bg-black/30 px-2 py-1.5 text-[11px] font-bold text-slate-300">
+                <input
+                  type="checkbox"
+                  checked={layer.enabled}
+                  onChange={(event) => setEffectLayerEnabled(layer.id, event.target.checked)}
+                  className="accent-cyan-400"
+                  aria-label={`Activer ${layer.name}`}
+                />
+                <span className="min-w-0 flex-1 truncate">{layer.name}</span>
+                <span className="text-[10px] text-slate-500">{layer.targets.length} canal(aux)</span>
+                <select
+                  value={layer.padSlot ?? 0}
+                  onChange={(event) => updateEffectLayer(layer.id, { padSlot: Number(event.target.value) || null })}
+                  className="rounded-md border border-white/10 bg-black/40 px-1 py-0.5 text-[10px] text-slate-200"
+                  aria-label={`Pad de ${layer.name}`}
+                >
+                  <option value={0}>Aucun pad</option>
+                  {Array.from({ length: EFFECT_PAD_COUNT }, (_, i) => i + 1).map((slot) => (
+                    <option key={slot} value={slot}>E{slot}</option>
+                  ))}
+                </select>
+                <button
+                  type="button"
+                  onClick={() => removeEffectLayer(layer.id)}
+                  className="rounded-md border border-red-500/20 px-1.5 py-0.5 text-[10px] text-red-300 hover:bg-red-500/10"
+                >
+                  Supprimer
+                </button>
+              </div>
+            ))}
+          </div>
+        )}
       </section>
 
       <section className="rounded-xl border border-white/5 bg-black/25 p-3">

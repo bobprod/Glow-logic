@@ -1,5 +1,3 @@
-import { sendArtNetUniverse } from "./artnet";
-import { sendSacnUniverse } from "./sacn";
 import { usbDmx } from "./usbDmx";
 import { pythonDmx } from "./pythonDmx";
 import { outputHealth } from "./outputHealth";
@@ -7,6 +5,7 @@ import { getFixtures, getSetting, setSetting, type FixtureListing } from "./data
 import { getSafetyState } from "./safetyGate";
 import { addSupportLog } from "./supportLog";
 import { parsePatch, serializePatch, resolvePatch, type PatchMap } from "./patchTable";
+import { outputRegistry, type OutputId } from "../core/outputs/registry";
 
 const DMX_CHANNELS = 512;
 const FLUSH_INTERVAL_MS = 25; // ~40 Hz central batching clock.
@@ -17,8 +16,6 @@ interface OutputConfig {
   python: boolean;
   sacn: boolean;
 }
-
-type OutputId = keyof OutputConfig;
 
 class DmxRouter {
   private config: OutputConfig = { artNet: true, usbDmx: false, python: false, sacn: false };
@@ -218,15 +215,6 @@ class DmxRouter {
     this.applyPhysical(safeUniverse, safeChannel, value);
   }
 
-  private reportOutput(output: OutputId, action: () => void) {
-    try {
-      action();
-      outputHealth.reportOk(output);
-    } catch (err) {
-      outputHealth.reportError(output, err);
-    }
-  }
-
   private flushDirtyUniverses() {
     if (this.dirtyChannels.size === 0) return;
     const dirty = new Map(this.dirtyChannels);
@@ -240,35 +228,19 @@ class DmxRouter {
       if (changedChannels.length === 0) continue;
 
       for (const channelIndex of changedChannels) {
-        const channel = channelIndex + 1;
-        const value = pending[channelIndex];
-
-        // Le bridge Python ne gère que l'univers 1 : les autres sont ignorés ici, explicitement.
-        if (this.config.python && universe === 1) {
-          this.reportOutput("python", () => pythonDmx.setChannel(universe, channel, value));
-        }
-
-        // L'USB DMX direct ne porte qu'un univers (configuré) : les autres ne doivent pas l'écraser.
-        if (this.config.usbDmx && universe === usbDmx.getConfig().universe) {
-          this.reportOutput("usbDmx", () => usbDmx.setChannel(channel, value));
-        }
-
-        committed[channelIndex] = value;
+        committed[channelIndex] = pending[channelIndex];
       }
 
-      // Art-Net : un seul paquet ArtDmx par univers dirty et par frame
-      // (et non un paquet complet par canal modifié — fix anti-flood réseau).
-      if (this.config.artNet) {
-        this.reportOutput("artNet", () => sendArtNetUniverse(universe, committed));
-      }
-
-      // sACN / E1.31 : un seul paquet par univers dirty et par frame (calqué sur Art-Net).
-      if (this.config.sacn) {
-        this.reportOutput("sacn", () => sendSacnUniverse(universe, committed));
-      }
-
-      if (this.config.usbDmx) {
-        void usbDmx.flushNow?.();
+      // Écriture par le registre : chaque sortie activée et concernée par l'univers.
+      // Art-Net / sACN reçoivent un seul paquet par univers dirty et par frame (anti-flood).
+      // Le bridge Python et l'USB ne gèrent que leur univers et reçoivent les canaux modifiés.
+      const results = outputRegistry.writeUniverse(universe, committed, {
+        changed: changedChannels,
+        enabled: (id) => this.config[id] === true,
+      });
+      for (const result of results) {
+        if (result.ok) outputHealth.reportOk(result.id);
+        else outputHealth.reportError(result.id, result.error);
       }
     }
   }

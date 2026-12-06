@@ -17,33 +17,19 @@ type LayoutMode = "sidebar" | "page";
 interface FixtureInspectorPanelProps {
   fixtureId: string;
   layout: LayoutMode;
+  /** Navigateur Préc./Suiv. : restreint les réglages à ce projecteur, sans perdre la sélection. */
+  focusId?: string | null;
 }
 
-const COLOR_WHEEL_PRESETS = [
-  { name: "Blanc", value: 5, color: "#ffffff" },
-  { name: "Rouge", value: 80, color: "#ef4444" },
-  { name: "Orange", value: 140, color: "#f97316" },
-  { name: "Jaune", value: 20, color: "#facc15" },
-  { name: "Vert", value: 120, color: "#22c55e" },
-  { name: "Cyan", value: 60, color: "#22d3ee" },
-  { name: "Bleu", value: 40, color: "#3b82f6" },
-  { name: "Magenta", value: 150, color: "#ec4899" },
-];
+// Roue de couleurs, gobos et prisme : les valeurs DMX de chaque cran dépendent du projecteur.
+// On n'en invente plus (anciens « Rouge = 80 », « Gobo 1 = 15 » donnaient la mauvaise couleur,
+// voire le défilement automatique) : on expose le canal tel que la fiche le décrit.
 
-const GOBO_PRESETS = [
-  { name: "Ouvert", value: 5 },
-  { name: "Gobo 1", value: 15 },
-  { name: "Gobo 2", value: 25 },
-  { name: "Gobo 3", value: 35 },
-  { name: "Gobo 4", value: 45 },
-  { name: "Gobo 5", value: 55 },
-];
-
-const PRISM_PRESETS = [
-  { name: "Off", value: 0 },
-  { name: "Statique", value: 142 },
-  { name: "Rotation", value: 200 },
-];
+/** Valeur d'un canal en pourcentage de sa plage (pour afficher « 60 % » plutôt que « 153 »). */
+function toPercent(value: number, range: { min: number; max: number }) {
+  const span = range.max - range.min;
+  return span > 0 ? Math.round(((value - range.min) / span) * 100) : 0;
+}
 
 function channelRange(channel: DmxChannel) {
   return {
@@ -83,24 +69,23 @@ export function findFixtureControlChannel(
   };
 }
 
-export default function FixtureInspectorPanel({ fixtureId, layout }: FixtureInspectorPanelProps) {
-  const {
-    fixtures,
-    fetchFixtures,
-    selectedFixtureIds,
-    midiLearnMode,
-    midiLearnActiveControl,
-    setMidiLearnActiveControl,
-    midiMappings,
-    removeMidiMapping,
-    automationRecArmed,
-    recTargetFixtureId,
-    setAutomationRecArmed,
-    setTimelinePlaybackState,
-    getOrCreateAutomationTrack,
-    recordKeyframeBatch,
-    addToast,
-  } = useStore();
+export default function FixtureInspectorPanel({ fixtureId, layout, focusId }: FixtureInspectorPanelProps) {
+  // Sélecteurs : le panneau ne se redessine plus à chaque changement du store.
+  const fixtures = useStore((s) => s.fixtures);
+  const fetchFixtures = useStore((s) => s.fetchFixtures);
+  const selectedFixtureIds = useStore((s) => s.selectedFixtureIds);
+  const midiLearnMode = useStore((s) => s.midiLearnMode);
+  const midiLearnActiveControl = useStore((s) => s.midiLearnActiveControl);
+  const setMidiLearnActiveControl = useStore((s) => s.setMidiLearnActiveControl);
+  const midiMappings = useStore((s) => s.midiMappings);
+  const removeMidiMapping = useStore((s) => s.removeMidiMapping);
+  const automationRecArmed = useStore((s) => s.automationRecArmed);
+  const recTargetFixtureId = useStore((s) => s.recTargetFixtureId);
+  const setAutomationRecArmed = useStore((s) => s.setAutomationRecArmed);
+  const setTimelinePlaybackState = useStore((s) => s.setTimelinePlaybackState);
+  const getOrCreateAutomationTrack = useStore((s) => s.getOrCreateAutomationTrack);
+  const recordKeyframeBatch = useStore((s) => s.recordKeyframeBatch);
+  const addToast = useStore((s) => s.addToast);
   const recBuffersRef = useRef({
     recording: false,
     pan: [] as KeyframePoint[],
@@ -113,10 +98,11 @@ export default function FixtureInspectorPanel({ fixtureId, layout }: FixtureInsp
   const [trajectoryOpen, setTrajectoryOpen] = useState(false);
   // Symétrie : moitié gauche en pan normal, moitié droite inversée (sélection de plusieurs lyres).
   const [symmetry, setSymmetry] = useState(false);
+  // Sections « avancées » : repliées au départ, et absentes si le projecteur n'a pas ces canaux.
   const [openSections, setOpenSections] = useState<Record<string, boolean>>({
-    gobos: layout === "page",
-    optics: layout === "page",
-    beam: layout === "page",
+    gobos: false,
+    optics: false,
+    beam: false,
   });
 
   useEffect(() => {
@@ -127,9 +113,9 @@ export default function FixtureInspectorPanel({ fixtureId, layout }: FixtureInsp
   const fixtureKey = fixture?.nodeId || fixtureId;
   const targets = useMemo(() => {
     if (!fixture) return [];
-    const ids = selectedFixtureIds.length > 1 ? selectedFixtureIds : [fixture.nodeId || fixtureId];
+    const ids = focusId ? [focusId] : selectedFixtureIds.length > 1 ? selectedFixtureIds : [fixture.nodeId || fixtureId];
     return fixtures.filter((candidate) => candidate.nodeId && ids.includes(candidate.nodeId));
-  }, [fixture, fixtureId, fixtures, selectedFixtureIds]);
+  }, [fixture, fixtureId, fixtures, selectedFixtureIds, focusId]);
 
   useEffect(() => {
     if (!fixture) return;
@@ -196,10 +182,15 @@ export default function FixtureInspectorPanel({ fixtureId, layout }: FixtureInsp
   const colorWheelCh = findChannel(fixture, ["color_wheel", "color"]);
   const goboCh = findChannel(fixture, ["gobo"]);
   const prismCh = findChannel(fixture, ["prism"]);
-  const beamChannels = fixture.channels.filter((channel) => ["strobe", "shutter", "focus", "zoom", "speed"].includes(channel.type));
+  const focusZoomChannels = fixture.channels.filter((channel) => ["focus", "zoom"].includes(channel.type));
+  const strobeChannels = fixture.channels.filter((channel) => ["strobe", "shutter", "speed"].includes(channel.type));
   const xySize = layout === "sidebar" ? 214 : 180;
   const isSidebar = layout === "sidebar";
-  const panelClass = isSidebar ? "space-y-3" : "flex h-full gap-4 overflow-x-auto custom-scrollbar";
+  // Tiroir « Réglages » : les cartes se répartissent dans la largeur disponible (jusqu'au bord de la colonne Looks)
+  // et passent à la ligne, au lieu de déborder en défilement horizontal.
+  const panelClass = isSidebar
+    ? "space-y-3"
+    : "grid h-full content-start gap-3 overflow-y-auto overflow-x-hidden custom-scrollbar [grid-template-columns:repeat(auto-fit,minmax(200px,1fr))]";
   const canRecordMovement = isSidebar && Boolean(panCh && tiltCh);
   const recActive = canRecordMovement && automationRecArmed && recTargetFixtureId === fixtureKey;
 
@@ -309,7 +300,7 @@ export default function FixtureInspectorPanel({ fixtureId, layout }: FixtureInsp
 
   return (
     <div className={panelClass}>
-      <section className={isSidebar ? "rounded-xl border border-white/5 bg-black/25 p-3" : "w-[260px] shrink-0 rounded-xl border border-white/5 bg-[#12141A] p-3"}>
+      <section className={isSidebar ? "rounded-xl border border-white/5 bg-black/25 p-3" : "min-w-0 rounded-xl border border-white/5 bg-[#12141A] p-3"}>
         <div className="mb-3 flex items-center justify-between gap-2">
           <div className="min-w-0">
             <p className="truncate text-xs font-black uppercase tracking-widest text-white">{fixture.name}</p>
@@ -317,10 +308,53 @@ export default function FixtureInspectorPanel({ fixtureId, layout }: FixtureInsp
               {targets.length > 1 ? `${targets.length} projecteurs` : `${fixture.totalChannels || fixture.total_channels} canaux`}
             </p>
           </div>
-          <button onClick={blackout} className="rounded-lg border border-red-500/20 bg-red-500/10 p-2 text-red-300 hover:bg-red-500/20" title="Noir total">
-            <Power className="h-4 w-4" />
+          <button
+            type="button"
+            onClick={blackout}
+            className="flex shrink-0 items-center gap-1.5 rounded-lg border border-red-500/20 bg-red-500/10 px-2 py-1.5 text-[11px] font-bold text-red-300 hover:bg-red-500/20"
+            title="Éteindre ce projecteur : intensité et couleurs à zéro"
+          >
+            <Power className="h-3.5 w-3.5" />
+            Éteindre
           </button>
         </div>
+
+        {/* Intensité en premier : c'est le réglage le plus utilisé, il ne doit jamais être caché sous le pavé XY. */}
+        {dimmerCh && (
+          <div className="mb-3 rounded-xl border border-white/5 bg-black/30 p-3">
+            <div className="mb-2 flex items-center justify-between gap-2">
+              <span className="text-[11px] font-black uppercase tracking-widest text-slate-300">Intensité</span>
+              <div className="flex items-center gap-2">
+                <MidiTarget fixtureId={fixture.nodeId || fixtureId} target="dimmer" label="Intensité" />
+                <span className="font-mono text-xs font-bold text-cyan-300">{toPercent(getValue(dimmerCh), channelRange(dimmerCh))} %</span>
+              </div>
+            </div>
+            <input
+              type="range"
+              min={channelRange(dimmerCh).min}
+              max={channelRange(dimmerCh).max}
+              value={getValue(dimmerCh)}
+              onChange={(event) => sendChannel(dimmerCh.type, Number(event.target.value))}
+              className="w-full accent-cyan-400"
+              aria-label="Intensité du projecteur"
+            />
+            <div className="mt-2 grid grid-cols-3 gap-1.5">
+              {[0, 50, 100].map((pct) => {
+                const range = channelRange(dimmerCh);
+                return (
+                  <button
+                    key={pct}
+                    type="button"
+                    onClick={() => sendChannel(dimmerCh.type, Math.round(range.min + ((range.max - range.min) * pct) / 100))}
+                    className="rounded-md border border-white/10 bg-black/30 py-1.5 text-[11px] font-bold text-slate-300 hover:border-cyan-500/40 hover:text-white"
+                  >
+                    {pct} %
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        )}
 
         {panCh && tiltCh ? (
           <>
@@ -346,12 +380,12 @@ export default function FixtureInspectorPanel({ fixtureId, layout }: FixtureInsp
               />
             </div>
             <div className="mt-2 grid grid-cols-2 gap-2 text-[10px] font-mono text-slate-400">
-              <span>Pan <b className="text-cyan-300">{getValue(panCh)}</b></span>
-              <span>Tilt <b className="text-cyan-300">{getValue(tiltCh)}</b></span>
+              <span>Pan <b className="text-cyan-300">{toPercent(getValue(panCh), channelRange(panCh))} %</b></span>
+              <span>Tilt <b className="text-cyan-300">{toPercent(getValue(tiltCh), channelRange(tiltCh))} %</b></span>
             </div>
             <div className="mt-2 flex items-center gap-2">
-              <MidiTarget fixtureId={fixture.nodeId || fixtureId} target="pan" label="P" />
-              <MidiTarget fixtureId={fixture.nodeId || fixtureId} target="tilt" label="T" />
+              <MidiTarget fixtureId={fixture.nodeId || fixtureId} target="pan" label="Pan" />
+              <MidiTarget fixtureId={fixture.nodeId || fixtureId} target="tilt" label="Tilt" />
               {targets.length > 1 && (
                 <button
                   type="button"
@@ -395,33 +429,11 @@ export default function FixtureInspectorPanel({ fixtureId, layout }: FixtureInsp
               Trajectoire
             </button>
           </>
-        ) : (
-          <div className="rounded-xl border border-dashed border-white/10 p-4 text-center text-xs font-semibold text-slate-500">
-            Mouvement X/Y indisponible pour ce projecteur.
-          </div>
-        )}
-
-        {dimmerCh && (
-          <div className="mt-4 rounded-xl border border-white/5 bg-black/30 p-3">
-            <div className="mb-2 flex items-center justify-between">
-              <span className="text-[10px] font-black uppercase tracking-widest text-slate-400">Intensite</span>
-              <MidiTarget fixtureId={fixture.nodeId || fixtureId} target="dimmer" label="I" />
-            </div>
-            <input
-              type="range"
-              min={channelRange(dimmerCh).min}
-              max={channelRange(dimmerCh).max}
-              value={getValue(dimmerCh)}
-              onChange={(event) => sendChannel(dimmerCh.type, Number(event.target.value))}
-              className="w-full accent-cyan-400"
-              aria-label="Intensite projecteur"
-            />
-          </div>
-        )}
+        ) : null /* Projecteur sans mouvement : on n'affiche rien plutôt qu'un message « indisponible ». */}
       </section>
 
       {(redCh && greenCh && blueCh) || colorWheelCh ? (
-        <section className={isSidebar ? "rounded-xl border border-white/5 bg-black/25 p-3" : "w-[320px] shrink-0 rounded-xl border border-white/5 bg-[#12141A] p-3"}>
+        <section className={isSidebar ? "rounded-xl border border-white/5 bg-black/25 p-3" : "min-w-0 rounded-xl border border-white/5 bg-[#12141A] p-3"}>
           <p className="mb-3 text-[10px] font-black uppercase tracking-widest text-slate-400">Couleur</p>
           {redCh && greenCh && blueCh && (
             <ColorPicker
@@ -441,59 +453,41 @@ export default function FixtureInspectorPanel({ fixtureId, layout }: FixtureInsp
             />
           )}
           {colorWheelCh && (
-            <div className="mt-3 grid grid-cols-4 gap-1.5">
-              {COLOR_WHEEL_PRESETS.map((preset) => (
-                <button
-                  key={preset.name}
-                  onClick={() => sendChannel(colorWheelCh.type, preset.value)}
-                  className="rounded-lg border border-white/10 bg-black/25 px-2 py-2 text-[9px] font-bold text-slate-300 hover:border-cyan-500/30"
-                >
-                  <span className="mx-auto mb-1 block h-3 w-3 rounded-full" style={{ backgroundColor: preset.color }} />
-                  {preset.name}
-                </button>
-              ))}
+            <div className={redCh && greenCh && blueCh ? "mt-3" : ""}>
+              <ChannelSlider channel={colorWheelCh} value={getValue(colorWheelCh)} onChange={(value) => sendChannel(colorWheelCh.type, value)} />
+              <p className="text-[11px] text-slate-400">Chaque cran de la roue donne une couleur propre à ce projecteur.</p>
             </div>
           )}
         </section>
       ) : null}
 
-      <Accordion title="Gobos" open={openSections.gobos} onToggle={() => setOpenSections((state) => ({ ...state, gobos: !state.gobos }))} sidebar={isSidebar}>
-        {goboCh ? (
-          <div className="grid grid-cols-3 gap-1.5">
-            {GOBO_PRESETS.map((preset) => (
-              <button key={preset.name} onClick={() => sendChannel(goboCh.type, preset.value)} className="rounded-lg border border-white/10 bg-black/30 py-2 text-[10px] font-bold text-slate-300 hover:border-purple-500/40">
-                {preset.name}
-              </button>
-            ))}
-          </div>
-        ) : <p className="text-xs text-slate-500">Aucun gobo detecte.</p>}
-      </Accordion>
+      {/* Sections avancées : affichées seulement si le projecteur a les canaux correspondants, repliées au départ. */}
+      {goboCh && (
+        <Accordion title="Gobos" open={openSections.gobos} onToggle={() => setOpenSections((state) => ({ ...state, gobos: !state.gobos }))} sidebar={isSidebar}>
+          <ChannelSlider channel={goboCh} value={getValue(goboCh)} onChange={(value) => sendChannel(goboCh.type, value)} />
+        </Accordion>
+      )}
 
-      <Accordion title="Prisme & optiques" open={openSections.optics} onToggle={() => setOpenSections((state) => ({ ...state, optics: !state.optics }))} sidebar={isSidebar}>
-        {prismCh && (
-          <div className="mb-3 grid grid-cols-3 gap-1.5">
-            {PRISM_PRESETS.map((preset) => (
-              <button key={preset.name} onClick={() => sendChannel(prismCh.type, preset.value)} className="rounded-lg border border-white/10 bg-black/30 py-2 text-[10px] font-bold text-slate-300 hover:border-teal-500/40">
-                {preset.name}
-              </button>
-            ))}
-          </div>
-        )}
-        {beamChannels.filter((channel) => ["focus", "zoom"].includes(channel.type)).map((channel) => (
-          <ChannelSlider key={channel.channel} channel={channel} value={getValue(channel)} onChange={(value) => sendChannel(channel.type, value)} />
-        ))}
-      </Accordion>
+      {(prismCh || focusZoomChannels.length > 0) && (
+        <Accordion title="Prisme & optiques" open={openSections.optics} onToggle={() => setOpenSections((state) => ({ ...state, optics: !state.optics }))} sidebar={isSidebar}>
+          {prismCh && <ChannelSlider channel={prismCh} value={getValue(prismCh)} onChange={(value) => sendChannel(prismCh.type, value)} />}
+          {focusZoomChannels.map((channel) => (
+            <ChannelSlider key={channel.channel} channel={channel} value={getValue(channel)} onChange={(value) => sendChannel(channel.type, value)} />
+          ))}
+        </Accordion>
+      )}
 
-      <Accordion title="Beam & strobe" open={openSections.beam} onToggle={() => setOpenSections((state) => ({ ...state, beam: !state.beam }))} sidebar={isSidebar}>
-        {beamChannels.filter((channel) => ["strobe", "shutter", "speed"].includes(channel.type)).map((channel) => (
-          <ChannelSlider key={channel.channel} channel={channel} value={getValue(channel)} onChange={(value) => sendChannel(channel.type, value)} />
-        ))}
-        {beamChannels.length === 0 && <p className="text-xs text-slate-500">Aucun controle beam detecte.</p>}
-      </Accordion>
+      {strobeChannels.length > 0 && (
+        <Accordion title="Strobe & vitesse" open={openSections.beam} onToggle={() => setOpenSections((state) => ({ ...state, beam: !state.beam }))} sidebar={isSidebar}>
+          {strobeChannels.map((channel) => (
+            <ChannelSlider key={channel.channel} channel={channel} value={getValue(channel)} onChange={(value) => sendChannel(channel.type, value)} />
+          ))}
+        </Accordion>
+      )}
 
       {midiLearnMode && (
         <div className="rounded-xl border border-blue-500/20 bg-blue-500/10 p-3 text-[11px] font-semibold text-blue-200">
-          Clique une pastille P, T ou I puis bouge un controle MIDI.
+          Clique une pastille (Pan, Tilt ou Intensité) puis bouge un contrôle MIDI.
         </div>
       )}
 
@@ -514,6 +508,8 @@ export default function FixtureInspectorPanel({ fixtureId, layout }: FixtureInsp
     const id = controlId(fixtureId, target);
     const mapping = midiMappings[id];
     const learning = midiLearnMode && midiLearnActiveControl === id;
+    // Les pastilles MIDI n'apparaissent qu'en mode MIDI Learn ou quand le contrôle est déjà assigné.
+    if (!midiLearnMode && !mapping) return null;
     return (
       <button
         type="button"
@@ -542,8 +538,8 @@ function ChannelSlider({ channel, value, onChange }: { channel: DmxChannel; valu
   return (
     <div className="mb-2 rounded-lg border border-white/5 bg-black/25 p-2">
       <div className="mb-1 flex items-center justify-between text-[10px]">
-        <span className="font-bold capitalize text-slate-400">{channel.name || channel.function || channel.type}</span>
-        <span className="font-mono text-cyan-300">{value}</span>
+        <span className="font-bold capitalize text-slate-300">{channel.name || channel.function || channel.type}</span>
+        <span className="font-mono text-cyan-300">{toPercent(value, range)} %</span>
       </div>
       <input type="range" min={range.min} max={range.max} value={value} onChange={(event) => onChange(Number(event.target.value))} className="w-full accent-cyan-400" />
     </div>
@@ -552,7 +548,7 @@ function ChannelSlider({ channel, value, onChange }: { channel: DmxChannel; valu
 
 function Accordion({ title, open, onToggle, sidebar, children }: { title: string; open: boolean; onToggle: () => void; sidebar: boolean; children: React.ReactNode }) {
   return (
-    <section className={sidebar ? "rounded-xl border border-white/5 bg-black/25" : "w-[240px] shrink-0 rounded-xl border border-white/5 bg-[#12141A]"}>
+    <section className={sidebar ? "rounded-xl border border-white/5 bg-black/25" : "min-w-0 rounded-xl border border-white/5 bg-[#12141A]"}>
       <button type="button" onClick={onToggle} className="flex w-full items-center justify-between px-3 py-2 text-left text-[10px] font-black uppercase tracking-widest text-slate-400">
         {title}
         <ChevronDown className={`h-4 w-4 transition-transform ${open ? "rotate-180" : ""}`} />

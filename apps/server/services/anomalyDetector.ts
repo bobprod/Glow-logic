@@ -1,3 +1,4 @@
+import { getErrorMessage } from "../utils/errors";
 import { SerialPort } from "serialport";
 import { getSetting } from "./database";
 import { pythonDmx } from "./pythonDmx";
@@ -67,9 +68,6 @@ export interface SystemDiagnosis {
 
 let cachedDiagnosis: { timestamp: number; result: SystemDiagnosis } | null = null;
 
-function getErrorMessage(error: unknown) {
-  return error instanceof Error ? error.message : String(error);
-}
 
 function firstAnthropicText(data: AnthropicResponse, fallback: string) {
   return data.content?.find((content) => content.type === "text")?.text || fallback;

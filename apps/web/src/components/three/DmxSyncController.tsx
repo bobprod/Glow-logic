@@ -2,28 +2,10 @@
 
 import { useRef, useEffect } from "react";
 import { socket } from "../../lib/socket";
+import { applyDmxSnapshot, setDmxBlackout, setDmxChannel, type DmxSnapshot } from "../../lib/dmxLiveStore";
 
-// Global store: key = "universe:channel" → value = 0-255
-export const dmxChannelStore = new Map<string, number>();
-
-// Subscribers for reactivity
-const subscribers = new Set<() => void>();
-
-export function subscribeDmxStore(fn: () => void): () => void {
-  subscribers.add(fn);
-  return () => {
-    subscribers.delete(fn);
-  };
-}
-
-export function getDmxChannel(universe: number, channel: number): number {
-  return dmxChannelStore.get(`${universe}:${channel}`) ?? 0;
-}
-
-export function setDmxChannel(universe: number, channel: number, value: number) {
-  dmxChannelStore.set(`${universe}:${channel}`, value);
-  subscribers.forEach((fn) => fn());
-}
+// Le store vit dans lib/dmxLiveStore (sans React) ; ré-exporté ici pour les imports existants.
+export { dmxChannelStore, subscribeDmxStore, getDmxChannel, setDmxChannel } from "../../lib/dmxLiveStore";
 
 export default function DmxSyncController() {
   const initialized = useRef(false);
@@ -36,9 +18,16 @@ export default function DmxSyncController() {
       setDmxChannel(data.universe, data.channel, data.value);
     };
 
+    const handleSnapshot = (snapshot: DmxSnapshot) => applyDmxSnapshot(snapshot);
+    const handleBlackout = (data: { active: boolean }) => setDmxBlackout(data?.active === true);
+
     socket.on("dmx_sync", handleDmx);
+    socket.on("dmx_snapshot", handleSnapshot);
+    socket.on("dmx_blackout", handleBlackout);
     return () => {
       socket.off("dmx_sync", handleDmx);
+      socket.off("dmx_snapshot", handleSnapshot);
+      socket.off("dmx_blackout", handleBlackout);
     };
   }, []);
 

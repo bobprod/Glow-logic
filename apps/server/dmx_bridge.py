@@ -10,6 +10,7 @@ import time
 import ctypes
 import ctypes.wintypes
 import threading
+import os
 
 # ── Windows Serial API ─────────────────────────────────────────
 kernel32 = ctypes.windll.kernel32
@@ -148,11 +149,22 @@ class DmxBridge:
             if 1 <= channel <= 512:
                 self.buffer[channel - 1] = max(0, min(255, value))
 
+    def set_channels(self, updates):
+        """Applique plusieurs canaux d'un seul bloc (verrou tenu) : aucune trame
+        ne peut voir la moitié seulement des mises à jour."""
+        with self.lock:
+            for channel, value in updates:
+                if 1 <= channel <= 512:
+                    self.buffer[channel - 1] = max(0, min(255, int(value)))
+
     def send_frame(self):
         """Send one complete DMX frame with proper BREAK signal"""
         h = self.handle
         if not h:
             return
+        # Copie instantanée du tampon sous verrou : la trame est cohérente
+        with self.lock:
+            payload = bytes(self.buffer)
 
         # 1. BREAK: pull TX line low for ≥88µs
         kernel32.SetCommBreak(h)
@@ -163,16 +175,31 @@ class DmxBridge:
         time.sleep(0.0001)  # 100µs
 
         # 3. Send start code (0x00) + 512 channel bytes
-        frame = bytes([0x00]) + bytes(self.buffer)
+        frame = bytes([0x00]) + payload
         written = ctypes.wintypes.DWORD(0)
         res = kernel32.WriteFile(h, frame, len(frame), ctypes.byref(written), None)
         if not res:
-            print(f"[DMX Bridge] WriteFile failed: error {kernel32.GetLastError()}", flush=True)
+            # Handle invalide (erreur 6) : on ferme et on rouvre le port au lieu de
+            # continuer à écrire dans un handle mort.
+            print(f"[DMX Bridge] WriteFile failed: error {kernel32.GetLastError()} — réouverture de {self.port}", flush=True)
+            self.close()
+            time.sleep(0.5)
+            try:
+                self.open()
+            except RuntimeError as e:
+                print(f"[DMX Bridge] réouverture échouée : {e}", flush=True)
+                time.sleep(1)
 
     def run_loop(self):
-        """Send DMX at ~44Hz"""
+        """Send DMX at GLOW_DMX_HZ (défaut 44 Hz, borné entre 10 et 60)"""
         self.running = True
-        interval = 1.0 / 44
+        try:
+            hz = float(os.environ.get("GLOW_DMX_HZ", "44"))
+        except ValueError:
+            hz = 44.0
+        hz = max(10.0, min(60.0, hz))
+        interval = 1.0 / hz
+        print(f"[DMX Bridge] cadence : {hz:g} Hz", flush=True)
         while self.running:
             t0 = time.monotonic()
             try:
@@ -205,11 +232,20 @@ def main():
     # Auto-nettoyage des instances orphelines avant d'ouvrir le port
     kill_other_instances()
     
-    bridge = DmxBridge("COM5")
+    # Port COM : argument de la ligne de commande, sinon variable GLOW_DMX_PORT, sinon COM5
+    port = sys.argv[1] if len(sys.argv) > 1 else os.environ.get("GLOW_DMX_PORT", "COM5")
+
+    bridge = DmxBridge(port)
+
+    # Minuterie Windows à 1 ms : sans elle, time.sleep(1 ms) peut durer ~15 ms
+    # et étire le break et la cadence des trames.
+    winmm = ctypes.WinDLL("winmm")
+    winmm.timeBeginPeriod(1)
 
     try:
         bridge.open()
     except RuntimeError as e:
+        winmm.timeEndPeriod(1)
         print(json.dumps({"error": str(e)}), flush=True)
         sys.exit(1)
 
@@ -217,7 +253,7 @@ def main():
     t = threading.Thread(target=bridge.run_loop, daemon=True)
     t.start()
 
-    print(json.dumps({"status": "ready", "port": "COM5"}), flush=True)
+    print(json.dumps({"status": "ready", "port": port}), flush=True)
 
     # Read commands line-by-line (using readline to avoid iterator buffering)
     while True:
@@ -231,14 +267,19 @@ def main():
             cmd = json.loads(line)
             if cmd.get("cmd") == "quit":
                 break
-            ch  = int(cmd.get("channel", 1))
-            val = int(cmd.get("value", 0))
-            bridge.set_channel(ch, val)
+            if "batch" in cmd:
+                # Lot : [[canal, valeur], ...] appliqué d'un seul bloc
+                bridge.set_channels([(int(c), int(v)) for c, v in cmd["batch"]])
+            else:
+                ch  = int(cmd.get("channel", 1))
+                val = int(cmd.get("value", 0))
+                bridge.set_channel(ch, val)
         except Exception as e:
             print(json.dumps({"error": str(e)}), flush=True)
 
     bridge.stop()
     bridge.close()
+    winmm.timeEndPeriod(1)
     print(json.dumps({"status": "closed"}), flush=True)
 
 

@@ -71,9 +71,9 @@ test.describe("Show de zero", () => {
     expect(Array.isArray(backend.projects[0]?.data.smartPads)).toBe(true);
     expect(Array.isArray(backend.projects[0]?.data.clips)).toBe(true);
 
-    await expect(page.getByText("Show E2E Mariage")).toBeVisible({ timeout: 3000 });
+    await expect(page.getByText("Show E2E Mariage").first()).toBeVisible({ timeout: 3000 });
 
-    await page.locator("aside select").first().selectOption("club");
+    await page.locator("select", { has: page.locator('option[value="club"]') }).first().selectOption("club");
     page.once("dialog", async (dialog) => {
       await dialog.accept();
     });

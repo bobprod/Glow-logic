@@ -3,8 +3,7 @@
 import React from "react";
 import { Canvas } from "@react-three/fiber";
 import StageEnvironment from "./StageEnvironment";
-import CameraRig from "./CameraRig";
-import DmxSyncController from "./DmxSyncController";
+import CameraRig, { type CameraViewRequest } from "./CameraRig";
 
 interface ThreeCanvasProps {
   children?: React.ReactNode;
@@ -12,6 +11,7 @@ interface ThreeCanvasProps {
   cameraPosition?: [number, number, number];
   orbitControls?: boolean;
   style?: React.CSSProperties;
+  viewRequest?: CameraViewRequest | null;
 }
 
 export default function ThreeCanvas({
@@ -20,6 +20,7 @@ export default function ThreeCanvas({
   cameraPosition = [8, 8, 8],
   orbitControls = false,
   style,
+  viewRequest = null,
 }: ThreeCanvasProps) {
   return (
     <div className={`relative overflow-hidden ${className}`} style={style}>
@@ -35,8 +36,7 @@ export default function ThreeCanvas({
         style={{ width: "100%", height: "100%" }}
       >
         <StageEnvironment />
-        <CameraRig orbitControls={orbitControls} />
-        <DmxSyncController />
+        <CameraRig orbitControls={orbitControls} viewRequest={viewRequest} />
         {children}
       </Canvas>
     </div>
