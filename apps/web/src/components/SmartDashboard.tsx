@@ -35,7 +35,7 @@ import SmartSidebar from "./smart/SmartSidebar";
 import SmartToolsModals from "./smart/SmartToolsModals";
 import GroupStrips from "./smart/GroupStrips";
 import SceneController from "./smart/SceneController";
-import ApcPadGrid from "./smart/ApcPadGrid";
+import ApcMiniPanel from "./smart/ApcMiniPanel";
 import ProceduralVjCanvas from "./ui/ProceduralVjCanvas";
 import VideoProjectionWindow from "./ui/VideoProjectionWindow";
 import { dmxEngine } from "../lib/dmxEngine";
@@ -1745,7 +1745,7 @@ export default function SmartDashboard() {
                               ))}
                             </div>
                           </div>
-                          {padSurface === "apc" ? <ApcPadGrid touch /> : <SceneController variant="widget" />}
+                          {padSurface === "apc" ? <ApcMiniPanel touch /> : <SceneController variant="widget" />}
                         </>
                       )}
                       {widget.id === "groupStrips" && <GroupStrips />}
