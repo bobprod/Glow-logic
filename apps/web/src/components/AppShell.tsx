@@ -38,7 +38,7 @@ import { stepLayout, stepHasPanels } from "../lib/stepLayout";
 const SmartDashboard = lazy(() => import("./SmartDashboard"));
 const MacroTimeline = lazy(() => import("./MacroTimeline"));
 const StagePlan = lazy(() => import("./smart/StagePlan"));
-const FixtureController = lazy(() => import("./FixtureController"));
+const ControlsDrawer = lazy(() => import("./smart/ControlsDrawer"));
 const GuidedTour = lazy(() => import("./ui/GuidedTour"));
 const LivePerformanceView = lazy(() => import("./smart/LivePerformanceView"));
 const LooksBoard = lazy(() => import("./smart/LooksBoard"));
@@ -670,7 +670,7 @@ export default function AppShell({ routeMode }: AppShellProps = {}) {
 
               {/* Panneau bas (Fixture Controller) — uniquement à l'étape "program" */}
               {layout.controlsDrawer && isBottomPanelVisible && (
-                <div className="h-[clamp(150px,32dvh,260px)] md:h-[clamp(170px,36vh,260px)] border-t border-white/5 bg-[#0a0c10] flex flex-col relative shrink-0 z-30 shadow-[0_-5px_25px_rgba(0,0,0,0.5)]">
+                <div className="h-[clamp(150px,28dvh,210px)] md:h-[clamp(168px,25vh,210px)] border-t border-white/5 bg-[#0a0c10] flex flex-col relative shrink-0 z-30 shadow-[0_-5px_25px_rgba(0,0,0,0.5)]">
                   {/* Tab handle button */}
                   <button
                     onClick={() => setIsBottomPanelVisible(false)}
@@ -682,7 +682,7 @@ export default function AppShell({ routeMode }: AppShellProps = {}) {
 
                   <div className="flex-1 overflow-hidden min-h-0">
                     <Suspense fallback={<div className="h-full flex items-center justify-center text-slate-500 text-sm">Chargement des réglages…</div>}>
-                      <FixtureController className="h-full border-0 rounded-none bg-transparent" />
+                      <ControlsDrawer />
                     </Suspense>
                   </div>
                 </div>
