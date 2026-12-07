@@ -7,6 +7,7 @@ import useStore from "../../store/useStore";
 import DmxSetupWizard from "./DmxSetupWizard";
 import ApcMiniMapper from "./ApcMiniMapper";
 import { testLLMKey, type LLMProvider } from "../../services/llm";
+import { fetchProviderModels, filterModels, modelLabel, type LLMModelInfo, type ModelFilter } from "../../services/llmModels";
 import { API_BASE, setAuthToken } from "../../lib/config";
 import { dmxEngine } from "../../lib/dmxEngine";
 import { socket } from "../../lib/socket";
@@ -199,20 +200,15 @@ const LLM_PROVIDERS: Provider[] = [
     keyPlaceholder: "oc-...",
     docsUrl: "https://opencode.ai/auth",
     models: [
-      "glm-5",
-      "glm-5.1",
-      "kimi-k2.5",
-      "kimi-k2.6",
-      "mimo-v2.5",
-      "mimo-v2.5-pro",
-      "minimax-m2.5",
-      "minimax-m2.7",
-      "qwen3.6-plus",
-      "qwen3.7-max",
-      "deepseek-v4-pro",
-      "deepseek-v4-flash",
+      "minimax-m3.1-flash",
+      "deepseek-v4.1-flash",
+      "qwen3.8-flash",
+      "glm-5.3-flash",
+      "mimo-v2.6-flash",
+      "hy4-flash",
+      "kimi-k3",
     ],
-    defaultModel: "kimi-k2.6",
+    defaultModel: "minimax-m3.1-flash",
     baseURL: "https://opencode.ai/zen/go/v1/chat/completions",
     apiFormat: "openai-compatible",
     note: "1. Connectez-vous sur opencode.ai/auth  2. Copiez votre clé API  3. Collez-la ci-dessus",
@@ -225,16 +221,13 @@ const LLM_PROVIDERS: Provider[] = [
     docsUrl: "https://opencode.ai/auth",
     // Endpoint Zen actuel (OpenAI-compatible). Modèles gratuits = suffixe -free.
     models: [
-      "deepseek-v4-flash-free",
-      "mimo-v2.5-free",
-      "qwen3.6-plus-free",
-      "deepseek-v4-pro",
-      "qwen3.6-plus",
-      "kimi-k2.6",
-      "glm-5.1",
-      "minimax-m2.7",
+      "deepseek-v4.1-flash",
+      "mimo-v2.6-flash",
+      "glm-5.3-flash",
+      "qwen3.8-flash",
+      "gpt-6-luna",
     ],
-    defaultModel: "deepseek-v4-flash-free",
+    defaultModel: "deepseek-v4.1-flash",
     baseURL: "https://opencode.ai/zen/v1/chat/completions",
     apiFormat: "openai-compatible",
     note: "Endpoint Zen actuel. Modèles gratuits (suffixe -free) : deepseek-v4-flash-free, mimo-v2.5-free, qwen3.6-plus-free. Clé sur opencode.ai/auth.",
@@ -1057,6 +1050,28 @@ export function SettingsModal({ onClose }: { onClose: () => void }) {
   }
 
   const currentProvider = LLM_PROVIDERS.find((p) => p.id === activeProvider)!;
+
+  // Liste des modèles chargée depuis le serveur (OpenCode seulement) ; repli sur la liste figée.
+  const [providerModels, setProviderModels] = useState<Record<string, LLMModelInfo[]>>({});
+  const [modelsStatus, setModelsStatus] = useState<string | null>(null);
+  const [modelFilter, setModelFilter] = useState<ModelFilter>({});
+  const isOpenCode = activeProvider.startsWith("opencode");
+  const loadModels = async (refresh: boolean) => {
+    setModelsStatus("Chargement des modèles…");
+    try {
+      const { models, stale } = await fetchProviderModels(activeProvider, refresh);
+      setProviderModels((p) => ({ ...p, [activeProvider]: models }));
+      setModelsStatus(stale ? "Liste en cache : OpenCode injoignable pour l'instant." : null);
+    } catch (err) {
+      setModelsStatus("Liste non chargée (" + (err as Error).message + "). Sauvegardez la clé, puis Actualiser.");
+    }
+  };
+  useEffect(() => {
+    if (isOpenCode) loadModels(false);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activeProvider]);
+  const liveModels = providerModels[activeProvider] ?? null;
+  const selectedModel = llmKeys[currentProvider.id]?.model ?? currentProvider.defaultModel;
   const providersWithKey = LLM_PROVIDERS.filter(
     (p) => (llmKeys[p.id]?.key ?? "").length > 0,
   ).length;
@@ -1937,6 +1952,27 @@ export function SettingsModal({ onClose }: { onClose: () => void }) {
                           </div>
                         </Field>
 
+                        {isOpenCode && (
+                          <div className="col-span-2 space-y-1.5">
+                            <div className="flex flex-wrap items-center gap-3 text-xs text-slate-400">
+                              <label className="flex items-center gap-1.5 cursor-pointer">
+                                <input type="checkbox" checked={!!modelFilter.vision}
+                                  onChange={(e) => setModelFilter((f) => ({ ...f, vision: e.target.checked }))} />
+                                Analyse d'image
+                              </label>
+                              <label className="flex items-center gap-1.5 cursor-pointer">
+                                <input type="checkbox" checked={!!modelFilter.cheap}
+                                  onChange={(e) => setModelFilter((f) => ({ ...f, cheap: e.target.checked }))} />
+                                Pas cher (≤ 0,20 $/M entrée)
+                              </label>
+                              <button type="button" onClick={() => loadModels(true)}
+                                className="ml-auto text-teal-400 hover:text-teal-300 font-bold">
+                                Actualiser
+                              </button>
+                            </div>
+                            {modelsStatus && <p className="text-[11px] text-amber-400">{modelsStatus}</p>}
+                          </div>
+                        )}
                         <Field label="Modèle actif par défaut">
                           <select
                             value={
@@ -1954,11 +1990,22 @@ export function SettingsModal({ onClose }: { onClose: () => void }) {
                             }
                             className={inputCls}
                           >
-                            {currentProvider.models.map((m) => (
-                              <option key={m} value={m}>
-                                {m}
-                              </option>
-                            ))}
+                            {liveModels ? (
+                              <>
+                                {filterModels(liveModels, modelFilter).map((m) => (
+                                  <option key={m.id} value={m.id}>{modelLabel(m)}</option>
+                                ))}
+                                {!liveModels.some((m) => m.id === selectedModel) && (
+                                  <option value={selectedModel}>{selectedModel} (absent de la liste)</option>
+                                )}
+                              </>
+                            ) : (
+                              currentProvider.models.map((m) => (
+                                <option key={m} value={m}>
+                                  {m}
+                                </option>
+                              ))
+                            )}
                           </select>
                         </Field>
                       </div>

@@ -10,7 +10,6 @@ import {
   Eye,
   EyeOff,
   Volume2,
-  Sliders,
   Film,
   Play,
   Pause,
@@ -19,7 +18,10 @@ import {
   MonitorUp,
   Send,
   GripVertical,
-  LayoutGrid,
+  Lock,
+  Music2,
+  Pencil,
+  Unlock,
 } from "lucide-react";
 import { Reorder, useDragControls } from "framer-motion";
 import type { SmartWidget, SmartWidgetType } from "../store/slices/smartModeSlice";
@@ -33,6 +35,7 @@ import SmartSidebar from "./smart/SmartSidebar";
 import SmartToolsModals from "./smart/SmartToolsModals";
 import GroupStrips from "./smart/GroupStrips";
 import SceneController from "./smart/SceneController";
+import ApcMiniPanel from "./smart/ApcMiniPanel";
 import ProceduralVjCanvas from "./ui/ProceduralVjCanvas";
 import VideoProjectionWindow from "./ui/VideoProjectionWindow";
 import { dmxEngine } from "../lib/dmxEngine";
@@ -325,6 +328,9 @@ export default function SmartDashboard() {
   // Zone Config Modal State
   const [showZoneConfig, setShowZoneConfig] = useState(false);
   const setLivePerformanceMode = useStore((s) => s.setLivePerformanceMode);
+  // Surface des pads du widget PERFORM : boutons Live (tactile) ou grille Akai APC mini. Même réglage qu'en Programmer.
+  const padSurface = useStore((s) => s.padSurface);
+  const setPadSurface = useStore((s) => s.setPadSurface);
   const [editingZoneKey, setEditingZoneKey] = useState<string>("Master");
 
   const [fixtureGroups, setFixtureGroups] = useState<FixtureGroup[]>([]);
@@ -1429,7 +1435,7 @@ export default function SmartDashboard() {
   ]);
 
   return (
-    <div className="w-full h-full bg-[#0a0c10] overflow-y-auto p-6 flex gap-6 relative">
+    <div className="w-full h-full bg-[#0a0c10] overflow-y-auto p-2 md:p-4 xl:p-6 flex gap-3 md:gap-6 relative">
       {projectionActive && <VideoProjectionWindow onClose={() => setProjectionActive(false)} />}
       <SmartToolsModals
         diagnosisResult={diagnosisResult}
@@ -1584,7 +1590,12 @@ export default function SmartDashboard() {
       )}
 
       {/* ====== COLONNE GAUCHE (SIDEBAR) ====== */}
-      {isSidebarVisible && <SmartSidebar />}
+      {/* Sidebar : tiroir par-dessus le contenu sur téléphone, colonne fixe à partir de md. */}
+      {isSidebarVisible && (
+        <div className="fixed inset-y-0 left-0 z-40 flex w-[85vw] max-w-xs shadow-2xl md:static md:z-auto md:w-auto md:max-w-none md:shadow-none">
+          <SmartSidebar />
+        </div>
+      )}
 
       {/* ====== COLONNE CENTRALE MODULAIRE (WIDGETS) ====== */}
       <div className="flex-1 flex flex-col min-w-0 relative h-full overflow-hidden">
@@ -1593,91 +1604,89 @@ export default function SmartDashboard() {
         ) : proView === "patch" ? (
           <PatchPanel />
         ) : (
-          <div className="flex-1 flex flex-col gap-6 overflow-y-auto pr-1 pb-8 custom-scrollbar">
-            {/* Smart Top Header Toolbar */}
-            <div className="bg-[#12141A] rounded-2xl border border-white/5 p-4 flex items-center justify-between shadow-xl">
-              <div className="flex items-center gap-4">
-                <h1 className="text-white font-black text-sm tracking-widest uppercase flex items-center gap-2">
-                  <Sliders className="w-5 h-5 text-cyan-400" />
-                  SMART DASHBOARD
-                </h1>
-              </div>
-              
-              <div className="flex items-center gap-4">
-                {/* LIVE : ouvre le mode Live Performance plein écran (F10). */}
+          <div className="flex-1 flex flex-col gap-3 md:gap-4 overflow-y-auto pr-0 md:pr-1 pb-8 custom-scrollbar">
+            {/* Barre du dashboard : une seule ligne compacte (icônes + infobulles) pour laisser la place aux widgets. */}
+            <h1 className="sr-only">Smart Dashboard</h1>
+            <div className="flex flex-wrap items-center gap-2 rounded-xl border border-white/5 bg-[#12141A] p-1.5 shadow-xl">
+              {/* LIVE : ouvre le mode Live Performance plein écran (F10). */}
+              <button
+                type="button"
+                onClick={() => setLivePerformanceMode(true)}
+                title="Mode Live Performance (F10)"
+                className="flex h-8 items-center gap-1.5 rounded-lg border border-red-500/25 bg-red-500/10 px-2.5 text-[11px] font-black uppercase tracking-widest text-red-200 transition-all hover:border-red-400/45 hover:bg-red-500/20"
+              >
+                <Play className="h-3.5 w-3.5" />
+                Live
+              </button>
+
+              <div className="flex items-center gap-1" role="group" aria-label="Modes">
+                {/* MIDI Learn : icône seule, clignote quand il est actif. */}
                 <button
                   type="button"
-                  onClick={() => setLivePerformanceMode(true)}
-                  title="Mode Live Performance (F10)"
-                  className="flex items-center gap-1.5 rounded-xl border border-red-500/25 bg-red-500/10 px-3 py-1.5 text-xs font-black uppercase tracking-widest text-red-200 transition-all hover:border-red-400/45 hover:bg-red-500/20"
-                >
-                  <Play className="h-3.5 w-3.5" />
-                  LIVE
-                </button>
-                {/* MIDI Learn Toggle */}
-                <button
                   onClick={() => setMidiLearnMode(!midiLearnMode)}
-                  className={`flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold border transition-all ${
+                  aria-pressed={midiLearnMode}
+                  aria-label="MIDI Learn"
+                  title={midiLearnMode ? "MIDI Learn actif : cliquez un contrôle puis bougez votre appareil MIDI" : "MIDI Learn : associer un contrôle à un appareil MIDI"}
+                  className={`flex h-8 w-8 items-center justify-center rounded-lg border transition-all ${
                     midiLearnMode
-                      ? "bg-blue-500/10 border-blue-500/40 text-blue-400 shadow-[0_0_15px_rgba(59,130,246,0.2)] animate-pulse"
-                      : "bg-black/20 border-white/5 text-slate-400 hover:text-white"
+                      ? "animate-pulse border-blue-500/40 bg-blue-500/15 text-blue-300 shadow-[0_0_15px_rgba(59,130,246,0.2)]"
+                      : "border-white/5 bg-black/20 text-slate-400 hover:text-white"
                   }`}
                 >
-                  🎹 MIDI Learn
+                  <Music2 className="h-4 w-4" />
                 </button>
 
-                <div className="flex items-center gap-2 bg-black/20 border border-white/5 px-3 py-1.5 rounded-xl">
-                  <span className="text-xs font-bold text-slate-400">Show Lock</span>
-                  <button
-                    onClick={() => setShowLock(!showLock)}
-                    className={`relative inline-flex h-5.5 w-10 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none ${
-                      showLock ? "bg-amber-500" : "bg-slate-800"
-                    }`}
-                    title="Verrouille les actions dangereuses pendant le show"
-                  >
-                    <span
-                      className={`pointer-events-none inline-block h-4.5 w-4.5 transform rounded-full bg-black shadow ring-0 transition duration-200 ease-in-out ${
-                        showLock ? "translate-x-4.5 bg-white" : "translate-x-0"
-                      }`}
-                    />
-                  </button>
-                </div>
+                {/* Show Lock : verrouille les actions dangereuses. */}
+                <button
+                  type="button"
+                  onClick={() => setShowLock(!showLock)}
+                  aria-pressed={showLock}
+                  aria-label="Show Lock"
+                  title={showLock ? "Show Lock actif : actions dangereuses verrouillées (cliquer pour déverrouiller)" : "Show Lock : verrouille les actions dangereuses pendant le show"}
+                  className={`flex h-8 w-8 items-center justify-center rounded-lg border transition-all ${
+                    showLock
+                      ? "border-amber-500/40 bg-amber-500/15 text-amber-300"
+                      : "border-white/5 bg-black/20 text-slate-400 hover:text-white"
+                  }`}
+                >
+                  {showLock ? <Lock className="h-4 w-4" /> : <Unlock className="h-4 w-4" />}
+                </button>
 
-                {/* Edit Mode Toggle */}
-                <div className="flex items-center gap-2 bg-black/20 border border-white/5 px-3 py-1.5 rounded-xl">
-                  <span className="text-xs font-bold text-slate-400">Mode Édition</span>
-                  <button
-                    onClick={() => setSmartEditMode(!smartEditMode)}
-                    className={`relative inline-flex h-5.5 w-10 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none ${
-                      smartEditMode ? "bg-cyan-500" : "bg-slate-800"
-                    }`}
-                  >
-                    <span
-                      className={`pointer-events-none inline-block h-4.5 w-4.5 transform rounded-full bg-black shadow ring-0 transition duration-200 ease-in-out ${
-                        smartEditMode ? "translate-x-4.5 bg-white" : "translate-x-0"
-                      }`}
-                    />
-                  </button>
-                </div>
+                {/* Mode Édition : déplacer et redimensionner les widgets. */}
+                <button
+                  type="button"
+                  onClick={() => setSmartEditMode(!smartEditMode)}
+                  aria-pressed={smartEditMode}
+                  aria-label="Mode édition"
+                  title={smartEditMode ? "Mode édition actif : cliquer pour le quitter" : "Mode édition : réorganiser les widgets"}
+                  className={`flex h-8 w-8 items-center justify-center rounded-lg border transition-all ${
+                    smartEditMode
+                      ? "border-cyan-500/40 bg-cyan-500/15 text-cyan-300"
+                      : "border-white/5 bg-black/20 text-slate-400 hover:text-white"
+                  }`}
+                >
+                  <Pencil className="h-4 w-4" />
+                </button>
+              </div>
 
-                {/* Layout Presets */}
-                <div className="flex items-center gap-1 bg-black/20 border border-white/5 px-2 py-1 rounded-xl">
-                  <LayoutGrid className="h-3.5 w-3.5 text-slate-500 mr-1" />
-                  {(["live", "prepa", "vj"] as LayoutPresetId[]).map((key) => (
-                    <button
-                      key={key}
-                      onClick={() => {
-                        const preset = LAYOUT_PRESETS[key];
-                        setSmartWidgets(
-                          smartWidgets.map((w) => ({ ...w, ...(preset[w.id] || {}) }))
-                        );
-                      }}
-                      className="rounded-lg border border-white/10 bg-black/30 px-2.5 py-1 text-[10px] font-black uppercase tracking-widest text-slate-400 hover:border-cyan-500/30 hover:text-cyan-300 transition-colors"
-                    >
-                      {key === "prepa" ? "Prépa" : key.toUpperCase()}
-                    </button>
-                  ))}
-                </div>
+              {/* Dispositions : Live / Prépa / VJ. */}
+              <div className="ml-auto flex items-center gap-1 rounded-lg border border-white/5 bg-black/20 p-0.5" role="group" aria-label="Disposition des widgets">
+                {(["live", "prepa", "vj"] as LayoutPresetId[]).map((key) => (
+                  <button
+                    key={key}
+                    type="button"
+                    onClick={() => {
+                      const preset = LAYOUT_PRESETS[key];
+                      setSmartWidgets(
+                        smartWidgets.map((w) => ({ ...w, ...(preset[w.id] || {}) }))
+                      );
+                    }}
+                    title={`Disposition ${key === "prepa" ? "Prépa" : key.toUpperCase()}`}
+                    className="h-7 rounded-md px-2.5 text-[10px] font-black uppercase tracking-wider text-slate-400 transition-colors hover:bg-white/5 hover:text-cyan-300"
+                  >
+                    {key === "prepa" ? "Prépa" : key.toUpperCase()}
+                  </button>
+                ))}
               </div>
             </div>
 
@@ -1698,7 +1707,7 @@ export default function SmartDashboard() {
                     const hiddenReindexed = hiddenItems.map((w, i) => ({ ...w, order: newOrder.length + i }));
                     setSmartWidgets([...reindexed, ...hiddenReindexed]);
                   }}
-                  className="flex-1 space-y-6"
+                  className="flex-1 space-y-3 md:space-y-4"
                   style={{ listStyle: "none" }}
                 >
                   {displayed.length === 0 && (
@@ -1717,7 +1726,28 @@ export default function SmartDashboard() {
                       onToggleVisibility={() => updateSmartWidget(widget.id, { visible: !widget.visible })}
                       onRemove={() => updateSmartWidget(widget.id, { visible: false, collapsed: true })}
                     >
-                      {widget.id === "scenePads" && <SceneController variant="widget" />}
+                      {widget.id === "scenePads" && (
+                        <>
+                          <div className="mb-2 flex justify-end">
+                            <div className="flex rounded-lg border border-white/10 bg-black/40 p-0.5">
+                              {(["live", "apc"] as const).map((surface) => (
+                                <button
+                                  key={surface}
+                                  type="button"
+                                  aria-pressed={padSurface === surface}
+                                  onClick={() => setPadSurface(surface)}
+                                  className={`rounded-md px-3 py-1.5 text-[10px] font-black uppercase tracking-widest transition-colors ${
+                                    padSurface === surface ? "bg-cyan-500/20 text-cyan-200" : "text-slate-500 hover:text-slate-300"
+                                  }`}
+                                >
+                                  {surface === "live" ? "Live" : "APC"}
+                                </button>
+                              ))}
+                            </div>
+                          </div>
+                          {padSurface === "apc" ? <ApcMiniPanel touch /> : <SceneController variant="widget" />}
+                        </>
+                      )}
                       {widget.id === "groupStrips" && <GroupStrips />}
                       {widget.id === "stagePlan" && <div className="h-[72vh] min-h-[480px] overflow-hidden rounded-xl border border-white/5"><StagePlan capabilities="perform" /></div>}
                       {widget.id === "zoneControls" && renderZoneControls()}

@@ -32,7 +32,7 @@ export default function LiveControlGroup() {
   const speedLabel = effectSpeed.toFixed(2).replace(".", ",");
 
   return (
-    <div className="flex items-center gap-2 shrink-0">
+    <div className="flex w-full md:w-auto items-center gap-2 shrink-0">
       {/* Master et Vitesse empilés (une ligne chacun) pour tenir dans la ligne du haut. */}
       <div className="flex h-12 flex-col bg-black/40 rounded-lg border border-white/5 overflow-hidden shrink-0">
         {/* Master Dimmer (global, distinct des dimmers de zone) */}
@@ -41,7 +41,7 @@ export default function LiveControlGroup() {
           title="Master Dimmer global (atténue toutes les sorties DMX)"
         >
           <Sun className="w-3.5 h-3.5 text-amber-400 shrink-0" />
-          <span className="text-[10px] text-amber-200/80 font-bold tracking-widest uppercase leading-none">Master</span>
+          <span className="hidden md:inline text-[10px] text-amber-200/80 font-bold tracking-widest uppercase leading-none">Master</span>
           <input
             type="range"
             min={0}
@@ -49,10 +49,10 @@ export default function LiveControlGroup() {
             step={1}
             value={masterDimmer}
             onChange={(event) => setMasterDimmer(Number(event.target.value))}
-            className="w-16 h-1 accent-amber-400 cursor-pointer"
+            className="w-10 md:w-16 h-1 accent-amber-400 cursor-pointer"
             aria-label="Master Dimmer"
           />
-          <span className="text-amber-300 font-mono text-[11px] leading-none font-bold min-w-[40px] text-right">
+          <span className="text-amber-300 font-mono text-[11px] leading-none font-bold min-w-[36px] md:min-w-[40px] text-right">
             {masterPercent} %
           </span>
         </div>
@@ -63,7 +63,7 @@ export default function LiveControlGroup() {
           title="Vitesse globale des effets (oscillateurs) — 1,00× = vitesse normale"
         >
           <Gauge className="w-3.5 h-3.5 text-purple-400 shrink-0" />
-          <span className="text-[10px] text-purple-200/80 font-bold tracking-widest uppercase leading-none">Vitesse</span>
+          <span className="hidden md:inline text-[10px] text-purple-200/80 font-bold tracking-widest uppercase leading-none">Vitesse</span>
           <input
             type="range"
             min={0.25}
@@ -71,10 +71,10 @@ export default function LiveControlGroup() {
             step={0.05}
             value={effectSpeed}
             onChange={(event) => setEffectSpeed(Number(event.target.value))}
-            className="w-16 h-1 accent-purple-400 cursor-pointer"
+            className="w-10 md:w-16 h-1 accent-purple-400 cursor-pointer"
             aria-label="Vitesse des effets"
           />
-          <span className="text-purple-300 font-mono text-[11px] leading-none font-bold min-w-[40px] text-right">
+          <span className="text-purple-300 font-mono text-[11px] leading-none font-bold min-w-[36px] md:min-w-[40px] text-right">
             {speedLabel}×
           </span>
         </div>

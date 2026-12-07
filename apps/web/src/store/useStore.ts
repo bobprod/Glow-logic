@@ -100,6 +100,7 @@ const useStore = create<StoreState>()(
         appMode: state.appMode,
         proView: state.proView,
         designStep: state.designStep,
+        isDesignRailCollapsed: state.isDesignRailCollapsed,
         smartSidebarPanel: state.smartSidebarPanel,
         showLock: state.showLock,
         timelineHeight: state.timelineHeight,
@@ -169,6 +170,8 @@ const useStore = create<StoreState>()(
           rehydratedState.smartSidebarPanel = 'widgets';
         }
         rehydratedState.openTool = null;
+        // Étape « Placer » supprimée : elle est maintenant dans Programmer.
+        if ((rehydratedState.designStep as string) === 'place') rehydratedState.designStep = 'program';
         rehydratedState.livePerformanceMode = false;
         rehydratedState.smartPads = normalizeSmartPads(rehydratedState.smartPads);
         rehydratedState.midiMappings = migratePadMidiMappings(rehydratedState.midiMappings, rehydratedState.smartPads);

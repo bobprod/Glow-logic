@@ -102,7 +102,10 @@ export default function SelectionSpreadBar({ fixtures, layout = "bar" }: { fixtu
 
   // Boucle d'envoi : tant que « Vague » est active. Lit les valeurs courantes par référence.
   const latest = useRef({ targets, phases, center, depth, cycleBars, bpm });
-  latest.current = { targets, phases, center, depth, cycleBars, bpm };
+  // Mise à jour de la référence après chaque rendu (jamais pendant le rendu).
+  useEffect(() => {
+    latest.current = { targets, phases, center, depth, cycleBars, bpm };
+  });
 
   useEffect(() => {
     if (!live) return;
