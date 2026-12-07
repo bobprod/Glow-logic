@@ -2,7 +2,7 @@
 
 import SelectionSpreadBar from "./SelectionSpreadBar";
 import React, { useEffect, useMemo } from "react";
-import { Lightbulb, VolumeX } from "lucide-react";
+import { Lightbulb, Trash2, VolumeX } from "lucide-react";
 import useStore, { type DmxGroup } from "../../store/useStore";
 import { socket } from "../../lib/socket";
 import { EFFECT_PAD_COUNT, effectiveGroupLevel, normalizeMaxIntensity, type EffectLayer } from "../../lib/effectLayers";
@@ -29,6 +29,8 @@ function fixtureKey(fixture: any) {
   return String(fixture.id ?? fixture.fixtureId ?? fixture.nodeId);
 }
 
+// Inspecteur d'un groupe : nom, couleur, projecteurs, niveau, plafond, suppression.
+// Ouvert depuis une pastille du plan (DESIGN). La suppression n'ouvre pas de confirmation : Ctrl+Z restaure le groupe.
 export default function GroupInspectorPanel({ groupName }: { groupName: string }) {
   const {
     fixtures,
@@ -36,6 +38,7 @@ export default function GroupInspectorPanel({ groupName }: { groupName: string }
     dmxGroups,
     fetchDmxGroups,
     updateDmxGroup,
+    deleteDmxGroup,
     groupLevels,
     groupMutes,
     groupMaxIntensity,
@@ -43,6 +46,9 @@ export default function GroupInspectorPanel({ groupName }: { groupName: string }
     setGroupMute,
     setGroupColor,
     setGroupMaxIntensity,
+    setSelectedStageGroup,
+    showLock,
+    addToast,
     selectFixture,
     effectLayers,
     updateEffectLayer,
@@ -75,7 +81,6 @@ export default function GroupInspectorPanel({ groupName }: { groupName: string }
   const level = groupLevels[group.id] ?? 80;
   const muted = groupMutes[group.id] === true;
   const color = group.color || "#ffffff";
-
   const cap = normalizeMaxIntensity(groupMaxIntensity[group.id]);
 
   const changeLevel = (value: number) => {
@@ -96,11 +101,26 @@ export default function GroupInspectorPanel({ groupName }: { groupName: string }
     updateDmxGroup(group.id, { color: hex });
   };
 
+  // Le nom est validé à la sortie du champ : vide ou identique, rien ne change.
+  const commitName = (raw: string) => {
+    const next = raw.trim();
+    if (!next || next === group.name || showLock) return;
+    updateDmxGroup(group.id, { name: next });
+  };
+
   const toggleFixture = (fixtureId: string) => {
     const next = assignedFixtureIds.has(fixtureId)
       ? group.fixtureIds.filter((id) => String(id) !== fixtureId)
       : [...group.fixtureIds, fixtureId];
     updateDmxGroup(group.id, { fixtureIds: next });
+  };
+
+  const removeGroup = () => {
+    if (showLock) return;
+    const name = group.name;
+    deleteDmxGroup(group.id);
+    setSelectedStageGroup(null);
+    addToast({ type: "info", message: `Groupe « ${name} » supprimé`, detail: "Ctrl+Z pour le restaurer." });
   };
 
   const openFixture = (nodeId: string) => {
@@ -109,6 +129,37 @@ export default function GroupInspectorPanel({ groupName }: { groupName: string }
 
   return (
     <div className="space-y-3">
+      {/* Identité : nom éditable et suppression */}
+      <section className="rounded-xl border border-white/5 bg-black/25 p-3">
+        <label className="mb-1 block text-[10px] font-black uppercase tracking-widest text-slate-400" htmlFor={`group-name-${group.id}`}>
+          Nom du groupe
+        </label>
+        <div className="flex items-center gap-2">
+          <input
+            key={group.id}
+            id={`group-name-${group.id}`}
+            defaultValue={group.name}
+            maxLength={24}
+            disabled={showLock}
+            onBlur={(event) => commitName(event.target.value)}
+            onKeyDown={(event) => {
+              if (event.key === "Enter") event.currentTarget.blur();
+            }}
+            className="min-w-0 flex-1 rounded-lg border border-white/10 bg-black/40 px-2 py-1.5 text-xs font-bold text-white disabled:opacity-40"
+          />
+          <button
+            type="button"
+            onClick={removeGroup}
+            disabled={showLock}
+            title={showLock ? "Show lock actif" : "Supprimer le groupe (Ctrl+Z pour annuler)"}
+            className="flex items-center gap-1 rounded-lg border border-red-500/25 px-2 py-1.5 text-[10px] font-black text-red-300 hover:bg-red-500/10 disabled:opacity-30"
+          >
+            <Trash2 className="h-3.5 w-3.5" />
+            Supprimer
+          </button>
+        </div>
+      </section>
+
       <section className="rounded-xl border border-white/5 bg-black/25 p-3">
         <div className="mb-3 flex items-center justify-between">
           <div>
@@ -131,23 +182,6 @@ export default function GroupInspectorPanel({ groupName }: { groupName: string }
           className="w-full accent-cyan-400"
           aria-label="Intensite du groupe"
         />
-
-        <label className="mb-1 mt-3 flex items-center justify-between text-[10px] font-black uppercase tracking-widest text-slate-400">
-          Plafond max
-          <span className="text-amber-300">{cap}%</span>
-        </label>
-        <input
-          type="range"
-          min={0}
-          max={100}
-          value={cap}
-          onChange={(event) => setGroupMaxIntensity(group.id, Number(event.target.value))}
-          className="w-full accent-amber-400"
-          aria-label="Plafond d'intensite du groupe"
-        />
-        {cap < level && (
-          <p className="mt-1 text-[10px] font-semibold text-amber-300">Sortie reelle limitee a {cap}% (IA et curseur).</p>
-        )}
 
         <label className="mb-1 mt-3 flex items-center justify-between text-[10px] font-black uppercase tracking-widest text-slate-400">
           Plafond max
@@ -210,66 +244,6 @@ export default function GroupInspectorPanel({ groupName }: { groupName: string }
           <SelectionSpreadBar fixtures={assignedFixtures} layout="stack" />
         </section>
       )}
-
-      <section className="rounded-xl border border-white/5 bg-black/25 p-3">
-        <p className="mb-2 text-[10px] font-black uppercase tracking-widest text-slate-400">Couches d'effet</p>
-        <p className="mb-2 text-[10px] font-semibold text-slate-500">Empilees dans l'ordre. Ajoutez une vague depuis « Effets rapides ».</p>
-        <div className="mb-2 grid grid-cols-8 gap-1">
-          {Array.from({ length: EFFECT_PAD_COUNT }, (_, i) => i + 1).map((slot) => {
-            const padLayers = effectLayers.filter((layer) => layer.padSlot === slot);
-            const padOn = padLayers.some((layer) => layer.enabled);
-            return (
-              <button
-                key={slot}
-                type="button"
-                disabled={padLayers.length === 0}
-                onClick={() => setPadEnabled(slot, !padOn)}
-                title={`Pad E${slot} : ${padLayers.length} couche(s)`}
-                className={`rounded-md border py-1 text-[10px] font-black disabled:opacity-30 ${padOn ? "border-cyan-300/50 bg-cyan-400/20 text-cyan-100" : "border-white/10 bg-black/30 text-slate-400"}`}
-              >
-                E{slot}
-              </button>
-            );
-          })}
-        </div>
-        {effectLayers.length === 0 ? (
-          <p className="rounded-lg border border-dashed border-white/10 p-2 text-center text-[11px] font-semibold text-slate-500">Aucune couche.</p>
-        ) : (
-          <div className="space-y-1.5">
-            {effectLayers.map((layer: EffectLayer) => (
-              <div key={layer.id} className="flex flex-wrap items-center gap-2 rounded-lg border border-white/5 bg-black/30 px-2 py-1.5 text-[11px] font-bold text-slate-300">
-                <input
-                  type="checkbox"
-                  checked={layer.enabled}
-                  onChange={(event) => setEffectLayerEnabled(layer.id, event.target.checked)}
-                  className="accent-cyan-400"
-                  aria-label={`Activer ${layer.name}`}
-                />
-                <span className="min-w-0 flex-1 truncate">{layer.name}</span>
-                <span className="text-[10px] text-slate-500">{layer.targets.length} canal(aux)</span>
-                <select
-                  value={layer.padSlot ?? 0}
-                  onChange={(event) => updateEffectLayer(layer.id, { padSlot: Number(event.target.value) || null })}
-                  className="rounded-md border border-white/10 bg-black/40 px-1 py-0.5 text-[10px] text-slate-200"
-                  aria-label={`Pad de ${layer.name}`}
-                >
-                  <option value={0}>Aucun pad</option>
-                  {Array.from({ length: EFFECT_PAD_COUNT }, (_, i) => i + 1).map((slot) => (
-                    <option key={slot} value={slot}>E{slot}</option>
-                  ))}
-                </select>
-                <button
-                  type="button"
-                  onClick={() => removeEffectLayer(layer.id)}
-                  className="rounded-md border border-red-500/20 px-1.5 py-0.5 text-[10px] text-red-300 hover:bg-red-500/10"
-                >
-                  Supprimer
-                </button>
-              </div>
-            ))}
-          </div>
-        )}
-      </section>
 
       <section className="rounded-xl border border-white/5 bg-black/25 p-3">
         <p className="mb-2 text-[10px] font-black uppercase tracking-widest text-slate-400">Couches d'effet</p>

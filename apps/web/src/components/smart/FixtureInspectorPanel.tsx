@@ -438,6 +438,7 @@ export default function FixtureInspectorPanel({ fixtureId, layout, focusId }: Fi
           {redCh && greenCh && blueCh && (
             <ColorPicker
               compact={isSidebar}
+              dense={!isSidebar}
               red={getValue(redCh)}
               green={getValue(greenCh)}
               blue={getValue(blueCh)}

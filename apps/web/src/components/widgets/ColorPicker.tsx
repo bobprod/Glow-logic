@@ -36,6 +36,8 @@ interface ColorPickerProps {
   onUvChange?: (v: number) => void;
   /** Compact mode */
   compact?: boolean;
+  /** Dense : même contrôles, marges et hauteurs réduites (barre CONTROLES) */
+  dense?: boolean;
 }
 
 function hslToRgb(
@@ -116,6 +118,7 @@ export default function ColorPicker({
   uv,
   onUvChange,
   compact = false,
+  dense = false,
 }: ColorPickerProps) {
   const hueBarRef = useRef<HTMLDivElement>(null);
   const [isDraggingHue, setIsDraggingHue] = useState(false);
@@ -181,8 +184,8 @@ export default function ColorPicker({
   const currentColor = `rgb(${red}, ${green}, ${blue})`;
 
   return (
-    <div className="flex flex-col gap-2">
-      <div className="flex items-center justify-between">
+    <div className={dense ? "grid grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)] gap-x-4 gap-y-1" : "flex flex-col gap-2"}>
+      <div className={`flex items-center justify-between ${dense ? "col-start-2 row-start-1" : ""}`}>
         <span className="text-[10px] text-slate-500 font-bold uppercase tracking-widest">
           Couleur
         </span>
@@ -200,7 +203,7 @@ export default function ColorPicker({
       {/* Hue bar */}
       <div
         ref={hueBarRef}
-        className="h-6 rounded-lg cursor-crosshair relative overflow-hidden border border-white/10"
+        className={`${dense ? "h-4 col-start-1 row-start-1" : "h-6"} rounded-lg cursor-crosshair relative overflow-hidden border border-white/10`}
         style={{
           background:
             "linear-gradient(to right, #ff0000, #ffff00, #00ff00, #00ffff, #0000ff, #ff00ff, #ff0000)",
@@ -221,8 +224,10 @@ export default function ColorPicker({
         />
       </div>
 
+      {/* Luminosité + R/V/B : une seule rangée de 4 curseurs en mode dense */}
+      <div className={dense ? "col-start-1 row-start-2 row-span-2 grid grid-cols-4 content-start gap-1" : "contents"}>
       {/* Brightness slider */}
-      <div className="bg-[#0a0c10] rounded-lg p-2 border border-white/5">
+      <div className={`bg-[#0a0c10] rounded-lg border border-white/5 ${dense ? "p-1" : "p-2"}`}>
         <div className="flex items-center justify-between mb-1">
           <span className="text-[9px] text-slate-500 font-bold uppercase">
             Luminosité
@@ -248,7 +253,7 @@ export default function ColorPicker({
 
       {/* RGB sliders */}
       {!compact && (
-        <div className="grid grid-cols-3 gap-1.5">
+        <div className={dense ? "contents" : "grid grid-cols-3 gap-1.5"}>
           {[
             { label: "R", value: red, onChange: onRedChange, color: "#ef4444" },
             {
@@ -266,7 +271,7 @@ export default function ColorPicker({
           ].map((ch) => (
             <div
               key={ch.label}
-              className="bg-[#0a0c10] rounded-lg p-1.5 border border-white/5"
+              className={`bg-[#0a0c10] rounded-lg border border-white/5 ${dense ? "p-1" : "p-1.5"}`}
             >
               <div className="flex items-center justify-between mb-1">
                 <span
@@ -292,10 +297,11 @@ export default function ColorPicker({
           ))}
         </div>
       )}
+      </div>
 
       {/* Extra channels (White, Amber, UV) */}
       {(onWhiteChange || onAmberChange || onUvChange) && (
-        <div className="grid grid-cols-3 gap-1.5">
+        <div className={`grid grid-cols-3 gap-1.5 ${dense ? "col-start-2 row-start-2 self-start" : ""}`}>
           {onWhiteChange && white !== undefined && (
             <div className="bg-[#0a0c10] rounded-lg p-1.5 border border-white/5">
               <div className="flex items-center justify-between mb-1">
@@ -357,13 +363,13 @@ export default function ColorPicker({
       )}
 
       {/* Color presets */}
-      <div className="grid grid-cols-6 gap-1">
+      <div className={dense ? `col-start-2 ${onWhiteChange || onAmberChange || onUvChange ? "row-start-3" : "row-start-2"} grid grid-cols-6 content-start gap-1` : "grid grid-cols-6 gap-1"}>
         {COLOR_PRESETS.map((preset) => (
           <button
             key={preset.name}
             title={preset.name}
             onClick={() => applyColor(preset.r, preset.g, preset.b)}
-            className={`aspect-square rounded-lg border-2 transition-all hover:scale-110 ${
+            className={`${dense ? "h-6" : "aspect-square"} rounded-lg border-2 transition-all hover:scale-110 ${
               red === preset.r && green === preset.g && blue === preset.b
                 ? "border-white scale-105 shadow-[0_0_8px_rgba(255,255,255,0.3)]"
                 : "border-white/10 hover:border-white/30"

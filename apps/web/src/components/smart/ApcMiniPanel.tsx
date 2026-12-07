@@ -7,8 +7,8 @@
 //  - boutons de la colonne de droite = lancer / arrêter la rangée de pads ;
 //  - Clear = arrêter toutes les scènes actives.
 
-import React, { useCallback, useRef } from "react";
-import { Settings } from "lucide-react";
+import React, { useCallback, useRef, useSyncExternalStore } from "react";
+import { Eraser, Plus, Settings } from "lucide-react";
 import useStore from "../../store/useStore";
 import { socket } from "../../lib/socket";
 import { effectiveGroupLevel } from "../../lib/effectLayers";
@@ -17,6 +17,117 @@ import { padsInRow, rowLaunchTargets } from "../../lib/apcPanel";
 import ApcPadGrid from "./ApcPadGrid";
 
 const ZONE_IDS: Record<string, number> = { Face: 1, Piste: 2, Bar: 3, Dancefloor: 4 };
+
+// Clear en icône (gomme), placé dans l'en-tête. Arrête toutes les scènes actives.
+// Le libellé « Clear » apparaît doucement au survol.
+export function ApcClearButton() {
+  const smartPads = useStore((s) => s.smartPads);
+  const smartActiveScene = useStore((s) => s.smartActiveScene);
+  const smartActiveLayers = useStore((s) => s.smartActiveLayers);
+  const triggerSmartPad = useStore((s) => s.triggerSmartPad);
+  const padActive = (pad: { qlcWidget: number }) => isPadActive(smartActiveScene, smartActiveLayers, pad.qlcWidget);
+  const anyActive = smartPads.some(padActive);
+
+  return (
+    <button
+      type="button"
+      onClick={() => smartPads.filter(padActive).forEach((pad) => triggerSmartPad(pad))}
+      disabled={!anyActive}
+      aria-label="Clear"
+      title="Arrêter toutes les scènes actives"
+      className="group flex items-center gap-1 rounded-md border border-white/5 bg-white/5 px-1.5 py-1 text-slate-400 opacity-60 transition-all duration-300 hover:bg-white/10 hover:opacity-100 disabled:opacity-25"
+    >
+      <Eraser className="h-3.5 w-3.5" />
+      <span className="max-w-0 overflow-hidden whitespace-nowrap text-[9px] font-bold uppercase tracking-widest opacity-0 transition-all duration-300 group-hover:max-w-[40px] group-hover:opacity-100">
+        Clear
+      </span>
+    </button>
+  );
+}
+
+// Réglage « masquer les colonnes vides » : mémorisé dans le navigateur, partagé entre les composants.
+const HIDE_EMPTY_KEY = "glow.apc.hideEmptyFaders";
+const HIDE_EMPTY_EVENT = "glow:apc-hide-empty";
+
+function readHideEmpty(): boolean {
+  try {
+    return window.localStorage.getItem(HIDE_EMPTY_KEY) === "1";
+  } catch {
+    return false;
+  }
+}
+
+function writeHideEmpty(value: boolean) {
+  try {
+    window.localStorage.setItem(HIDE_EMPTY_KEY, value ? "1" : "0");
+  } catch {
+    /* stockage indisponible : le réglage vaut pour la session */
+  }
+  window.dispatchEvent(new Event(HIDE_EMPTY_EVENT));
+}
+
+function subscribeHideEmpty(onChange: () => void) {
+  window.addEventListener(HIDE_EMPTY_EVENT, onChange);
+  window.addEventListener("storage", onChange);
+  return () => {
+    window.removeEventListener(HIDE_EMPTY_EVENT, onChange);
+    window.removeEventListener("storage", onChange);
+  };
+}
+
+function useHideEmptyFaders(): boolean {
+  return useSyncExternalStore(subscribeHideEmpty, readHideEmpty, () => false);
+}
+
+// Légende des contrôles, ouverte par l'engrenage placé dans l'en-tête du panneau.
+export function ApcLegend() {
+  const hideEmpty = useHideEmptyFaders();
+  return (
+    <details className="group relative">
+      <summary
+        className="flex cursor-pointer list-none items-center rounded-md border border-white/10 bg-black/40 p-1 text-slate-400 hover:text-white"
+        title="Rôle des contrôles"
+        aria-label="Rôle des contrôles"
+      >
+        <Settings className="h-3.5 w-3.5" />
+      </summary>
+      <div className="absolute right-0 top-8 z-30 w-60 rounded-lg border border-white/10 bg-[#12141A] p-2.5 text-[10px] leading-relaxed text-slate-300 shadow-2xl">
+        <p><b className="text-cyan-300">Pads</b> : lancer / arrêter un look.</p>
+        <p><b className="text-cyan-300">Faders 1–8</b> : niveau de chaque groupe.</p>
+        <p><b className="text-cyan-300">Colonne vide « + »</b> : crée un groupe avec les projecteurs sélectionnés sur le plan.</p>
+        <p><b className="text-cyan-300">Fader 9</b> : master dimmer.</p>
+        <p><b className="text-red-300">Boutons rouges</b> : couper le groupe (mute).</p>
+        <p><b className="text-emerald-300">Boutons de droite</b> : lancer ou arrêter la rangée.</p>
+        <label className="mt-2 flex cursor-pointer items-center gap-1.5 border-t border-white/10 pt-2 font-semibold text-slate-200">
+          <input
+            type="checkbox"
+            checked={hideEmpty}
+            onChange={(event) => writeHideEmpty(event.target.checked)}
+            className="h-3.5 w-3.5 accent-cyan-400"
+          />
+          Masquer les colonnes vides
+        </label>
+      </div>
+    </details>
+  );
+}
+
+// Colonne vide : un « + » qui crée un groupe avec la sélection du plan.
+function AddGroupSlot({ onAdd, tall }: { onAdd: () => void; tall: boolean }) {
+  return (
+    <div className="flex min-h-0 min-w-0 flex-1 flex-col items-center gap-1">
+      <button
+        type="button"
+        onClick={onAdd}
+        title="Ajouter un groupe avec les projecteurs sélectionnés sur le plan"
+        aria-label="Ajouter un groupe"
+        className={`flex min-h-[32px] w-full flex-1 items-center justify-center rounded-full border border-dashed border-white/20 text-slate-500 transition-colors hover:border-cyan-400/60 hover:text-cyan-300 ${tall ? "max-w-[32px] min-h-[44px]" : "max-w-[20px]"}`}
+      >
+        <Plus className="h-3 w-3" aria-hidden="true" />
+      </button>
+    </div>
+  );
+}
 
 // Fader vertical (0–100) piloté à la souris ou au doigt.
 function VFader({
@@ -34,7 +145,7 @@ function VFader({
   }, [onChange]);
 
   return (
-    <div className="flex flex-1 flex-col items-center gap-1" title={title}>
+    <div className="flex min-h-0 min-w-0 flex-1 flex-col items-center gap-1" title={title}>
       <div
         ref={track}
         role="slider"
@@ -61,7 +172,7 @@ function VFader({
           if (e.key === "ArrowUp" || e.key === "ArrowRight") onChange(Math.min(100, value + 5));
           if (e.key === "ArrowDown" || e.key === "ArrowLeft") onChange(Math.max(0, value - 5));
         }}
-        className={`relative ${tall ? "h-40 w-8" : "h-24 w-5"} cursor-pointer touch-none rounded-full ${disabled ? "opacity-30" : ""}`}
+        className={`relative min-h-[32px] w-full flex-1 cursor-pointer touch-none ${tall ? "max-w-[32px]" : "max-w-[20px]"} rounded-full ${disabled ? "opacity-30" : ""}`}
       >
         <div className="absolute left-1/2 h-full w-1.5 -translate-x-1/2 rounded-full bg-white/10" />
         <div
@@ -73,7 +184,7 @@ function VFader({
           style={{ bottom: `calc(${value}% - 5px)` }}
         />
       </div>
-      <span className="max-w-full truncate text-[9px] font-bold text-slate-500">{label}</span>
+      <span className="w-full shrink-0 truncate text-center text-[8px] font-bold leading-tight text-slate-500 sm:text-[9px]" title={title}>{label}</span>
     </div>
   );
 }
@@ -94,8 +205,25 @@ export default function ApcMiniPanel({ touch = false }: { touch?: boolean }) {
   const smartActiveLayers = useStore((s) => s.smartActiveLayers);
   const triggerSmartPad = useStore((s) => s.triggerSmartPad);
   const showLock = useStore((s) => s.showLock);
+  const selectedFixtureIds = useStore((s) => s.selectedFixtureIds) as string[];
+  const addDmxGroup = useStore((s) => s.addDmxGroup);
+  const addToast = useStore((s) => s.addToast);
+  const hideEmpty = useHideEmptyFaders();
 
   const groups = [...dmxGroups].sort((a, b) => a.order - b.order).slice(0, 8);
+
+  const addGroupFromSelection = () => {
+    if (showLock) return;
+    if (selectedFixtureIds.length === 0) {
+      addToast({
+        type: "info",
+        message: "Sélectionnez des projecteurs sur le plan",
+        detail: "Puis cliquez « + » : le groupe est créé avec eux.",
+      });
+      return;
+    }
+    addDmxGroup({ fixtureIds: [...selectedFixtureIds] });
+  };
   const padActive = (pad: { qlcWidget: number }) => isPadActive(smartActiveScene, smartActiveLayers, pad.qlcWidget);
 
   const setLevel = (group: (typeof groups)[number], level: number) => {
@@ -116,46 +244,11 @@ export default function ApcMiniPanel({ touch = false }: { touch?: boolean }) {
     });
   };
 
-  const stopAll = () => {
-    smartPads.filter(padActive).forEach((pad) => triggerSmartPad(pad));
-  };
-
-  const anyActive = smartPads.some(padActive);
-
   return (
-    <div className="flex flex-col gap-3">
-      {/* Commandes du haut : légende des contrôles + Clear */}
-      <div className="flex items-center justify-between gap-2">
-        <details className="group relative">
-          <summary
-            className="flex cursor-pointer list-none items-center rounded-md border border-white/10 bg-black/40 p-1.5 text-slate-400 hover:text-white"
-            title="Rôle des contrôles"
-            aria-label="Rôle des contrôles"
-          >
-            <Settings className="h-3.5 w-3.5" />
-          </summary>
-          <div className="absolute left-0 top-8 z-30 w-60 rounded-lg border border-white/10 bg-[#12141A] p-2.5 text-[10px] leading-relaxed text-slate-300 shadow-2xl">
-            <p><b className="text-cyan-300">Pads</b> : lancer / arrêter un look.</p>
-            <p><b className="text-cyan-300">Faders 1–8</b> : niveau de chaque groupe.</p>
-            <p><b className="text-cyan-300">Fader 9</b> : master dimmer.</p>
-            <p><b className="text-red-300">Boutons rouges</b> : couper le groupe (mute).</p>
-            <p><b className="text-emerald-300">Boutons de droite</b> : lancer ou arrêter la rangée.</p>
-          </div>
-        </details>
-        <button
-          type="button"
-          onClick={stopAll}
-          disabled={!anyActive}
-          title="Arrêter toutes les scènes actives"
-          className="rounded-md border border-white/10 bg-black/40 px-2 py-1 text-[9px] font-black uppercase tracking-widest text-slate-400 hover:text-white disabled:opacity-40"
-        >
-          Clear
-        </button>
-      </div>
-
+    <div className="flex h-full min-h-0 flex-col gap-1.5 pb-5">
       {/* Grille 8 × 8 pads + colonne de boutons de scène à droite */}
-      <div className="flex gap-2">
-        <div className="flex-1">
+      <div className="flex min-h-[56px] flex-[3] gap-2">
+        <div className="flex min-w-0 flex-1">
           <ApcPadGrid touch={touch} />
         </div>
         <div className={`flex flex-col gap-1 ${touch ? "w-11 gap-2" : "w-3"}`}>
@@ -171,7 +264,7 @@ export default function ApcMiniPanel({ touch = false }: { touch?: boolean }) {
                 title={inRow.length === 0 ? `Rangée ${row + 1} : vide` : `Rangée ${row + 1} : ${rowActive ? "arrêter" : "lancer"}`}
                 aria-label={`Rangée ${row + 1}`}
                 aria-pressed={rowActive}
-                className={`aspect-square w-full rounded-[2px] transition-colors disabled:opacity-30 ${touch ? "min-h-[44px]" : ""} ${
+                className={`w-full flex-1 rounded-[2px] transition-colors disabled:opacity-30 ${touch ? "min-h-[44px]" : "min-h-[10px]"} ${
                   rowActive ? "bg-emerald-400 shadow-[0_0_6px_#34d399]" : "bg-white/15 hover:bg-white/30"
                 }`}
               />
@@ -181,7 +274,7 @@ export default function ApcMiniPanel({ touch = false }: { touch?: boolean }) {
       </div>
 
       {/* Boutons de piste : mute du groupe correspondant */}
-      <div className="grid grid-cols-8 gap-1">
+      <div className="grid h-6 shrink-0 grid-cols-8 gap-1">
         {Array.from({ length: 8 }, (_, col) => {
           const group = groups[col];
           const muted = group ? groupMutes[group.id] === true : false;
@@ -203,23 +296,27 @@ export default function ApcMiniPanel({ touch = false }: { touch?: boolean }) {
       </div>
 
       {/* Faders : un par groupe + master */}
-      <div className="mt-auto flex items-end gap-1.5">
+      <div className="mt-2 flex min-h-[72px] min-w-0 flex-[1.4] items-stretch gap-1 pb-1">
         {Array.from({ length: 8 }, (_, i) => {
           const group = groups[i];
-          return (
-            <VFader
-              key={group?.id ?? `empty-${i}`}
-              value={group ? Math.round(groupLevels[group.id] ?? 0) : 0}
-              onChange={(v) => group && setLevel(group, v)}
-              label={group ? group.name : "—"}
-              title={group ? `Niveau du groupe ${group.name}` : "Pas de groupe"}
-              disabled={!group}
-              muted={group ? groupMutes[group.id] === true : false}
-              tall={touch}
-            />
-          );
+          if (group) {
+            return (
+              <VFader
+                key={group.id}
+                value={Math.round(groupLevels[group.id] ?? 0)}
+                onChange={(v) => setLevel(group, v)}
+                label={group.name}
+                title={`Niveau du groupe ${group.name}`}
+                muted={groupMutes[group.id] === true}
+                tall={touch}
+              />
+            );
+          }
+          // Colonne vide : « + » pour créer un groupe, ou espace invisible si le réglage masque les colonnes vides.
+          if (hideEmpty) return <div key={`empty-${i}`} className="flex min-w-0 flex-1" aria-hidden="true" />;
+          return <AddGroupSlot key={`empty-${i}`} onAdd={addGroupFromSelection} tall={touch} />;
         })}
-        <div className="ml-2 flex">
+        <div className="flex min-w-0 flex-1 border-l border-white/10 pl-1.5">
           <VFader
             value={Math.round((masterDimmer / 255) * 100)}
             onChange={(v) => setMasterDimmer(Math.round((v / 100) * 255))}
