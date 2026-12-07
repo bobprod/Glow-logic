@@ -779,7 +779,7 @@ export default function PatchPanel() {
         if (hidden.has(key)) useStore.getState().addFixtureToPlan(key);
       });
     });
-    setDesignStep('place');
+    setDesignStep('program');
   };
 
   // Load fixture library

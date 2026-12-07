@@ -34,7 +34,7 @@ import { redoHistory, undoHistory } from "../store/history";
 import { ensureAuthToken, setAuthToken } from "../lib/config";
 import { stepLayout, stepHasPanels } from "../lib/stepLayout";
 import { DrawerRight, DrawerRightHandle, DrawerBottom, DrawerBottomHandle } from "./shell/DesignDrawers";
-import { PlacementList, PlacementPosition } from "./placement/PlacementDrawers";
+import { FixturePosition } from "./placement/FixturePosition";
 
 // Lazy loading for heavy components
 const SmartDashboard = lazy(() => import("./SmartDashboard"));
@@ -99,9 +99,8 @@ function GroupsQuickList({
 // Pipeline guidé du MODE DESIGN : 4 étapes numérotées + une échappatoire "Avancé".
 const GUIDED_STEPS: { key: DesignStep; n: number; label: string; sub: string }[] = [
   { key: "patch", n: 1, label: "Patch", sub: "Qu'ai-je ?" },
-  { key: "place", n: 2, label: "Placer", sub: "Où sont-ils ?" },
-  { key: "program", n: 3, label: "Programmer", sub: "Quelle ambiance ?" },
-  { key: "sequence", n: 4, label: "Séquencer", sub: "Dans quel ordre ?" },
+  { key: "program", n: 2, label: "Programmer", sub: "Où et quelle ambiance ?" },
+  { key: "sequence", n: 3, label: "Séquencer", sub: "Dans quel ordre ?" },
 ];
 const GUIDED_ORDER: DesignStep[] = GUIDED_STEPS.map((s) => s.key);
 
@@ -686,13 +685,9 @@ export default function AppShell({ routeMode }: AppShellProps = {}) {
 
                 {layout.stage !== "none" && (
                   <div className="flex-1 flex flex-col overflow-hidden relative min-h-0">
-                    {/* Placer : plan en édition + métriques. Programmer : plan en sélection (le réglage est dans le tiroir). */}
+                    {/* Programmer : plan de feu. Sélection par défaut ; le bouton Edit place et déplace les projecteurs. */}
                     <Suspense fallback={<div className="flex-1 flex items-center justify-center text-slate-500 text-sm">Chargement du plan…</div>}>
-                      <StagePlan
-                        capabilities="build"
-                        forcedEditMode={layout.stage === "edit"}
-                        showBuildMetrics={layout.buildMetrics}
-                      />
+                      <StagePlan capabilities="build" showBuildMetrics={false} />
                     </Suspense>
                   </div>
                 )}
@@ -709,21 +704,11 @@ export default function AppShell({ routeMode }: AppShellProps = {}) {
                 )}
               </div>
 
-              {/* Tiroir bas de Placer : position du projecteur sélectionné */}
-              {layout.stage !== "none" && layout.bottomDrawer === "position" && isBottomPanelVisible && (
-                <DrawerBottom onHide={() => setIsBottomPanelVisible(false)}>
-                  <PlacementPosition />
-                </DrawerBottom>
-              )}
-              {layout.stage !== "none" && layout.bottomDrawer === "position" && !isBottomPanelVisible && (
-                <DrawerBottomHandle onShow={() => setIsBottomPanelVisible(true)} />
-              )}
-
-              {/* Tiroir bas « Réglages » — même structure que Patch et Placer (components/shell/DesignDrawers) */}
+              {/* Tiroir bas « Réglages » de Programmer. La position du projecteur sélectionné s'affiche dans sa barre d'en-tête. */}
               {layout.stage !== "none" && layout.bottomDrawer === "controls" && isBottomPanelVisible && (
                 <DrawerBottom onHide={() => setIsBottomPanelVisible(false)}>
                   <Suspense fallback={<div className="h-full flex items-center justify-center text-slate-500 text-sm">Chargement des réglages…</div>}>
-                    <ControlsDrawer />
+                    <ControlsDrawer headerSlot={<FixturePosition />} />
                   </Suspense>
                 </DrawerBottom>
               )}
@@ -765,16 +750,6 @@ export default function AppShell({ routeMode }: AppShellProps = {}) {
                     </>
                   )}
               </DrawerRight>
-            )}
-
-            {/* Tiroir droit de Placer : à placer / placés */}
-            {layout.stage !== "none" && layout.rightDrawer === "placement" && isRightPanelVisible && (
-              <DrawerRight title="Projecteurs" onHide={() => setIsRightPanelVisible(false)}>
-                <PlacementList />
-              </DrawerRight>
-            )}
-            {layout.stage !== "none" && layout.rightDrawer === "placement" && !isRightPanelVisible && (
-              <DrawerRightHandle onShow={() => setIsRightPanelVisible(true)} />
             )}
 
             {layout.rightDrawer === "looks" && !isRightPanelVisible && (

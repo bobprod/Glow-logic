@@ -4,7 +4,9 @@ import { setHistoryLock } from '../history';
 export type AiInspectorLogType = 'sys' | 'ai' | 'warn' | 'osc' | 'info';
 
 // Les 5 étapes du pipeline DESIGN (4 guidées + 1 échappatoire experts).
-export type DesignStep = 'patch' | 'place' | 'program' | 'sequence' | 'advanced';
+// Étapes du mode DESIGN : Patch (qu'ai-je ?), Programmer (où et quelle ambiance ?), Séquencer (dans quel ordre ?).
+// L'étape « place » a été fusionnée dans Programmer ; les sauvegardes qui la contiennent sont migrées (useStore.ts).
+export type DesignStep = 'patch' | 'program' | 'sequence' | 'advanced';
 
 export type AiInspectorLogEntry = {
     id: number;

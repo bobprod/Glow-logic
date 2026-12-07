@@ -3,9 +3,8 @@
 // Fonction pure (sans React) : une seule source de vérité pour AppShell et les tests.
 //
 // Chaque étape répond à UNE question :
-//   patch    « Qu'ai-je ? »            → liste des appareils
-//   place    « Où sont-ils ? »         → plan de feu en ÉDITION
-//   program  « Quelle ambiance ? »     → plan en SÉLECTION + réglages + looks
+//   patch    « Qu'ai-je ? »            → liste des appareils, placement en cours
+//   program  « Où et quelle ambiance ? » → plan de feu (sélection ou édition), réglages, looks
 //   sequence « Dans quel ordre ? »     → timeline en grand
 // ─────────────────────────────────────────────────────────────────────────
 
@@ -13,17 +12,17 @@ import type { DesignStep } from "../store/slices/uiSlice";
 
 export type AppModeName = "smart" | "creator";
 
-/** Rôle du plan de feu : "edit" = déplacer/ajouter, "select" = choisir un projecteur, "none" = absent. */
-export type StageRole = "none" | "edit" | "select";
+/** Plan de feu : "plan" = présent (choisir, ou éditer via le bouton Edit), "none" = absent. */
+export type StageRole = "none" | "plan";
 
 /** Où est affichée la timeline : "dock" = bandeau bas, "fill" = toute la zone centrale, "hidden" = absente. */
 export type TimelinePlacement = "dock" | "fill" | "hidden";
 
 /** Contenu du tiroir droit : chaque fenêtre choisit le sien, la structure reste la même. */
-export type RightDrawerContent = "none" | "looks" | "fixtures" | "placement";
+export type RightDrawerContent = "none" | "looks" | "fixtures";
 
-/** Contenu du tiroir bas : « Réglages » (Programmer) ou fiche du projecteur (Patch, Placer). */
-export type BottomDrawerContent = "none" | "controls" | "position";
+/** Contenu du tiroir bas : « Réglages » (Programmer) ou barre du projecteur (Patch). */
+export type BottomDrawerContent = "none" | "controls";
 
 export interface StepLayout {
   stage: StageRole;
@@ -32,8 +31,6 @@ export interface StepLayout {
   rightDrawer: RightDrawerContent;
   /** Tiroir bas (hauteur de Programmer, repliable). */
   bottomDrawer: BottomDrawerContent;
-  /** Métriques du plan (fixtures visibles, hors plan, groupes). */
-  buildMetrics: boolean;
   /** Raccourci de compatibilité : vrai si un tiroir bas est affiché. */
   controlsDrawer: boolean;
   /** Raccourci de compatibilité : vrai si un tiroir droit est affiché. */
@@ -45,7 +42,6 @@ const NONE: StepLayout = {
   timeline: "hidden",
   rightDrawer: "none",
   bottomDrawer: "none",
-  buildMetrics: false,
   controlsDrawer: false,
   looksPanel: false,
 };
@@ -67,11 +63,8 @@ export function stepLayout(step: DesignStep, appMode: AppModeName = "creator"): 
   switch (step) {
     case "patch":
       return withDrawers({ ...NONE }, "fixtures", "controls");
-    case "place":
-      // Le panneau « Patch Build » est retiré : ses infos sont dans le tiroir droit « À placer ».
-      return withDrawers({ ...NONE, stage: "edit", buildMetrics: false }, "placement", "position");
     case "program":
-      return withDrawers({ ...NONE, stage: "select" }, "looks", "controls");
+      return withDrawers({ ...NONE, stage: "plan" }, "looks", "controls");
     case "sequence":
       return { ...NONE, timeline: "fill" };
     case "advanced":
