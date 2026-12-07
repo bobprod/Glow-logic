@@ -57,6 +57,24 @@
 
 ---
 
+## 3b. Spécifications issues de l'analyse de MyStrow (interopérabilité)
+
+Source : lecture du comportement observé (noms, constantes, structure des fonctions) dans l'application installée, à des fins de compréhension. Aucun code n'est copié : chaque point sera conçu et codé par nos moyens, à partir de la spécification ci-dessous et des standards publics (Art-Net, FTDI).
+
+| # | Spécification | Phase | Critère de réussite |
+|---|---|---|---|
+| S1 | Un seul émetteur DMX actif à la fois : tout changement de transport arrête les autres | 1 | Changer de transport ferme le précédent ; jamais deux écritures simultanées |
+| S2 | Entrée Art-Net : écoute UDP 6454 sur un univers choisi ; ignore sans erreur les paquets non ArtDMX ; écarte sa propre IP ; dédoublonne par numéro de séquence | 2 | Tests sur trames brutes : ArtDMX valide accepté, ArtPoll ignoré, doublon écarté |
+| S3 | Entrée Art-Net : statut explicite (désactivé, en attente, en réception, mauvais univers, erreur) | 2 | Statut affiché et testé pour chaque état |
+| S4 | Avertissement de boucle : si l'univers d'entrée est aussi émis par une sortie, alerter | 1-2 | Alerte visible quand entrée = sortie |
+| S5 | Univers inattendu : si des données arrivent sur un autre univers, proposer de basculer | 2 | Proposition affichée ; aucune bascule automatique |
+| S6 | Moniteur DMX lecture seule : sortie active = tampon réel ; sortie coupée = calcul dans un tampon séparé, tampon réel intact | 4-5 | Test : sortie coupée ne modifie pas le tampon réel |
+| S7 | Migration d'ancien patch : ne reprendre que le minimum utile et lister les écarts | 5 | Fichier d'ancien format de test ; écarts documentés |
+| S8 | Erreurs de port traduites en action : « port occupé par une autre application », « aucun port configuré » | 1 | Messages testés sur occupation et accès refusé |
+| S9 | Conversion niveau DMX 0–255 vers 0–100 : bornage et arrondi, à comparer avec notre moteur | 1 | Tests aux bornes 0, 255 et hors plage |
+
+---
+
 ## 4. Décisions Git à prendre (avant la reprise)
 
 | # | Sujet | État |
