@@ -23,13 +23,8 @@ export interface ReactFlowSlice {
 }
 
 export const createReactFlowSlice: StateCreator<ReactFlowSlice, [], [], ReactFlowSlice> = (set, get) => ({
+    // Pas de projecteur fictif au départ : le Patch affiche uniquement les vraies fiches (voir lib/patchSync).
     nodes: [
-        {
-            id: 'dmx-1',
-            type: 'dmxOutput',
-            position: { x: 500, y: 200 },
-            data: { label: 'PAR LED 1', universe: 1, channel: 1 },
-        },
         {
             id: 'slider-1',
             type: 'sliderInput',

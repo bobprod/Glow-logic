@@ -1,7 +1,7 @@
 "use client";
 
 import React from "react";
-import { SlidersHorizontal, Music, X, Crosshair } from "lucide-react";
+import { SlidersHorizontal, Music, X, Crosshair, PanelBottom, PanelBottomClose } from "lucide-react";
 import useStore from "../../store/useStore";
 
 // Outils timeline. Les handlers restent dans MacroTimeline : on lui envoie des commandes via le store.
@@ -103,14 +103,15 @@ function TimelineVisibilityButton({
     <button
       onClick={() => setIsTimelineVisible(!isTimelineVisible)}
       aria-pressed={isTimelineVisible}
+      aria-label="Afficher / masquer la timeline"
       title="Afficher / masquer la timeline"
-      className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl transition-all border text-[10px] font-black uppercase tracking-wider ${
+      className={`flex items-center justify-center p-2 rounded-xl transition-all border ${
         isTimelineVisible
           ? "bg-cyan-500/10 text-cyan-400 border-cyan-500/20"
           : "bg-black/40 text-slate-500 border-white/5 hover:bg-white/5"
       }`}
     >
-      Timeline
+      {isTimelineVisible ? <PanelBottomClose className="w-4 h-4" /> : <PanelBottom className="w-4 h-4" />}
     </button>
   );
 }

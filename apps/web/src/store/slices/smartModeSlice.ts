@@ -6,6 +6,9 @@ import { startCrossfade, isContinuousChannel, type CrossfadeTarget } from '../..
 import { applyMaster } from '../../lib/masterScale';
 import { buildFrame, buildRelease, padToScene, planFlash, toCrossfadeTargets, toKeyedFixtures, type Frame } from '../../lib/sceneEngine';
 import { toggleLayer } from '../../lib/padActivity';
+import type { SceneMotion } from '../../lib/sceneMotion';
+import type { RecipeRef } from '../../lib/lookRecipes/types';
+import { startSceneMotionPlayback, stopSceneMotionPlayback } from '../../lib/sceneMotionPlayer';
 import { normalizeStageGridPosition, type StageGridPosition } from '../../lib/stagePlanMapping';
 import { isReplayingHistory, pushHistory } from '../history';
 import type { DmxOutputHealthSnapshot, DmxOutputsConfig, NetworkState, PatchedFixture } from '../../types/dmx';
@@ -26,6 +29,10 @@ export type SmartPad = {
     // Flash (A5 contract): true => pad momentane (active au press, restaure au release).
     // undefined/false => comportement actuel (toggle) INCHANGE.
     flash?: boolean;
+    // Mouvement enregistré (lyres qui bougent) : rejoué en boucle tant que le pad est actif.
+    motion?: SceneMotion;
+    // Recette de la bibliothèque « Prêts à l'emploi » d'où vient ce pad (absente pour un look enregistré).
+    recipe?: RecipeRef;
     // MIDI mapping
     midiNote: number;        // 0-127, -1 = not mapped
     midiChannel: number;     // 1-16
@@ -186,6 +193,19 @@ function normalizeEnabledChannels(channels: unknown): number[] | undefined {
     return Array.from(new Set(cleaned)).sort((a, b) => a - b);
 }
 
+function normalizeRecipeRef(recipe: unknown): RecipeRef | undefined {
+    const candidate = recipe as Partial<RecipeRef> | undefined;
+    if (!candidate || typeof candidate.id !== 'string' || candidate.id.length === 0) return undefined;
+    const intensity = Number(candidate.params?.intensity);
+    return { id: candidate.id, params: { intensity: Number.isFinite(intensity) ? Math.max(0, Math.min(100, intensity)) : 100 } };
+}
+
+function normalizeSceneMotion(motion: unknown): SceneMotion | undefined {
+    const candidate = motion as Partial<SceneMotion> | undefined;
+    if (!candidate || !Array.isArray(candidate.frames) || !(Number(candidate.durationMs) > 0)) return undefined;
+    return { durationMs: Number(candidate.durationMs), frames: candidate.frames };
+}
+
 export function normalizeSmartPads(pads: unknown): SmartPad[] {
     if (!Array.isArray(pads)) return [];
     const occupied = new Set<string>();
@@ -215,6 +235,8 @@ export function normalizeSmartPads(pads: unknown): SmartPad[] {
             dmxCommands: pad.dmxCommands,
             enabledChannels: normalizeEnabledChannels(pad.enabledChannels),
             flash: pad.flash === true ? true : undefined,
+            motion: normalizeSceneMotion(pad.motion),
+            recipe: normalizeRecipeRef(pad.recipe),
             midiNote: Number(pad.midiNote ?? -1),
             midiChannel: Number(pad.midiChannel || 1),
             gridCol: Number(pad.gridCol ?? slot % 4),
@@ -246,7 +268,7 @@ export function migratePadMidiMappings(mappings: unknown, pads: SmartPad[]): Rec
     return next;
 }
 
-function normalizeFixtureRecord(fixture: any): PatchedFixture {
+export function normalizeFixtureRecord(fixture: any): PatchedFixture {
     const id = Number(fixture.id || fixture.fixtureId || Date.now());
     const channels = Array.isArray(fixture.channels)
         ? fixture.channels.map((channel: any) => ({
@@ -280,6 +302,32 @@ function normalizeFixtureRecord(fixture: any): PatchedFixture {
         nodeType: fixture.nodeType || fixture.type,
         channels,
     };
+}
+
+/**
+ * Le patch (nœuds) est la référence pour l'univers et le numéro DMX : c'est ce que l'on règle dans la
+ * fenêtre Patch. Les fiches enregistrées en base peuvent garder un ancien numéro ; on les aligne ici
+ * pour que Programmer pilote le même numéro que le patch. Renvoie le même tableau si rien ne change.
+ */
+export function overlayPatchAddresses(fixtures: PatchedFixture[], nodes: any[] | undefined): PatchedFixture[] {
+    if (!Array.isArray(nodes) || nodes.length === 0) return fixtures;
+    const byFixtureId = new Map<number, { universe?: number; startAddress?: number }>();
+    for (const node of nodes) {
+        const data = node?.data;
+        if (!data || typeof data.fixtureId !== "number") continue;
+        byFixtureId.set(data.fixtureId, { universe: Number(data.universe) || undefined, startAddress: Number(data.startAddress) || undefined });
+    }
+    let changed = false;
+    const next = fixtures.map((fixture) => {
+        const patch = fixture.fixtureId !== undefined ? byFixtureId.get(fixture.fixtureId) : undefined;
+        if (!patch) return fixture;
+        const universe = patch.universe ?? fixture.universe;
+        const startAddress = patch.startAddress ?? fixture.startAddress;
+        if (universe === fixture.universe && startAddress === fixture.startAddress && startAddress === fixture.start_address) return fixture;
+        changed = true;
+        return { ...fixture, universe, startAddress, start_address: startAddress };
+    });
+    return changed ? next : fixtures;
 }
 
 function stageGridPositionsEqual(a: StageGridPosition, b: StageGridPosition) {
@@ -809,7 +857,8 @@ export const createSmartModeSlice: StateCreator<SmartModeSlice, [], [], SmartMod
             const response = await fetch(`${API_BASE}/api/fixtures`);
             if (response.ok) {
                 const data = await response.json();
-                set({ fixtures: Array.isArray(data) ? data.map(normalizeFixtureRecord) : [] });
+                const records = Array.isArray(data) ? data.map(normalizeFixtureRecord) : [];
+                set({ fixtures: overlayPatchAddresses(records, (get() as any).nodes) });
             }
             // Succès réseau (même si !ok) : le backend répond => reset du backoff.
             fixturesFailureStreak = 0;
@@ -1012,6 +1061,17 @@ export const createSmartModeSlice: StateCreator<SmartModeSlice, [], [], SmartMod
         }
 
         set({ smartActiveScene: isActive ? null : pad.qlcWidget });
+
+        // Mouvement enregistré : tourne tant que le pad est actif, s'arrête à l'extinction.
+        if (pad.motion) {
+            if (isActive) {
+                stopSceneMotionPlayback(pad.id);
+            } else {
+                startSceneMotionPlayback(pad.id, pad.motion, (writes) => {
+                    writes.forEach((w) => dmxEngine.setChannel(w.universe, w.channel, applyMaster(w.value, channelType(w.universe, w.channel), masterDimmer)));
+                });
+            }
+        }
 
         const anyGet = get() as any;
         if (anyGet.addToast) {

@@ -625,7 +625,7 @@ export const ProjectModal: React.FC<ProjectModalProps> = ({ onClose }) => {
                 onClick={onClose}
             />
 
-            <div className="relative w-full max-w-2xl bg-[#0f1218]/98 border border-white/10 rounded-3xl shadow-2xl overflow-hidden flex flex-col max-h-[80vh]">
+            <div className="relative w-full max-w-2xl bg-[#0f1218]/98 border border-white/10 rounded-3xl shadow-2xl overflow-hidden flex flex-col max-h-[88dvh] md:max-h-[80vh]">
                 {/* Header */}
                 <div className="p-6 border-b border-white/5 flex items-center justify-between bg-white/5">
                     <div className="flex items-center gap-3">

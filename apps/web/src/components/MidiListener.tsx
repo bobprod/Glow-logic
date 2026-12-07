@@ -6,6 +6,7 @@ import useStore from "../store/useStore";
 import { socket } from "../lib/socket";
 import { dmxEngine } from "../lib/dmxEngine";
 import { isPadActive } from "../lib/padActivity";
+import { ccToMaster, ccToPercent, faderTarget, padsInRow, rowLaunchTargets, sceneButtonIndex } from "../lib/apcPanel";
 import {
   LedDiffCache,
   apcNoteToPageSlot,
@@ -187,6 +188,17 @@ export default function MidiListener() {
         if (!msg) return;
         targets.forEach((output: any) => sendLed(output, `mute${idx}`, msg));
       });
+
+      // 6. Boutons de scène : allumés quand un pad de leur rangée est actif.
+      if (muteProfile?.input) {
+        for (let row = 0; row < 8; row++) {
+          const rowActive = padsInRow(state.smartPads || [], row).some((pad: any) =>
+            isPadActive(activeScene, activeLayers, pad.qlcWidget),
+          );
+          const msg = [0x90, muteProfile.input.sceneNoteBase + row, rowActive ? 1 : 0];
+          targets.forEach((output: any) => sendLed(output, `scene${row}`, msg));
+        }
+      }
     };
 
     // Éteint tous les voyants du contrôleur et oublie l'état envoyé.
@@ -298,12 +310,34 @@ export default function MidiListener() {
             if (!isApcMini || !inputProfile || type !== 176) return false;
             const faderIdx = faderIndex(inputProfile, data1);
             if (faderIdx < 0) return false;
-            const percent = Math.round((data2 / 127) * 100);
-            const group = sortedDmxGroups(state)[faderIdx];
-            if (group) {
-              queueGroupLevel(group, percent);
+            const target = faderTarget(faderIdx, state.dmxGroups || []);
+            if (target.kind === "master") {
+              // 9e fader = master dimmer (0–255).
+              state.setMasterDimmer(ccToMaster(data2));
+              return true;
             }
-            return Boolean(group);
+            if (target.kind === "group") {
+              const group = (state.dmxGroups || []).find((g: any) => g.id === target.groupId);
+              if (group) queueGroupLevel(group, ccToPercent(data2));
+              return Boolean(group);
+            }
+            return false;
+          },
+        },
+        {
+          match: (controlId: string) => controlId === "apc_scene_buttons",
+          handle: () => {
+            if (!isApcMini || !inputProfile?.input || type !== 144 || data2 <= 0) return false;
+            const row = sceneButtonIndex(inputProfile.input.sceneNoteBase, data1);
+            if (row < 0) return false;
+            const targets = rowLaunchTargets(state.smartPads, row, (pad) =>
+              isPadActive(state.smartActiveScene, (state as any).smartActiveLayers, pad.qlcWidget),
+            );
+            targets.forEach((target) => {
+              const pad = state.smartPads.find((p: any) => p.id === target.id);
+              if (pad) state.triggerSmartPad(pad);
+            });
+            return targets.length > 0;
           },
         },
         {
@@ -411,7 +445,7 @@ export default function MidiListener() {
         },
       ];
 
-      for (const routeId of ["apc_group_faders", "apc_group_mutes"]) {
+      for (const routeId of ["apc_group_faders", "apc_group_mutes", "apc_scene_buttons"]) {
         const route = midiRoutes.find((candidate) => candidate.match(routeId));
         if (route?.handle(routeId)) return;
       }

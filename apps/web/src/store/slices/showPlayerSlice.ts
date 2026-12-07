@@ -1,6 +1,22 @@
 import { StateCreator } from 'zustand';
 import { API_BASE } from '../../lib/config';
 import { isReplayingHistory, pushHistory } from '../history';
+import {
+  buildGroupCreatePayload,
+  buildGroupPayload,
+  insertGroupState,
+  isServerGroupId,
+  makeLocalGroupId,
+  moveFixturesToGroup,
+  remapGroupId,
+  removeGroupState,
+  resolveGroupAlias,
+  setGroupFixtureIds,
+  type CanvasNodeRef,
+  type FixtureAssignment,
+  type FixtureRef,
+  type GroupApiPayload,
+} from '../../lib/groupSelectors';
 
 export interface ShowTrack {
   id: string;
@@ -23,6 +39,8 @@ export interface DmxGroup {
   fixtureIds: string[];
   order: number;
   backendZone?: string;
+  // Lettre serveur A-H (FIXTURE_GROUP_SLOTS), null si non attribuée.
+  slot?: string | null;
 }
 
 export interface GroupPreset {
@@ -58,7 +76,7 @@ export interface ShowPlayerSlice {
   setAudioSource: (src: 'player' | 'mic') => void;
   fetchDmxGroups: () => Promise<void>;
   setDmxGroups: (groups: DmxGroup[]) => void;
-  addDmxGroup: () => void;
+  addDmxGroup: (opts?: { fixtureIds?: string[] }) => void;
   updateDmxGroup: (id: string, updates: Partial<DmxGroup>) => void;
   deleteDmxGroup: (id: string) => void;
   reorderDmxGroups: (fromOrder: number, toOrder: number) => void;
@@ -69,6 +87,8 @@ export interface ShowPlayerSlice {
   applyGroupPreset: (id: string) => void;
   deleteGroupPreset: (id: string) => void;
   setIsRecording: (rec: boolean) => void;
+  // Assigne ces projecteurs (id DB) au groupe : ils quittent leur groupe précédent (un seul groupe par projecteur).
+  setGroupMembership: (fixtureDbIds: number[], groupId: string) => void;
 }
 
 const DEFAULT_PLAYLIST: ShowTrack[] = [
@@ -177,6 +197,7 @@ export function normalizeDmxGroups(input: unknown, fallbackGroups: DmxGroup[] = 
         fixtureIds: Array.isArray(group.fixtureIds) ? group.fixtureIds.map(String) : [],
         order: Number.isFinite(group.order) ? Number(group.order) : index,
         backendZone: group.backendZone || group.role || BACKEND_ZONE_BY_NAME[name] || undefined,
+        slot: typeof group.slot === 'string' ? group.slot : null,
       };
     })
     .sort((a, b) => a.order - b.order)
@@ -198,28 +219,105 @@ export function migrateGroupState(input: {
   return { dmxGroups: groups, groupLevels, groupMutes, groupColors, groupPresets };
 }
 
-function groupToApiPayload(group: DmxGroup) {
-  return {
-    id: Number.isFinite(Number(group.id)) ? Number(group.id) : undefined,
-    name: group.name,
-    role: group.backendZone ?? null,
-    color: group.color,
-    fixtureIds: group.fixtureIds.map((id) => Number(id)).filter(Number.isFinite),
+// Erreur de conversion : au moins un identifiant de projecteur ne correspond à aucun projecteur connu.
+export class GroupPayloadError extends Error {}
+
+// Toast d'erreur de synchro : distingue un refus de conversion d'une panne réseau.
+function reportGroupSyncError(get: () => any) {
+  return (err: unknown) => {
+    const isPayloadError = err instanceof GroupPayloadError;
+    get().addToast?.({
+      type: 'warning',
+      message: isPayloadError ? 'Groupe non synchronise (identifiants refuses)' : 'Groupe non synchronise (hors ligne)',
+      detail: isPayloadError ? (err as Error).message : undefined,
+    });
   };
 }
 
-async function syncGroupToBackend(group: DmxGroup) {
+function syncContext(state: any) {
+  return { fixtures: (state.fixtures ?? []) as FixtureRef[], canvasNodes: (state.nodes ?? []) as CanvasNodeRef[] };
+}
+
+// ── Synchro serveur des groupes ───────────────────────────────────────────
+type GroupApi = { get: () => any; set: (partial: any) => void };
+// Id local -> id serveur, après création. Les entrées d'historique l'utilisent pour retrouver le groupe.
+const groupIdAliases = new Map<string, string>();
+// File unique des appels serveur : création, mise à jour et suppression s'exécutent dans l'ordre,
+// ce qui évite qu'un Ctrl+Z rapide ne croise une création encore en cours.
+let serverQueue: Promise<void> = Promise.resolve();
+
+function queueServer(task: () => Promise<void>): void {
+  serverQueue = serverQueue.then(task).catch(() => undefined);
+}
+
+function newLocalGroupId(prefix: string): string {
+  return makeLocalGroupId(prefix, Date.now(), Math.random().toString(36).slice(2, 7));
+}
+
+async function postGroup(payload: GroupApiPayload) {
   const response = await fetch(`${API_BASE}/api/fixture-groups`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(groupToApiPayload(group)),
+    body: JSON.stringify(payload),
   });
   if (!response.ok) throw new Error('Groupe non synchronise');
-  return await response.json() as { id: number; name: string; role?: string | null; color?: string; fixtureIds?: number[] };
+  return await response.json() as { id: number; name: string; role?: string | null; color?: string; fixtureIds?: number[]; slot?: string | null };
+}
+
+// Envoie l'état COURANT du groupe (lu au moment de l'envoi) : création si son id est local, mise à jour sinon.
+// Après création, remappe l'id local vers l'id serveur (niveaux, mutes, couleurs, sélection, lettre).
+function syncLocalGroup(api: GroupApi, localId: string): void {
+  queueServer(async () => {
+    const id = resolveGroupAlias(groupIdAliases, localId);
+    const state = api.get();
+    const group = state.dmxGroups.find((candidate: DmxGroup) => candidate.id === id);
+    if (!group) return;
+    const ctx = syncContext(state);
+    try {
+      if (isServerGroupId(id)) {
+        const built = buildGroupPayload(group, ctx.fixtures, ctx.canvasNodes);
+        if (!built.ok) throw new GroupPayloadError(`Identifiants refusés : ${built.refused.join(', ')}`);
+        await postGroup(built.payload);
+        return;
+      }
+      const built = buildGroupCreatePayload(group, ctx.fixtures, ctx.canvasNodes);
+      if (!built.ok) throw new GroupPayloadError(`Identifiants refusés : ${built.refused.join(', ')}`);
+      const saved = await postGroup(built.payload);
+      const savedId = String(saved.id);
+      // L'alias est posé même si le groupe a disparu entre-temps : les entrées d'historique le suivront.
+      groupIdAliases.set(id, savedId);
+      api.set((s: any) => {
+        if (!s.dmxGroups.some((candidate: DmxGroup) => candidate.id === id)) return {};
+        const remapped = remapGroupId(s, id, savedId);
+        return {
+          ...remapped,
+          dmxGroups: remapped.dmxGroups.map((candidate: DmxGroup) =>
+            candidate.id === savedId ? { ...candidate, slot: typeof saved.slot === 'string' ? saved.slot : null } : candidate),
+        };
+      });
+    } catch (err) {
+      reportGroupSyncError(api.get)(err);
+    }
+  });
+}
+
+// Supprime le groupe sur le serveur si son id (suivi par alias) est un id serveur.
+function deleteLocalGroupOnServer(api: GroupApi, localId: string): void {
+  queueServer(async () => {
+    const id = resolveGroupAlias(groupIdAliases, localId);
+    if (!isServerGroupId(id)) return;
+    try {
+      const response = await fetch(`${API_BASE}/api/fixture-groups/${id}`, { method: 'DELETE' });
+      if (!response.ok) throw new Error('Groupe non synchronise');
+    } catch (err) {
+      reportGroupSyncError(api.get)(err);
+    }
+  });
 }
 
 export const createShowPlayerSlice: StateCreator<any, [], [], ShowPlayerSlice> = (set, get) => {
   const migrated = migrateGroupState({});
+  const api: GroupApi = { get, set };
 
   return {
     playlist: DEFAULT_PLAYLIST,
@@ -273,6 +371,7 @@ export const createShowPlayerSlice: StateCreator<any, [], [], ShowPlayerSlice> =
           fixtureIds: Array.isArray(group.fixtureIds) ? group.fixtureIds.map(String) : [],
           order: orderById.get(String(group.id)) ?? index,
           backendZone: group.role || undefined,
+          slot: typeof group.slot === 'string' ? group.slot : null,
         })));
         const migratedState = migrateGroupState({
           dmxGroups: groups,
@@ -297,148 +396,148 @@ export const createShowPlayerSlice: StateCreator<any, [], [], ShowPlayerSlice> =
       groupColors: s.groupColors,
       groupPresets: s.groupPresets,
     })),
-    addDmxGroup: () => {
-      const state = get();
-      if (state.dmxGroups.length >= 12) return;
-      const order = state.dmxGroups.length;
-      const group: DmxGroup = {
-        id: `${slugify(`Groupe ${order + 1}`)}-${Date.now().toString(36)}`,
-        name: `Groupe ${order + 1}`,
-        color: '#22d3ee',
-        fixtureIds: [],
-        order,
+    addDmxGroup: (opts) => {
+      const initial = get();
+      if (initial.dmxGroups.length >= 12) return;
+      const requested = Array.isArray(opts?.fixtureIds) ? opts.fixtureIds.map(String) : [];
+      // Le serveur impose des noms uniques : on saute les numéros déjà pris.
+      const takenNames = new Set(initial.dmxGroups.map((group: DmxGroup) => group.name));
+      let number = initial.dmxGroups.length + 1;
+      while (takenNames.has(`Groupe ${number}`)) number++;
+      const name = `Groupe ${number}`;
+      const color = '#22d3ee';
+      // Données du groupe pour le recréer (annulation / rétablissement).
+      let snapshot = { name, color };
+      let members = [...new Set(requested)];
+      let localId = '';
+      // Appartenances des AUTRES groupes avant l'ajout : rétablies à l'annulation.
+      let previousMembers: FixtureAssignment[] = [];
+
+      // Crée le groupe avec ses projecteurs : ils quittent leurs anciens groupes dans la même écriture.
+      const applyAdd = () => {
+        const state = get();
+        const id = newLocalGroupId('groupe');
+        const group: DmxGroup = { id, name: snapshot.name, color: snapshot.color, fixtureIds: [], order: state.dmxGroups.length };
+        const moved = moveFixturesToGroup([...state.dmxGroups, group], members, id);
+        if (!moved) return;
+        const changedOthers = moved.changed.filter((candidate) => candidate.id !== id);
+        previousMembers = state.dmxGroups
+          .filter((candidate: DmxGroup) => changedOthers.some((changed) => changed.id === candidate.id))
+          .map((candidate: DmxGroup) => ({ id: candidate.id, fixtureIds: [...candidate.fixtureIds] }));
+        localId = id;
+        set({
+          dmxGroups: moved.groups,
+          groupLevels: { ...state.groupLevels, [id]: 80 },
+          groupMutes: { ...state.groupMutes, [id]: false },
+          groupColors: { ...state.groupColors, [id]: color },
+        });
+        syncLocalGroup(api, id);
+        changedOthers.forEach((candidate) => syncLocalGroup(api, candidate.id));
       };
-      let activeGroupId = group.id;
+
+      // Annule l'ajout : retire le groupe et rend ses projecteurs à leurs anciens groupes.
+      const revertAdd = () => {
+        const live = resolveGroupAlias(groupIdAliases, localId);
+        const current = get().dmxGroups.find((group: DmxGroup) => group.id === live);
+        if (current) {
+          members = [...current.fixtureIds];
+          snapshot = { name: current.name, color: current.color };
+        }
+        const restore = previousMembers.map((assignment) => ({
+          id: resolveGroupAlias(groupIdAliases, assignment.id),
+          fixtureIds: assignment.fixtureIds,
+        }));
+        set((s: any) => {
+          const removed = removeGroupState(s, live);
+          return { ...removed, dmxGroups: setGroupFixtureIds(removed.dmxGroups, restore) };
+        });
+        deleteLocalGroupOnServer(api, live);
+        restore.forEach((assignment) => syncLocalGroup(api, assignment.id));
+      };
+
+      applyAdd();
       if (!isReplayingHistory()) {
         pushHistory({
-          label: `Groupe ajoute: ${group.name}`,
-          undo: () => set((s: ShowPlayerSlice) => {
-            const groupLevels = { ...s.groupLevels };
-            const groupMutes = { ...s.groupMutes };
-            const groupColors = { ...s.groupColors };
-            delete groupLevels[activeGroupId];
-            delete groupMutes[activeGroupId];
-            delete groupColors[activeGroupId];
-            return {
-              dmxGroups: s.dmxGroups.filter((candidate) => candidate.id !== activeGroupId).map((candidate, index) => ({ ...candidate, order: index })),
-              groupLevels,
-              groupMutes,
-              groupColors,
-            };
-          }),
-          redo: () => set((s: ShowPlayerSlice) => {
-            if (s.dmxGroups.some((candidate) => candidate.id === activeGroupId)) return {};
-            const restored = { ...group, id: activeGroupId, order: s.dmxGroups.length };
-            return {
-              dmxGroups: [...s.dmxGroups, restored],
-              groupLevels: { ...s.groupLevels, [activeGroupId]: 80 },
-              groupMutes: { ...s.groupMutes, [activeGroupId]: false },
-              groupColors: { ...s.groupColors, [activeGroupId]: restored.color },
-            };
-          }),
+          label: `Groupe ajoute: ${name}`,
+          undo: revertAdd,
+          redo: applyAdd,
         });
       }
-      set((s: ShowPlayerSlice) => ({
-        dmxGroups: [...s.dmxGroups, group],
-        groupLevels: { ...s.groupLevels, [group.id]: 80 },
-        groupMutes: { ...s.groupMutes, [group.id]: false },
-        groupColors: { ...s.groupColors, [group.id]: group.color },
-      }));
-      void syncGroupToBackend(group)
-        .then((saved) => {
-          const savedId = String(saved.id);
-          const previousId = activeGroupId;
-          activeGroupId = savedId;
-          set((s: ShowPlayerSlice) => {
-            const groupLevels = { ...s.groupLevels, [savedId]: s.groupLevels[previousId] ?? 80 };
-            const groupMutes = { ...s.groupMutes, [savedId]: s.groupMutes[previousId] ?? false };
-            const groupColors = { ...s.groupColors, [savedId]: s.groupColors[previousId] ?? group.color };
-            delete groupLevels[previousId];
-            delete groupMutes[previousId];
-            delete groupColors[previousId];
-            return {
-              dmxGroups: s.dmxGroups.map((candidate) => candidate.id === previousId ? { ...candidate, id: savedId } : candidate),
-              groupLevels,
-              groupMutes,
-              groupColors,
-            };
-          });
-        })
-        .catch(() => get().addToast?.({ type: 'warning', message: 'Groupe non synchronise (hors ligne)' }));
     },
     updateDmxGroup: (id, updates) => {
       const current = get().dmxGroups.find((group: DmxGroup) => group.id === id);
       if (!current) return;
       const next = { ...current, ...updates };
+      // Restaure UN groupe (pas tout l'état) et le resynchronise : les autres groupes peuvent avoir changé d'id.
+      const applyGroup = (target: DmxGroup, color: string | undefined) => {
+        const liveId = resolveGroupAlias(groupIdAliases, target.id);
+        set((s: ShowPlayerSlice) => ({
+          dmxGroups: s.dmxGroups.map((group) => group.id === liveId ? { ...target, id: liveId } : group),
+          groupColors: color ? { ...s.groupColors, [liveId]: color } : s.groupColors,
+        }));
+        syncLocalGroup(api, liveId);
+      };
       if (!isReplayingHistory()) {
-        const beforeGroups = get().dmxGroups;
-        const beforeColors = get().groupColors;
-        const afterGroups = beforeGroups.map((group: DmxGroup) => group.id === id ? next : group);
-        const afterColors = updates.color ? { ...beforeColors, [id]: updates.color } : beforeColors;
+        const beforeColor = get().groupColors[id];
+        const afterColor = updates.color ?? beforeColor;
         pushHistory({
           label: updates.name ? `Groupe renomme: ${updates.name}` : `Groupe modifie: ${current.name}`,
           coalesceKey: `dmx-group:${id}`,
-          undo: () => set({ dmxGroups: beforeGroups, groupColors: beforeColors }),
-          redo: () => set({ dmxGroups: afterGroups, groupColors: afterColors }),
+          undo: () => applyGroup(current, beforeColor),
+          redo: () => applyGroup(next, afterColor),
         });
       }
       set((s: ShowPlayerSlice) => ({
         dmxGroups: s.dmxGroups.map((group) => group.id === id ? next : group),
         groupColors: updates.color ? { ...s.groupColors, [id]: updates.color } : s.groupColors,
       }));
-      void syncGroupToBackend(next).catch(() => get().addToast?.({ type: 'warning', message: 'Groupe non synchronise (hors ligne)' }));
+      syncLocalGroup(api, id);
     },
     deleteDmxGroup: (id) => {
       const state = get();
       if (state.showLock) return;
       const target = state.dmxGroups.find((group: DmxGroup) => group.id === id);
       if (!target) return;
-      const beforeGroups = state.dmxGroups;
-      const beforeLevels = state.groupLevels;
-      const beforeMutes = state.groupMutes;
-      const beforeColors = state.groupColors;
-      const afterGroups = beforeGroups.filter((group: DmxGroup) => group.id !== id).map((group: DmxGroup, order: number) => ({ ...group, order }));
-      const afterLevels = { ...beforeLevels };
-      const afterMutes = { ...beforeMutes };
-      const afterColors = { ...beforeColors };
-      delete afterLevels[id];
-      delete afterMutes[id];
-      delete afterColors[id];
+      // Instantané pour l'annulation : position, niveau, mute, couleur et sélection du groupe.
+      const deleted = {
+        group: { ...target, fixtureIds: [...target.fixtureIds] } as DmxGroup,
+        index: target.order,
+        levels: {
+          level: state.groupLevels[id] ?? 80,
+          mute: state.groupMutes[id] ?? false,
+          color: state.groupColors[id] ?? target.color,
+        },
+        selected: state.selectedStageGroup === id,
+      };
+      // Id courant : change si l'annulation recrée le groupe sur le serveur (suivi par alias).
+      let localId = id;
+
+      const removeNow = () => {
+        const current = resolveGroupAlias(groupIdAliases, localId);
+        localId = current;
+        set((s: any) => removeGroupState(s, current));
+        deleteLocalGroupOnServer(api, current);
+      };
+
+      // Annulation : recrée le groupe localement (id provisoire), puis sur le serveur qui attribue le nouvel id.
+      const restoreNow = () => {
+        const restoredId = newLocalGroupId('groupe');
+        localId = restoredId;
+        const base = insertGroupState(get(), { ...deleted.group, id: restoredId, fixtureIds: [] }, deleted.index, deleted.levels, deleted.selected);
+        const moved = moveFixturesToGroup(base.dmxGroups, deleted.group.fixtureIds, restoredId);
+        set({ ...base, dmxGroups: moved ? moved.groups : base.dmxGroups });
+        syncLocalGroup(api, restoredId);
+        (moved?.changed ?? []).filter((group) => group.id !== restoredId).forEach((group) => syncLocalGroup(api, group.id));
+      };
+
       if (!isReplayingHistory()) {
         pushHistory({
           label: `Groupe supprime: ${target.name}`,
-          undo: () => set({
-            dmxGroups: beforeGroups,
-            groupLevels: beforeLevels,
-            groupMutes: beforeMutes,
-            groupColors: beforeColors,
-          }),
-          redo: () => set({
-            dmxGroups: afterGroups,
-            groupLevels: afterLevels,
-            groupMutes: afterMutes,
-            groupColors: afterColors,
-          }),
+          undo: restoreNow,
+          redo: removeNow,
         });
       }
-      set((s: ShowPlayerSlice) => {
-        const groupLevels = { ...s.groupLevels };
-        const groupMutes = { ...s.groupMutes };
-        const groupColors = { ...s.groupColors };
-        delete groupLevels[id];
-        delete groupMutes[id];
-        delete groupColors[id];
-        return {
-          dmxGroups: s.dmxGroups.filter((group) => group.id !== id).map((group, order) => ({ ...group, order })),
-          groupLevels,
-          groupMutes,
-          groupColors,
-        };
-      });
-      if (Number.isFinite(Number(id))) {
-        void fetch(`${API_BASE}/api/fixture-groups/${id}`, { method: 'DELETE' })
-          .catch(() => get().addToast?.({ type: 'warning', message: 'Groupe non synchronise (hors ligne)' }));
-      }
+      removeNow();
     },
     reorderDmxGroups: (fromOrder, toOrder) => {
       const before = get().dmxGroups;
@@ -499,5 +598,46 @@ export const createShowPlayerSlice: StateCreator<any, [], [], ShowPlayerSlice> =
       isRecording: rec,
       recordingStartTime: rec ? Date.now() : null,
     })),
+    setGroupMembership: (fixtureDbIds, groupId) => {
+      const state = get();
+      const toast = (message: string, detail?: string) => state.addToast?.({ type: 'warning', message, detail });
+      if (state.showLock) return;
+      const invalid = fixtureDbIds.filter((id) => !Number.isSafeInteger(id) || id <= 0);
+      if (invalid.length > 0) {
+        toast('Assignation refusee', `Identifiants invalides : ${invalid.join(', ')}`);
+        return;
+      }
+      const beforeGroups: DmxGroup[] = state.dmxGroups;
+      const result = moveFixturesToGroup(beforeGroups, fixtureDbIds.map(String), groupId);
+      if (!result) {
+        toast('Assignation refusee', 'Groupe introuvable');
+        return;
+      }
+      if (result.changed.length === 0) return;
+      // Les groupes modifiés doivent avoir un id serveur : un id local créerait un doublon côté serveur.
+      const unsynced = result.changed.filter((group) => !isServerGroupId(group.id));
+      if (unsynced.length > 0) {
+        toast('Assignation refusee', `Groupe(s) non synchronises : ${unsynced.map((group) => group.name).join(', ')}`);
+        return;
+      }
+      // Appartenances avant / après des seuls groupes modifiés : annulation et rétablissement les rejouent.
+      const before: FixtureAssignment[] = result.changed.map((group) => ({
+        id: group.id,
+        fixtureIds: [...(beforeGroups.find((candidate) => candidate.id === group.id)?.fixtureIds ?? [])],
+      }));
+      const after: FixtureAssignment[] = result.changed.map((group) => ({ id: group.id, fixtureIds: [...group.fixtureIds] }));
+      const applyAssignments = (assignments: FixtureAssignment[]) => {
+        set((s: ShowPlayerSlice) => ({ dmxGroups: setGroupFixtureIds(s.dmxGroups, assignments) }));
+        assignments.forEach((assignment) => syncLocalGroup(api, assignment.id));
+      };
+      if (!isReplayingHistory()) {
+        pushHistory({
+          label: `Projecteurs assignes: ${beforeGroups.find((group) => group.id === groupId)?.name ?? groupId}`,
+          undo: () => applyAssignments(before),
+          redo: () => applyAssignments(after),
+        });
+      }
+      applyAssignments(after);
+    },
   };
 };

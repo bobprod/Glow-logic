@@ -4,7 +4,9 @@ import { setHistoryLock } from '../history';
 export type AiInspectorLogType = 'sys' | 'ai' | 'warn' | 'osc' | 'info';
 
 // Les 5 étapes du pipeline DESIGN (4 guidées + 1 échappatoire experts).
-export type DesignStep = 'patch' | 'place' | 'program' | 'sequence' | 'advanced';
+// Étapes du mode DESIGN : Patch (qu'ai-je ?), Programmer (où et quelle ambiance ?), Séquencer (dans quel ordre ?).
+// L'étape « place » a été fusionnée dans Programmer ; les sauvegardes qui la contiennent sont migrées (useStore.ts).
+export type DesignStep = 'patch' | 'program' | 'sequence' | 'advanced';
 
 export type AiInspectorLogEntry = {
     id: number;
@@ -34,6 +36,9 @@ export interface UISlice {
     setIsTimelineVisible: (visible: boolean) => void;
     isSidebarVisible: boolean;
     setIsSidebarVisible: (visible: boolean) => void;
+    // Rail des étapes DESIGN (Patch, Placer, Programmer…) : replié en icônes pour libérer de la place.
+    isDesignRailCollapsed: boolean;
+    setIsDesignRailCollapsed: (collapsed: boolean) => void;
     selectedFixtureId: string | null;
     setSelectedFixtureId: (id: string | null) => void;
     selectedFixtureIds: string[];
@@ -55,6 +60,10 @@ export interface UISlice {
     setShowLock: (locked: boolean) => void;
     livePerformanceMode: boolean;
     setLivePerformanceMode: (on: boolean) => void;
+    // Surface de contrôle des scènes dans la fenêtre Programmer : pads APC mini ou boutons « Scènes live ».
+    // Les deux lisent la même donnée (smartPads) et déclenchent la même scène.
+    padSurface: 'apc' | 'live';
+    setPadSurface: (surface: 'apc' | 'live') => void;
     // Source de vérité UNIQUE pour "scène en live / lecture-seule".
     // Aujourd'hui dérivée directement de livePerformanceMode (le flag pivot),
     // mais centralisée ici pour que SceneController/GroupStrips ne dépendent
@@ -94,10 +103,14 @@ export const createUISlice: StateCreator<UISlice, [], [], UISlice> = (set) => ({
     designStep: 'patch',
     // designStep pilote la zone Design seule ; proView (vue Manuel/Smart) reste indépendant.
     setDesignStep: (step) => set({ designStep: step }),
+    // Valeurs de départ identiques côté serveur et navigateur (sinon erreur d'hydratation).
+    // Sur téléphone, AppShell replie la timeline, la sidebar et le tiroir CONTROLES au montage.
     isTimelineVisible: true,
     setIsTimelineVisible: (visible) => set({ isTimelineVisible: visible }),
     isSidebarVisible: true,
     setIsSidebarVisible: (visible) => set({ isSidebarVisible: visible }),
+    isDesignRailCollapsed: false,
+    setIsDesignRailCollapsed: (collapsed) => set({ isDesignRailCollapsed: collapsed }),
     selectedFixtureId: null,
     setSelectedFixtureId: (id) => set({ selectedFixtureId: id }),
     selectedFixtureIds: [],
@@ -144,6 +157,8 @@ export const createUISlice: StateCreator<UISlice, [], [], UISlice> = (set) => ({
     }),
     selectedStageGroup: null,
     setSelectedStageGroup: (group) => set({ selectedStageGroup: group }),
+    // Téléphone ou écran court (moins de 560 px de haut) : AppShell replie la bande CONTROLES au montage
+    // pour laisser le plan de feu visible. Le bouton CONTROLES la rouvre.
     isBottomPanelVisible: true,
     setIsBottomPanelVisible: (visible) => set({ isBottomPanelVisible: visible }),
     isRightPanelVisible: true,
@@ -155,6 +170,8 @@ export const createUISlice: StateCreator<UISlice, [], [], UISlice> = (set) => ({
         setHistoryLock(locked);
         set({ showLock: locked });
     },
+    padSurface: 'apc',
+    setPadSurface: (surface) => set({ padSurface: surface }),
     livePerformanceMode: false,
     // isLive reste synchronisé avec livePerformanceMode (même valeur).
     // On le maintient comme champ stocké plutôt que getter pour rester

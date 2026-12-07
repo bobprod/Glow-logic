@@ -193,7 +193,7 @@ export default function FixturesPage({ onSaved, embedded }: FixturesPageProps = 
     qwen:        { baseURL: "https://dashscope.aliyuncs.com/compatible-mode/v1/chat/completions", apiFormat: "openai-compatible", defaultModel: "qwen-plus" },
     nvidia:      { baseURL: "https://integrate.api.nvidia.com/v1/chat/completions",apiFormat: "openai-compatible", defaultModel: "meta/llama-3.3-70b-instruct" },
     openrouter:  { baseURL: "https://openrouter.ai/api/v1/chat/completions",       apiFormat: "openai-compatible", defaultModel: "anthropic/claude-3.5-sonnet" },
-    opencode:    { baseURL: "https://opencode.ai/zen/go/v1/chat/completions",      apiFormat: "openai-compatible", defaultModel: "kimi-k2.6" },
+    opencode:    { baseURL: "https://opencode.ai/zen/go/v1/chat/completions",      apiFormat: "openai-compatible", defaultModel: "minimax-m3.1-flash" },
     huggingface: { baseURL: "https://api-inference.huggingface.co/v1/chat/completions", apiFormat: "openai-compatible", defaultModel: "meta-llama/Llama-3.3-70B-Instruct" },
   };
 

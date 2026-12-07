@@ -36,6 +36,8 @@ interface ColorPickerProps {
   onUvChange?: (v: number) => void;
   /** Compact mode */
   compact?: boolean;
+  /** Dense : même contrôles, marges et hauteurs réduites (barre CONTROLES) */
+  dense?: boolean;
 }
 
 function hslToRgb(
@@ -116,6 +118,7 @@ export default function ColorPicker({
   uv,
   onUvChange,
   compact = false,
+  dense = false,
 }: ColorPickerProps) {
   const hueBarRef = useRef<HTMLDivElement>(null);
   const [isDraggingHue, setIsDraggingHue] = useState(false);
@@ -181,8 +184,8 @@ export default function ColorPicker({
   const currentColor = `rgb(${red}, ${green}, ${blue})`;
 
   return (
-    <div className="flex flex-col gap-2">
-      <div className="flex items-center justify-between">
+    <div className={dense ? "grid grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)] gap-x-4 gap-y-1" : "flex flex-col gap-2"}>
+      <div className={`flex items-center justify-between ${dense ? "hidden" : ""}`}>
         <span className="text-[10px] text-slate-500 font-bold uppercase tracking-widest">
           Couleur
         </span>
@@ -200,7 +203,7 @@ export default function ColorPicker({
       {/* Hue bar */}
       <div
         ref={hueBarRef}
-        className="h-6 rounded-lg cursor-crosshair relative overflow-hidden border border-white/10"
+        className={`${dense ? "h-4 col-start-1 row-start-1" : "h-6"} rounded-lg cursor-crosshair relative overflow-hidden border border-white/10`}
         style={{
           background:
             "linear-gradient(to right, #ff0000, #ffff00, #00ff00, #00ffff, #0000ff, #ff00ff, #ff0000)",
@@ -221,8 +224,31 @@ export default function ColorPicker({
         />
       </div>
 
+      {/* Luminosité + R/V/B : une seule rangée de 4 curseurs en mode dense */}
+      <div className="contents">
       {/* Brightness slider */}
-      <div className="bg-[#0a0c10] rounded-lg p-2 border border-white/5">
+      {dense ? (
+        <div className="col-start-1 row-start-2 flex items-center gap-2 min-w-0">
+          <span className="w-12 shrink-0 text-[10px] text-slate-500 font-bold uppercase">Lumin.</span>
+          <input
+            type="range"
+            min="0"
+            max="100"
+            value={Math.round(((red + green + blue) / 765) * 100)}
+            onChange={(e) => {
+              const pct = parseInt(e.target.value) / 100;
+              const [r, g, b] = hslToRgb(hsl[0], hsl[1], pct * 50);
+              applyColor(r, g, b);
+            }}
+            className="min-w-0 flex-1 h-1.5 appearance-none bg-gradient-to-r from-black to-white rounded-full cursor-pointer"
+            style={{ accentColor: currentColor }}
+          />
+          <span className="w-9 shrink-0 text-right text-[10px] text-slate-400 font-mono">
+            {Math.round(((red + green + blue) / 765) * 100)}%
+          </span>
+        </div>
+      ) : (
+      <div className="bg-[#0a0c10] rounded-lg border border-white/5 p-2">
         <div className="flex items-center justify-between mb-1">
           <span className="text-[9px] text-slate-500 font-bold uppercase">
             Luminosité
@@ -245,10 +271,11 @@ export default function ColorPicker({
           style={{ accentColor: currentColor }}
         />
       </div>
+      )}
 
       {/* RGB sliders */}
       {!compact && (
-        <div className="grid grid-cols-3 gap-1.5">
+        <div className={dense ? "col-start-1 row-start-3 grid grid-cols-3 gap-1" : "grid grid-cols-3 gap-1.5"}>
           {[
             { label: "R", value: red, onChange: onRedChange, color: "#ef4444" },
             {
@@ -264,9 +291,24 @@ export default function ColorPicker({
               color: "#3b82f6",
             },
           ].map((ch) => (
+            dense ? (
+              <div key={ch.label} className="flex items-center gap-1 min-w-0">
+                <span className="w-2.5 shrink-0 text-[10px] font-bold" style={{ color: ch.color }}>{ch.label}</span>
+                <input
+                  type="range"
+                  min="0"
+                  max="255"
+                  value={ch.value}
+                  onChange={(e) => ch.onChange(parseInt(e.target.value))}
+                  className="min-w-0 flex-1 h-1 appearance-none bg-black rounded-full cursor-pointer"
+                  style={{ accentColor: ch.color }}
+                />
+                <span className="w-7 shrink-0 text-right text-[10px] text-slate-400 font-mono">{ch.value}</span>
+              </div>
+            ) : (
             <div
               key={ch.label}
-              className="bg-[#0a0c10] rounded-lg p-1.5 border border-white/5"
+              className="bg-[#0a0c10] rounded-lg border border-white/5 p-1.5"
             >
               <div className="flex items-center justify-between mb-1">
                 <span
@@ -289,13 +331,15 @@ export default function ColorPicker({
                 style={{ accentColor: ch.color }}
               />
             </div>
+            )
           ))}
         </div>
       )}
+      </div>
 
       {/* Extra channels (White, Amber, UV) */}
       {(onWhiteChange || onAmberChange || onUvChange) && (
-        <div className="grid grid-cols-3 gap-1.5">
+        <div className={`grid grid-cols-3 gap-1.5 ${dense ? "col-start-2 row-start-2 self-center" : ""}`}>
           {onWhiteChange && white !== undefined && (
             <div className="bg-[#0a0c10] rounded-lg p-1.5 border border-white/5">
               <div className="flex items-center justify-between mb-1">
@@ -357,13 +401,14 @@ export default function ColorPicker({
       )}
 
       {/* Color presets */}
-      <div className="grid grid-cols-6 gap-1">
+      {/* Dense (wireframe v6) : présets sur la ligne Teinte, une seule rangée de 12 pastilles */}
+      <div className={dense ? "col-start-2 row-start-1 grid grid-cols-12 content-center gap-0.5" : "grid grid-cols-6 gap-1"}>
         {COLOR_PRESETS.map((preset) => (
           <button
             key={preset.name}
             title={preset.name}
             onClick={() => applyColor(preset.r, preset.g, preset.b)}
-            className={`aspect-square rounded-lg border-2 transition-all hover:scale-110 ${
+            className={`${dense ? "h-4" : "aspect-square"} rounded-md border-2 transition-all hover:scale-110 ${
               red === preset.r && green === preset.g && blue === preset.b
                 ? "border-white scale-105 shadow-[0_0_8px_rgba(255,255,255,0.3)]"
                 : "border-white/10 hover:border-white/30"
