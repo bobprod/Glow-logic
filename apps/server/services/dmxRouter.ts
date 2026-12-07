@@ -6,6 +6,7 @@ import { getSafetyState } from "./safetyGate";
 import { addSupportLog } from "./supportLog";
 import { parsePatch, serializePatch, resolvePatch, type PatchMap } from "./patchTable";
 import { outputRegistry, type OutputId } from "../core/outputs/registry";
+import { resolveSerialExclusion, type SerialExclusionResult } from "../core/outputs/serialPolicy";
 
 const DMX_CHANNELS = 512;
 const FLUSH_INTERVAL_MS = 25; // ~40 Hz central batching clock.
@@ -25,7 +26,6 @@ class DmxRouter {
   private flushTimer: ReturnType<typeof setInterval> | null = null;
   private dangerousChannelCache: { expiresAt: number; channels: Set<string> } = { expiresAt: 0, channels: new Set() };
   private lastDangerousClampLogAt = 0;
-  private lastSerialConflictLogAt = 0;
   private patchMap: PatchMap = new Map();
 
   constructor() {
@@ -35,11 +35,15 @@ class DmxRouter {
 
   loadConfig() {
     this.config.artNet = true;
-    this.config.usbDmx = usbDmx.getStatus().connected;
-    // Le bridge Python a son propre état : ne pas le dériver de l'état USB (ports COM distincts).
-    this.config.python = pythonDmx.getStatus().ready;
+    // Bridge Python et USB direct partagent le port série : un seul émetteur (S1).
+    const resolved = resolveSerialExclusion(
+      { python: false, usbDmx: false },
+      { python: pythonDmx.getStatus().ready, usbDmx: usbDmx.getStatus().connected },
+    );
+    this.config.python = resolved.python;
+    this.config.usbDmx = resolved.usbDmx;
     this.config.sacn = getSetting("sacn_enabled") === "true";
-    this.warnOnSerialConflict();
+    this.logSerialExclusion(resolved);
     this.setPatchFromSetting();
     outputHealth.reportConfigChange();
   }
@@ -73,20 +77,23 @@ class DmxRouter {
       const value = (outputs as Record<string, unknown> | null | undefined)?.[id];
       if (typeof value === "boolean") next[id] = value;
     }
-    this.config = { ...this.config, ...next };
-    this.warnOnSerialConflict();
+    // Bridge Python et USB DMX direct partagent le port série : activer l'un coupe l'autre (S1).
+    const resolved = resolveSerialExclusion(
+      { python: this.config.python, usbDmx: this.config.usbDmx },
+      { python: next.python, usbDmx: next.usbDmx },
+    );
+    this.config = { ...this.config, ...next, python: resolved.python, usbDmx: resolved.usbDmx };
+    this.logSerialExclusion(resolved);
     outputHealth.reportConfigChange();
   }
 
-  // Bridge Python et USB DMX direct visent le meme port COM : un seul peut le tenir.
-  private warnOnSerialConflict() {
-    if (!this.config.python || !this.config.usbDmx) return;
-    const now = Date.now();
-    if (now - this.lastSerialConflictLogAt < 60_000) return;
-    this.lastSerialConflictLogAt = now;
-    addSupportLog("DMX", "Bridge Python et USB DMX actifs simultanement - conflit de port COM possible, desactivez l'un des deux", "warning", {
-      python: this.config.python,
-      usbDmx: this.config.usbDmx,
+  // Trace la sortie coupée par la règle « un seul émetteur série ».
+  private logSerialExclusion(resolved: SerialExclusionResult) {
+    if (!resolved.disabled) return;
+    const removed = resolved.disabled === "python" ? "Bridge Python" : "USB DMX direct";
+    const kept = resolved.disabled === "python" ? "USB DMX direct" : "Bridge Python";
+    addSupportLog("DMX", `${removed} désactivé : ${kept} utilise déjà le port série (un seul émetteur à la fois).`, "warning", {
+      disabled: resolved.disabled,
     });
   }
 
