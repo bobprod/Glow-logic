@@ -1,10 +1,10 @@
-"use client";
+﻿"use client";
 
 import React from "react";
 import { Settings, Play, PanelLeftClose, PanelLeft } from "lucide-react";
 import useStore from "../../store/useStore";
 
-// Zone gauche : logo (retour dashboard), sélecteur de mode PERFORM / DESIGN.
+// Zone gauche : logo (retour dashboard), sÃ©lecteur de mode PERFORM / DESIGN.
 export default function ModeGroup({ goHome }: { goHome: () => void }) {
   const {
     appMode,
@@ -31,7 +31,7 @@ export default function ModeGroup({ goHome }: { goHome: () => void }) {
         )}
       </button>
 
-      {/* Logo — compact */}
+      {/* Logo â€” compact */}
       <div
         className="flex items-center gap-1.5 cursor-pointer shrink-0"
         onClick={goHome}
@@ -73,6 +73,15 @@ export default function ModeGroup({ goHome }: { goHome: () => void }) {
         </button>
       </div>
 
+      <button
+        type="button"
+        onClick={() => setLivePerformanceMode(true)}
+        className="flex items-center gap-1.5 rounded-xl border border-red-500/25 bg-red-500/10 px-3 py-2 text-[10px] font-black uppercase tracking-widest text-red-200 transition-all hover:border-red-400/45 hover:bg-red-500/20"
+        title="Mode Spectacle (F10)"
+      >
+        <Play className="h-3.5 w-3.5" />
+        SPECTACLE
+      </button>
     </div>
   );
 }
