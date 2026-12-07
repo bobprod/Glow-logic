@@ -22,10 +22,13 @@ check("Patch : aucun plan, aucune timeline", () => {
 check("Placer : plan en édition + métriques, sans timeline ni looks", () => {
   const l = stepLayout("place");
   assert.equal(l.stage, "edit");
-  assert.equal(l.buildMetrics, true);
+  assert.equal(l.buildMetrics, false);
   assert.equal(l.timeline, "hidden");
-  assert.equal(l.looksPanel, false);
-  assert.equal(l.controlsDrawer, false);
+  // Tiroirs : droite = à placer / placés, bas = position (même structure que Programmer)
+  assert.equal(l.rightDrawer, "placement");
+  assert.equal(l.bottomDrawer, "position");
+  assert.equal(l.looksPanel, true);
+  assert.equal(l.controlsDrawer, true);
 });
 
 check("Programmer : plan en sélection + réglages + looks, sans timeline", () => {
@@ -50,9 +53,19 @@ check("Mode Smart (Perform) : la timeline reste en bandeau bas", () => {
   }
 });
 
-check("Raccourcis : Maj+Tab et 1/2 seulement à l'étape Programmer", () => {
+check("Tiroirs : Patch, Placer et Programmer ont droite et bas ; Séquencer n'en a pas", () => {
+  assert.equal(stepLayout("patch").rightDrawer, "fixtures");
+  assert.equal(stepLayout("patch").bottomDrawer, "controls");
+  assert.equal(stepLayout("program").rightDrawer, "looks");
+  assert.equal(stepLayout("program").bottomDrawer, "controls");
+  assert.equal(stepLayout("sequence").rightDrawer, "none");
+  assert.equal(stepLayout("sequence").bottomDrawer, "none");
+});
+
+check("Raccourcis : Maj+Tab et 1/2 actifs dès que l'étape a le tiroir", () => {
+  assert.deepEqual(stepHasPanels("patch"), { bottom: true, right: true });
+  assert.deepEqual(stepHasPanels("place"), { bottom: true, right: true });
   assert.deepEqual(stepHasPanels("program"), { bottom: true, right: true });
-  assert.deepEqual(stepHasPanels("place"), { bottom: false, right: false });
   assert.deepEqual(stepHasPanels("sequence"), { bottom: false, right: false });
 });
 

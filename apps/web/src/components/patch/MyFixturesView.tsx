@@ -136,9 +136,6 @@ export default function MyFixturesView({
   return (
     <div className="h-full min-h-0 flex flex-col font-sans">
       <div className="px-4 py-3 border-b border-white/5 shrink-0 flex flex-col gap-1.5">
-        <span className="text-[10px] font-black text-slate-400 uppercase tracking-widest">
-          Mes projecteurs <span className="font-bold normal-case tracking-normal text-slate-600">· {cards.length}</span>
-        </span>
         <Steps cards={cards} />
       </div>
 

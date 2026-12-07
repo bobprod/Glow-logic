@@ -11,7 +11,8 @@ import { dmxEngine } from '../lib/dmxEngine';
 import FixtureProfileBuilder from './ui/FixtureProfileBuilder';
 import PatchEditor from './smart/PatchEditor';
 import MyFixturesView, { type FixtureCard } from './patch/MyFixturesView';
-import SelectedFixtureBar, { type BarFixture } from './patch/SelectedFixtureBar';
+import { DrawerRight, DrawerRightHandle, DrawerBottom, DrawerBottomHandle } from './shell/DesignDrawers';
+const ControlsDrawer = React.lazy(() => import('./smart/ControlsDrawer'));
 import AddFixturesSheet from './patch/AddFixturesSheet';
 import { normalizeFixtureRecord, overlayPatchAddresses } from '../store/slices/smartModeSlice';
 import { missingFixtureNodes, orphanFixtureNodeIds, legacyPlaceholderNodeIds } from '../lib/patchSync';
@@ -510,7 +511,8 @@ export default function PatchPanel() {
     nodes, updateNodeData, addNode, addToast, onNodesChange,
     selectedFixtureId, setSelectedFixtureId,
     selectedFixtureIds, setSelectedFixtureIds,
-    setIsBottomPanelVisible,
+    isBottomPanelVisible, setIsBottomPanelVisible,
+    isRightPanelVisible, setIsRightPanelVisible,
     smartPads,
     addSmartPad,
     currentProjectName,
@@ -550,7 +552,7 @@ export default function PatchPanel() {
   const [activeTab, setActiveTab] = useState<'assistant' | 'patch'>('patch');
   const [assistantMode, setAssistantMode] = useState<'create' | 'scan' | 'manage'>('create');
   const openAssistant = (mode: 'create' | 'scan' | 'manage') => { setAssistantMode(mode); setActiveTab('assistant'); };
-  const [projectorBarOpen, setProjectorBarOpen] = useState(true);
+  const [patchMenuOpen, setPatchMenuOpen] = useState(false);
   const [modelsOpen, setModelsOpen] = useState(false);
   const [addSheetOpen, setAddSheetOpen] = useState(false);
   const [checkQueue, setCheckQueue] = useState<FixtureCard[] | null>(null);
@@ -1919,12 +1921,12 @@ export default function PatchPanel() {
           </div>
         </div>
       ) : (
-      <div className="flex-1 flex flex-col overflow-hidden">
-      <div className="flex-1 min-h-0 flex overflow-hidden font-mono text-xs">
+      <div className="flex-1 flex flex-col overflow-hidden relative">
+      <div className="flex-1 min-h-0 flex overflow-hidden font-mono text-xs relative">
 
       {/* ── LEFT : tableau du patch et des univers ──────── */}
       {(
-        <div className="flex-1 flex flex-col overflow-hidden">
+        <div className="flex-1 flex flex-col overflow-hidden relative">
 
         {/* Universe tabs */}
         <div className="flex items-center gap-1 px-4 pt-3 pb-2 border-b border-white/5 shrink-0">
@@ -2013,11 +2015,129 @@ export default function PatchPanel() {
             <PatchEditor />
           </div>
         </div>
+      {/* ── Barre du bas : une seule bande de contrôles (même composant que Programmer) + champs du Patch en slot ── */}
+      {(() => {
+        const sel = patchedFixtures.find((f) => f.nodeId === selectedFixtureId);
+        const card = patchCards.find((c) => c.nodeId === selectedFixtureId);
+        // Tiroir fermé : la poignée ▲ CONTROLES prend la place (même comportement que Programmer).
+        if (!isBottomPanelVisible) {
+          return <DrawerBottomHandle onShow={() => setIsBottomPanelVisible(true)} />;
+        }
+        if (!sel || !card) {
+          return (
+            <DrawerBottom onHide={() => setIsBottomPanelVisible(false)}>
+              <div className="h-full flex items-center px-3 text-slate-500 text-[12px] font-sans">
+                Cliquez un projecteur dans la liste ou une case du tableau pour ouvrir ses contrôles.
+              </div>
+            </DrawerBottom>
+          );
+        }
+        const chDefs = channelDefsFor(sel.nodeId);
+        const status = card.conflict
+          ? { label: 'Conflit', cls: 'bg-red-500/15 text-red-300' }
+          : card.verified
+            ? { label: 'Prêt', cls: 'bg-emerald-500/15 text-emerald-300' }
+            : { label: 'À vérifier', cls: 'bg-amber-500/15 text-amber-300' };
+        const groupNames = fixtureGroups.filter((g) => sel.fixtureId !== undefined && g.fixtureIds.includes(sel.fixtureId)).map((g) => g.name);
+        const record = libraryFixtures.find((lf) => sel.fixtureId !== undefined && lf.id === sel.fixtureId);
+        // Le widget pilote le VRAI numéro du patch (pas celui de la fiche enregistrée).
+        const testFixture = normalizeFixtureRecord({
+          ...(record ?? {}),
+          id: sel.fixtureId ?? 9999,
+          fixtureId: sel.fixtureId,
+          nodeId: sel.nodeId,
+          name: sel.name,
+          universe: sel.universe,
+          startAddress: sel.startAddress,
+          start_address: sel.startAddress,
+          channels: chDefs,
+        });
+        // Champs propres au Patch : ils vont dans le slot de la bande commune.
+        const patchFields = (
+          <div className="flex items-center gap-2 flex-wrap font-sans">
+            <span className="text-white font-bold text-[13px] truncate max-w-[160px]" title={sel.name}>{sel.name}</span>
+            <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${status.cls}`}>{status.label}</span>
+            <label className="flex items-center gap-1 text-[11px] text-slate-400">
+              Univers
+              <select
+                value={sel.universe}
+                onChange={(e) => updateNodeData(sel.nodeId, { universe: parseInt(e.target.value, 10) })}
+                className="bg-black/60 border border-white/10 rounded px-1 py-0.5 text-white text-[11px] font-bold focus:outline-none focus:border-cyan-500/60"
+              >
+                {[1, 2, 3, 4].map((u) => (<option key={u} value={u}>{u}</option>))}
+              </select>
+            </label>
+            <label className="flex items-center gap-1 text-[11px] text-slate-400">
+              Numéro
+              <input
+                type="number"
+                min={1}
+                max={512 - sel.totalChannels + 1}
+                value={sel.startAddress}
+                onChange={(e) => {
+                  const maxAddress = Math.max(1, 512 - sel.totalChannels + 1);
+                  const newAddr = Math.max(1, Math.min(maxAddress, parseInt(e.target.value, 10) || 1));
+                  updateNodeData(sel.nodeId, { startAddress: newAddr });
+                }}
+                className="w-14 bg-black/60 border border-white/10 rounded px-1 py-0.5 text-center text-white text-[11px] font-bold focus:outline-none focus:border-cyan-500/60"
+              />
+              <span className="text-slate-500 tabular-nums">à {sel.startAddress + sel.totalChannels - 1}</span>
+            </label>
+            <button type="button" onClick={() => moveToFreeAddress(sel, 'refaite')} className="px-2 py-0.5 rounded-lg bg-cyan-500/10 hover:bg-cyan-500/20 text-cyan-400 border border-cyan-500/20 text-[11px] font-bold whitespace-nowrap" title="Trouver automatiquement un numéro libre">
+              Numéro libre
+            </button>
+            {groupNames.map((name) => (
+              <span key={name} className="px-2 py-0.5 rounded bg-cyan-500/10 text-cyan-400 text-[10px] font-bold">{name}</span>
+            ))}
+            {groupNames.length === 0 && (
+              <select
+                value=""
+                onChange={(e) => { if (e.target.value && sel.fixtureId !== undefined) setGroupMembership([sel.fixtureId], e.target.value); }}
+                className="bg-black/60 border border-white/15 rounded px-1.5 py-1 text-[11px] text-slate-300"
+                aria-label="Ajouter à un groupe"
+              >
+                <option value="">+ Groupe…</option>
+                {dmxGroups.map((g) => (<option key={g.id} value={g.id}>{g.name}</option>))}
+              </select>
+            )}
+            {/* Actions du projecteur rangées dans le menu ⋯ (wireframe v11) */}
+            <div className="relative ml-auto">
+              <button
+                type="button"
+                onClick={() => setPatchMenuOpen((open) => !open)}
+                aria-expanded={patchMenuOpen}
+                title="Actions du projecteur"
+                className="px-2 py-0.5 rounded-lg border border-white/15 text-slate-200 text-[13px] font-bold hover:bg-white/5"
+              >
+                ⋯
+              </button>
+              {patchMenuOpen && (
+                <div className="absolute right-0 top-full mt-1 z-50 w-40 rounded-lg border border-white/10 bg-[#12141A] p-1 shadow-2xl">
+                  <button type="button" onClick={() => { setPatchMenuOpen(false); locateFixture(sel.nodeId, true); }} className="w-full text-left rounded-md px-2 py-1.5 text-[11px] font-bold text-slate-200 hover:bg-white/5">Allumer</button>
+                  <button type="button" onClick={() => { setPatchMenuOpen(false); duplicateFixture(sel); }} className="w-full text-left rounded-md px-2 py-1.5 text-[11px] font-bold text-slate-200 hover:bg-white/5">Dupliquer</button>
+                  <button type="button" onClick={() => { setPatchMenuOpen(false); removeFromPatch(sel); }} className="w-full text-left rounded-md px-2 py-1.5 text-[11px] font-bold text-red-400 hover:bg-red-500/10">Retirer du patch</button>
+                </div>
+              )}
+            </div>
+          </div>
+        );
+        return (
+          <DrawerBottom onHide={() => setIsBottomPanelVisible(false)}>
+            <React.Suspense fallback={<div className="h-full flex items-center justify-center text-slate-500 text-xs">Chargement…</div>}>
+              <ControlsDrawer fixtures={[testFixture]} selectedIds={[testFixture.nodeId ?? sel.nodeId]} headerSlot={patchFields} />
+            </React.Suspense>
+          </DrawerBottom>
+        );
+      })()}
       </div>
       )}
 
       {/* ── RIGHT PANEL : Mes projecteurs ───────────────────── */}
-      <div className="w-[320px] shrink-0 border-l border-white/5 bg-[#0a0c10] min-h-0">
+      {isRightPanelVisible ? (
+      <DrawerRight
+        title={<>Mes projecteurs <span className="font-bold normal-case tracking-normal text-slate-600">· {patchCards.length}</span></>}
+        onHide={() => setIsRightPanelVisible(false)}
+      >
         <MyFixturesView
           cards={patchCards}
           onLocate={(nodeId) => locateFixture(nodeId, true)}
@@ -2037,7 +2157,7 @@ export default function PatchPanel() {
             const fx = patchedFixtures.find((p) => p.nodeId === nodeId);
             handleSelect(nodeId);
             if (fx) setActiveUniverse(fx.universe);
-            setProjectorBarOpen(true);
+            setIsBottomPanelVisible(true);
           }}
           onStartCheck={() => setCheckQueue(patchCards.filter((c) => !c.verified && !c.conflict))}
           onNext={goToPlacement}
@@ -2125,71 +2245,12 @@ export default function PatchPanel() {
             )}
           </div>
         </MyFixturesView>
-      </div>
+      </DrawerRight>
+      ) : (
+        <DrawerRightHandle onShow={() => setIsRightPanelVisible(true)} />
+      )}
       </div>
 
-      {/* ── Barre du bas : projecteur sélectionné (même principe que la barre CONTROLES de Programmer) ── */}
-      {(() => {
-        const sel = patchedFixtures.find((f) => f.nodeId === selectedFixtureId);
-        const card = patchCards.find((c) => c.nodeId === selectedFixtureId);
-        let barFixture: BarFixture | null = null;
-        let testFixture: ReturnType<typeof normalizeFixtureRecord> | null = null;
-        if (sel && card) {
-          const chDefs = channelDefsFor(sel.nodeId);
-          const status = card.conflict
-            ? { label: 'Conflit', cls: 'bg-red-500/15 text-red-300' }
-            : card.verified
-              ? { label: 'Prêt', cls: 'bg-emerald-500/15 text-emerald-300' }
-              : { label: 'À vérifier', cls: 'bg-amber-500/15 text-amber-300' };
-          barFixture = {
-            nodeId: sel.nodeId,
-            name: sel.name,
-            universe: sel.universe,
-            startAddress: sel.startAddress,
-            totalChannels: sel.totalChannels,
-            statusLabel: status.label,
-            statusClass: status.cls,
-            channelsText: chDefs.map((c) => `${c.channel} ${c.name}`).join(' · '),
-            groupNames: fixtureGroups.filter((g) => sel.fixtureId !== undefined && g.fixtureIds.includes(sel.fixtureId)).map((g) => g.name),
-          };
-          const record = libraryFixtures.find((lf) => sel.fixtureId !== undefined && lf.id === sel.fixtureId);
-          // Le widget de test doit piloter le VRAI numéro du patch (pas celui de la fiche enregistrée).
-          testFixture = normalizeFixtureRecord({
-            ...(record ?? {}),
-            id: sel.fixtureId ?? 9999,
-            fixtureId: sel.fixtureId,
-            nodeId: sel.nodeId,
-            name: sel.name,
-            universe: sel.universe,
-            startAddress: sel.startAddress,
-            start_address: sel.startAddress,
-            channels: chDefs,
-          });
-        }
-        return (
-          <SelectedFixtureBar
-            fixture={barFixture}
-            testFixture={testFixture}
-            groups={dmxGroups.map((g) => ({ id: g.id, name: g.name }))}
-            open={projectorBarOpen}
-            onToggle={() => setProjectorBarOpen((o) => !o)}
-            onUniverse={(universe) => { if (sel) updateNodeData(sel.nodeId, { universe }); }}
-            onAddress={(address) => {
-              if (!sel) return;
-              const maxAddress = Math.max(1, 512 - sel.totalChannels + 1);
-              updateNodeData(sel.nodeId, { startAddress: Math.max(1, Math.min(maxAddress, address)) });
-            }}
-            onFreeAddress={() => { if (sel) moveToFreeAddress(sel, 'refaite'); }}
-            onLocate={() => { if (sel) locateFixture(sel.nodeId, true); }}
-            onUnlight={() => { if (sel) unlightFixture(sel.nodeId); }}
-            onDuplicate={() => { if (sel) duplicateFixture(sel); }}
-            onRemove={() => { if (sel) removeFromPatch(sel); }}
-            onGroup={(groupId) => {
-              if (sel && sel.fixtureId !== undefined) setGroupMembership([sel.fixtureId], groupId);
-            }}
-          />
-        );
-      })()}
       </div>
       )}
       {showProfileBuilder && (

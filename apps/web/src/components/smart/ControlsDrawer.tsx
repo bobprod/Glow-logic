@@ -39,7 +39,8 @@ function plural(label: string, count: number) {
 
 // Sans propriétés : pilote la sélection du store (étape Programmer).
 // Avec `fixtures` + `selectedIds` : pilote ces projecteurs précis, avec leur vraie adresse du patch (écran Patch).
-export default function ControlsDrawer({ fixtures: fixturesProp, selectedIds: forcedIds }: { fixtures?: PatchedFixture[]; selectedIds?: string[] } = {}) {
+// `headerSlot` : champs propres à la fenêtre appelante (ex. univers, numéro, groupe dans le Patch), posés en tête de bande.
+export default function ControlsDrawer({ fixtures: fixturesProp, selectedIds: forcedIds, headerSlot }: { fixtures?: PatchedFixture[]; selectedIds?: string[]; headerSlot?: React.ReactNode } = {}) {
   const storeFixtures = useStore((s) => s.fixtures);
   const fixtures = fixturesProp ?? storeFixtures;
   const forced = Boolean(fixturesProp);
@@ -160,6 +161,7 @@ export default function ControlsDrawer({ fixtures: fixturesProp, selectedIds: fo
     <div className="flex h-full min-h-0 flex-col bg-[#090b0e] text-slate-300">
       {/* Bande de commandes : toujours visible */}
       <div className="relative flex shrink-0 flex-wrap items-center gap-2 border-b border-white/5 px-3 py-2">
+        {headerSlot}
         {/* En mode imposé (écran Patch), le nom est déjà dans l'en-tête de la barre : pas de sélecteur en double. */}
         <div className={forced ? "hidden" : "relative"}>
           <button
@@ -227,6 +229,26 @@ export default function ControlsDrawer({ fixtures: fixturesProp, selectedIds: fo
           </div>
         )}
 
+        {/* Onglets de modules : sur la même ligne que l'intensité (gain de hauteur) */}
+        {plan.modules.length > 1 && (
+          <div className="flex shrink-0 items-center gap-0.5" role="tablist" aria-label="Modules de contrôle">
+            {plan.modules.map((module) => (
+              <button
+                key={module}
+                type="button"
+                role="tab"
+                aria-selected={active === module}
+                onClick={() => setModuleId(module)}
+                className={`border-b-2 px-2 py-1 text-[11px] font-bold ${
+                  active === module ? "border-cyan-400 text-white" : "border-transparent text-slate-500 hover:text-slate-300"
+                }`}
+              >
+                {labelOf(module)}
+              </button>
+            ))}
+          </div>
+        )}
+
         {dimmer && (
           <>
             <div className="flex min-w-[130px] flex-1 items-center gap-2 text-[11px] font-bold text-slate-400">
@@ -285,26 +307,6 @@ export default function ControlsDrawer({ fixtures: fixturesProp, selectedIds: fo
           </div>
         )}
       </div>
-
-      {/* Onglets de modules */}
-      {plan.modules.length > 1 && (
-        <div className="flex shrink-0 flex-wrap gap-0.5 border-b border-white/5 px-3" role="tablist" aria-label="Modules de contrôle">
-          {plan.modules.map((module) => (
-            <button
-              key={module}
-              type="button"
-              role="tab"
-              aria-selected={active === module}
-              onClick={() => setModuleId(module)}
-              className={`border-b-2 px-3 py-1.5 text-xs font-bold ${
-                active === module ? "border-cyan-400 text-white" : "border-transparent text-slate-500 hover:text-slate-300"
-              }`}
-            >
-              {labelOf(module)}
-            </button>
-          ))}
-        </div>
-      )}
 
       {/* Module ouvert : seul endroit qui défile */}
       <div className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden px-3 py-1 custom-scrollbar">

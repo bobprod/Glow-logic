@@ -333,7 +333,7 @@ export default function StagePlan({ capabilities = "perform", forcedEditMode, sh
   const hiddenCount = hiddenFixtures.length;
 
   return (
-    <div className={buildMode ? "grid h-full min-h-0 grid-cols-1 md:grid-cols-[minmax(0,1fr)_320px] grid-rows-[minmax(0,1fr)] gap-3 p-2 md:p-3 overflow-y-auto md:overflow-visible" : "space-y-3"}>
+    <div className={buildMode ? `grid h-full min-h-0 grid-cols-1 ${metricsVisible ? "md:grid-cols-[minmax(0,1fr)_320px]" : ""} grid-rows-[minmax(0,1fr)] gap-3 p-2 md:p-3 overflow-y-auto md:overflow-visible` : "space-y-3"}>
       <div className={buildMode ? "flex min-h-0 flex-col gap-3" : "space-y-3"}>
       {/* Consigne en Programmer : une ligne dans le flux (ne recouvre plus les réglages),
           affichée seulement tant qu'aucun projecteur n'est sélectionné. */}
