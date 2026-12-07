@@ -6,6 +6,7 @@ import { Lightbulb, Trash2, VolumeX } from "lucide-react";
 import useStore, { type DmxGroup } from "../../store/useStore";
 import { socket } from "../../lib/socket";
 import { EFFECT_PAD_COUNT, effectiveGroupLevel, normalizeMaxIntensity, type EffectLayer } from "../../lib/effectLayers";
+import { fixtureDbId, getGroupForFixture } from "../../lib/groupSelectors";
 
 const COLOR_PRESETS = [
   { label: "Cyan", hex: "#22d3ee" },
@@ -38,6 +39,7 @@ export default function GroupInspectorPanel({ groupName }: { groupName: string }
     dmxGroups,
     fetchDmxGroups,
     updateDmxGroup,
+    setGroupMembership,
     deleteDmxGroup,
     groupLevels,
     groupMutes,
@@ -108,11 +110,15 @@ export default function GroupInspectorPanel({ groupName }: { groupName: string }
     updateDmxGroup(group.id, { name: next });
   };
 
-  const toggleFixture = (fixtureId: string) => {
-    const next = assignedFixtureIds.has(fixtureId)
-      ? group.fixtureIds.filter((id) => String(id) !== fixtureId)
-      : [...group.fixtureIds, fixtureId];
-    updateDmxGroup(group.id, { fixtureIds: next });
+  // Cocher = appartenance exclusive (un projecteur quitte son ancien groupe).
+  // Décocher = simple retrait de ce groupe ; setGroupMembership ne sait pas « aucun groupe ».
+  const toggleFixture = (dbId: number) => {
+    const key = String(dbId);
+    if (assignedFixtureIds.has(key)) {
+      updateDmxGroup(group.id, { fixtureIds: group.fixtureIds.filter((id) => String(id) !== key) });
+    } else {
+      setGroupMembership([dbId], group.id);
+    }
   };
 
   const removeGroup = () => {
@@ -313,22 +319,27 @@ export default function GroupInspectorPanel({ groupName }: { groupName: string }
               Aucun projecteur patche.
             </p>
           ) : fixtures.map((fixture) => {
-            const id = fixtureKey(fixture);
-            const nodeId = fixture.nodeId || `fixture-${id}`;
-            const checked = assignedFixtureIds.has(id);
+            const nodeId = fixture.nodeId || `fixture-${fixture.id}`;
+            const dbId = fixtureDbId(fixture);
+            const checked = dbId !== null && assignedFixtureIds.has(String(dbId));
+            const other = dbId !== null && !checked ? getGroupForFixture(dmxGroups, dbId) : undefined;
             return (
-              <div key={id} className="flex items-center gap-2 rounded-lg border border-white/5 bg-black/30 px-2 py-2 text-xs font-bold text-slate-300">
+              <div key={String(fixture.id)} className="flex items-center gap-2 rounded-lg border border-white/5 bg-black/30 px-2 py-2 text-xs font-bold text-slate-300">
                 <input
                   type="checkbox"
                   checked={checked}
-                  onChange={() => toggleFixture(id)}
-                  className="accent-cyan-400"
+                  disabled={dbId === null || showLock}
+                  onChange={() => dbId !== null && toggleFixture(dbId)}
+                  className="accent-cyan-400 disabled:opacity-30"
                   aria-label={`Assigner ${fixture.name}`}
                 />
                 <button onClick={() => openFixture(nodeId)} className="min-w-0 flex flex-1 items-center gap-2 text-left hover:text-white">
                   <Lightbulb className="h-3.5 w-3.5 shrink-0 text-cyan-300" />
                   <span className="truncate">{fixture.name}</span>
                 </button>
+                {other && (
+                  <span className="shrink-0 rounded-md border border-amber-400/25 bg-amber-400/10 px-1.5 py-0.5 text-[9px] text-amber-200">dans {other.name}</span>
+                )}
               </div>
             );
           })}

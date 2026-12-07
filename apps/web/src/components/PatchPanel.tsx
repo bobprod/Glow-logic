@@ -10,8 +10,13 @@ import FixturesPage from './FixturesPage';
 import { dmxEngine } from '../lib/dmxEngine';
 import FixtureProfileBuilder from './ui/FixtureProfileBuilder';
 import PatchEditor from './smart/PatchEditor';
+import MyFixturesView, { type FixtureCard } from './patch/MyFixturesView';
+import SelectedFixtureBar, { type BarFixture } from './patch/SelectedFixtureBar';
+import AddFixturesSheet from './patch/AddFixturesSheet';
+import { normalizeFixtureRecord, overlayPatchAddresses } from '../store/slices/smartModeSlice';
+import GuidedCheck from './patch/GuidedCheck';
+import { planAddresses } from '../lib/addressPlan';
 import AutoAddressDialog from './ui/AutoAddressDialog';
-import { SmartLibraryPanel } from './smart/SmartSidebar';
 import { pushHistory } from '../store/history';
 import type { AutoAddressItem, AutoAddressResult } from '../lib/autoAddress';
 
@@ -41,6 +46,7 @@ interface LibraryFixture {
   manufacturer: string | null;
   total_channels: number;
   start_address: number;
+  channels?: Array<{ channel: number; name: string; type: string; min: number; max: number }>;
 }
 
 interface FixtureGroup {
@@ -412,7 +418,7 @@ function UniverseGrid({
     <div className="flex flex-col">
       <div className="flex items-center gap-3 mb-2 px-1">
         <span className="text-[10px] font-black text-slate-400 uppercase tracking-widest">
-          Universe {universeNum}
+          Univers {universeNum}
         </span>
         <div className="flex-1 h-px bg-white/5" />
       </div>
@@ -509,6 +515,10 @@ export default function PatchPanel() {
     currentProjectName,
     showLock,
     appMode,
+    dmxGroups,
+    setGroupMembership,
+    setDesignStep,
+    fetchFixtures,
   } = useStore();
 
   // Helper to find next free contiguous address block in a universe
@@ -535,14 +545,18 @@ export default function PatchPanel() {
     return 1;
   };
 
-  const [activeTab, setActiveTab] = useState<'assistant' | 'patch' | 'scan' | 'layout' | 'library'>('patch');
+  const [activeTab, setActiveTab] = useState<'assistant' | 'patch'>('patch');
+  const [assistantMode, setAssistantMode] = useState<'create' | 'scan' | 'manage'>('create');
+  const openAssistant = (mode: 'create' | 'scan' | 'manage') => { setAssistantMode(mode); setActiveTab('assistant'); };
+  const [projectorBarOpen, setProjectorBarOpen] = useState(true);
+  const [modelsOpen, setModelsOpen] = useState(false);
+  const [addSheetOpen, setAddSheetOpen] = useState(false);
+  const [checkQueue, setCheckQueue] = useState<FixtureCard[] | null>(null);
   const [libraryFixtures, setLibraryFixtures] = useState<LibraryFixture[]>([]);
   const [fixtureGroups, setFixtureGroups] = useState<FixtureGroup[]>([]);
   const [savedVenueProfiles, setSavedVenueProfiles] = useState<SavedVenueProfile[]>([]);
   const [customVenueName, setCustomVenueName] = useState('');
   const [venueSaving, setVenueSaving] = useState(false);
-  const [selectedGroupName, setSelectedGroupName] = useState(DEFAULT_GROUPS[0].name);
-  const [groupSaving, setGroupSaving] = useState(false);
   const [librarySearch, setLibrarySearch] = useState('');
   const [activeUniverse, setActiveUniverse] = useState(1);
   const [showProfileBuilder, setShowProfileBuilder] = useState(false);
@@ -556,7 +570,6 @@ export default function PatchPanel() {
   const [assistantCreateShow, setAssistantCreateShow] = useState(true);
   const [assistantShowProfile, setAssistantShowProfile] = useState<AssistantShowProfileId>('dj');
   const [assistantControlSurface, setAssistantControlSurface] = useState<AssistantControlSurfaceId>('touch');
-  const [quickDmxValues, setQuickDmxValues] = useState<Record<string, number>>({});
   const [assistantSaving, setAssistantSaving] = useState(false);
   const [socketReady, setSocketReady] = useState(socket.connected);
   const [licenseSnapshot, setLicenseSnapshot] = useState<LicenseSnapshot | null>(null);
@@ -620,8 +633,7 @@ export default function PatchPanel() {
   const [patchAddress, setPatchAddress] = useState(1);
 
   // ── Ajout depuis bibliothèque ────────────────────────────────────
-  const [showAddFromLib, setShowAddFromLib] = useState(false);
-  const [addLibSearch, setAddLibSearch] = useState('');
+  const [sheetModelId, setSheetModelId] = useState<number | null>(null);
 
   // ── Patcher la fixture dans le canvas / store ──────────────────
   const confirmPatch = () => {
@@ -644,11 +656,126 @@ export default function PatchPanel() {
     addToast({
       type: 'success',
       message: `${pendingPatch.name} patchée`,
-      detail: `Universe ${patchUniverse} · CH ${patchAddress}–${patchAddress + pendingPatch.totalChannels - 1}`,
+      detail: `Univers ${patchUniverse} · CH ${patchAddress}–${patchAddress + pendingPatch.totalChannels - 1}`,
     });
     setPendingPatch(null);
     setActiveUniverse(patchUniverse);
     setActiveTab('patch');
+  };
+
+  // ── Actions du mode Gérer (Assistant) ──────────────────────
+  // Refaire : remet le projecteur à la première adresse libre de son univers.
+  const moveToFreeAddress = (fx: { nodeId: string; name: string; universe: number; totalChannels: number }, label: string) => {
+    const free = findNextFreeAddress(fx.totalChannels, fx.universe, fx.nodeId);
+    updateNodeData(fx.nodeId, { startAddress: free, channel: free });
+    addToast({ type: 'success', message: `${fx.name} : ${label}`, detail: `CH ${free} sur l'univers ${fx.universe}` });
+  };
+  // Recréer : copie le projecteur patché (même profil) à une adresse libre.
+  const duplicateFixture = (fx: { nodeId: string; name: string; universe: number; totalChannels: number }) => {
+    const src = nodes.find((n) => n.id === fx.nodeId);
+    if (!src) return;
+    const free = findNextFreeAddress(fx.totalChannels, fx.universe);
+    addNode({
+      ...src,
+      id: `fixture-${Date.now()}`,
+      position: { x: src.position.x + 40, y: src.position.y + 40 },
+      data: { ...src.data, label: `${fx.name} (copie)`, fixtureName: `${fx.name} (copie)`, startAddress: free, channel: free },
+    });
+    addToast({ type: 'success', message: `${fx.name} recréée`, detail: `Copie à CH ${free}` });
+  };
+  // Supprimer : retire du patch (le profil reste dans la bibliothèque). Ctrl+Z annule.
+  const removeFromPatch = (fx: { nodeId: string; name: string }) => {
+    onNodesChange([{ id: fx.nodeId, type: 'remove' }]);
+    if (selectedFixtureId === fx.nodeId) handleSelect('');
+    addToast({ type: 'info', message: `${fx.name} retirée du patch`, detail: 'Ctrl+Z pour annuler' });
+  };
+
+  // ── Écran « Mes projecteurs » (vue simple du Patch) ─────────
+  // Allumer : met le projecteur à fond 3 secondes (dimmer, RGB, blanc), puis remet les valeurs d'avant.
+  // Canaux d'un projecteur du patch : ceux du projecteur placé, sinon ceux de sa fiche enregistrée.
+  // (Un projecteur ajouté depuis la bibliothèque n'a pas toujours sa liste de canaux : sans elle, seul le canal 1 était allumé.)
+  const channelDefsFor = (nodeId: string): DmxChannelDefinition[] => {
+    const node = nodes.find((n) => n.id === nodeId);
+    const valid = (list: unknown) =>
+      ((Array.isArray(list) ? list : []) as DmxChannelDefinition[]).filter((channel) => Number.isFinite(Number(channel.channel)));
+    const own = valid(node?.data?.channels);
+    if (own.length > 0) return own;
+    const fixtureId = node?.data?.fixtureId;
+    const saved = libraryFixtures.find((lf) => fixtureId !== undefined && lf.id === Number(fixtureId));
+    return valid(saved?.channels);
+  };
+
+  // Allumer / éteindre un projecteur pour le repérer : dimmer, rouge, vert, bleu, blanc à fond.
+  // « hold » : reste allumé jusqu'à Éteindre. Sinon (vérification guidée) : s'éteint seul au bout de 3 secondes.
+  // On garde la toute première valeur d'avant, même si on clique plusieurs fois.
+  const locateRestore = React.useRef(new Map<string, { previous: number; timer?: number }>());
+  const locateChannelsFor = (nodeId: string) => {
+    const fx = patchedFixtures.find((p) => p.nodeId === nodeId);
+    if (!fx) return null;
+    const defs = channelDefsFor(nodeId);
+    const rel = (terms: string[]) => findRelativeChannel(defs, terms);
+    const wanted: number[] = [];
+    [rel(['dimmer', 'intensity', 'master']), rel(['red']), rel(['green']), rel(['blue']), rel(['white'])]
+      .forEach((c) => { if (c) wanted.push(Number(c)); });
+    if (wanted.length === 0) wanted.push(1);
+    return { fx, channels: wanted.map((c) => fx.startAddress + c - 1) };
+  };
+  const unlightFixture = (nodeId: string, quiet = false) => {
+    const found = locateChannelsFor(nodeId);
+    if (!found) return;
+    const { fx, channels } = found;
+    channels.forEach((absolute) => {
+      const key = `${fx.universe}:${absolute}`;
+      const active = locateRestore.current.get(key);
+      if (active?.timer) window.clearTimeout(active.timer);
+      dmxEngine.setChannel(fx.universe, absolute, active ? active.previous : 0);
+      locateRestore.current.delete(key);
+    });
+    if (!quiet) addToast({ type: 'info', message: `${fx.name} éteint` });
+  };
+  const locateFixture = (nodeId: string, hold = false) => {
+    const found = locateChannelsFor(nodeId);
+    if (!found) return;
+    const { fx, channels } = found;
+    channels.forEach((absolute) => {
+      const key = `${fx.universe}:${absolute}`;
+      const active = locateRestore.current.get(key);
+      const previous = active ? active.previous : dmxEngine.getChannel(fx.universe, absolute);
+      if (active?.timer) window.clearTimeout(active.timer);
+      dmxEngine.setChannel(fx.universe, absolute, 255);
+      const timer = hold
+        ? undefined
+        : window.setTimeout(() => {
+            dmxEngine.setChannel(fx.universe, absolute, previous);
+            locateRestore.current.delete(key);
+          }, 3000);
+      locateRestore.current.set(key, { previous, timer });
+    });
+    addToast({
+      type: socketReady ? 'info' : 'warning',
+      message: `${fx.name} allumé`,
+      detail: socketReady
+        ? (hold ? 'Il reste allumé : cliquez sur Éteindre pour le couper.' : `Regardez la scène (U${fx.universe} · CH ${fx.startAddress}).`)
+        : "Le backend DMX n'est pas connecté : rien ne s'allumera.",
+    });
+  };
+  const verifyFixture = (nodeId: string) => {
+    updateNodeData(nodeId, { verified: true });
+  };
+  const goToPlacement = () => {
+    if (patchCards.some((c) => c.conflict)) {
+      addToast({ type: 'warning', message: 'Corrigez les numéros en conflit', detail: "Deux projecteurs ont le même numéro : cliquez sur Corriger." });
+      return;
+    }
+    // Les projecteurs du patch doivent apparaître sur le plan : on retire ceux qui y étaient masqués.
+    const hidden = new Set(useStore.getState().stagePlanHidden.map(String));
+    patchedFixtures.forEach((fx) => {
+      if (fx.fixtureId === undefined) return;
+      [`fixture-${fx.fixtureId}`, String(fx.fixtureId)].forEach((key) => {
+        if (hidden.has(key)) useStore.getState().addFixtureToPlan(key);
+      });
+    });
+    setDesignStep('place');
   };
 
   // Load fixture library
@@ -671,6 +798,19 @@ export default function PatchPanel() {
   }, []);
 
   // Build patched fixtures from canvas nodes
+  // Les groupes retrouvent leurs projecteurs par id : la liste du store doit être chargée dès l'écran Patch
+  // (sinon le serveur refuse tout changement de groupe : « identifiants refusés »).
+  useEffect(() => {
+    void fetchFixtures();
+  }, [fetchFixtures, libraryFixtures.length]);
+
+  // Le numéro DMX réglé ici fait foi : on l'applique à la liste que lit Programmer (sans écrire en base).
+  useEffect(() => {
+    const current = useStore.getState().fixtures;
+    const aligned = overlayPatchAddresses(current, nodes);
+    if (aligned !== current) useStore.setState({ fixtures: aligned });
+  }, [nodes]);
+
   const patchedFixtures: PatchedFixture[] = nodes
     .filter(n => n.type === 'fixtureNode' || n.type === 'dmxOutput' || n.type === 'artnetOut')
     .map((n, i) => ({
@@ -687,9 +827,18 @@ export default function PatchPanel() {
   // Universes that have fixtures
   const usedUniverses = [...new Set(patchedFixtures.map(f => f.universe))].sort();
 
-  const selectedGroup =
-    fixtureGroups.find(g => g.name.toLowerCase() === selectedGroupName.toLowerCase()) ?? null;
-
+  const patchCards: FixtureCard[] = patchedFixtures.map((fx) => {
+    const end = fx.startAddress + fx.totalChannels - 1;
+    const conflict = patchedFixtures.some((o) =>
+      o !== fx && o.universe === fx.universe &&
+      o.startAddress <= end && o.startAddress + o.totalChannels - 1 >= fx.startAddress
+    );
+    const verified = Boolean(nodes.find((n) => n.id === fx.nodeId)?.data?.verified);
+    return {
+      nodeId: fx.nodeId, name: fx.name, universe: fx.universe,
+      startAddress: fx.startAddress, totalChannels: fx.totalChannels, conflict, verified,
+    };
+  });
   const assistantTemplateDefinition = BEGINNER_FIXTURE_TEMPLATES[assistantTemplate];
   const assistantFirstAddress = findNextFreeAddress(assistantTemplateDefinition.channels.length, assistantUniverse);
   const assistantLastAddress = assistantFirstAddress + assistantTemplateDefinition.channels.length * assistantCount - 1;
@@ -749,57 +898,6 @@ export default function PatchPanel() {
       detail: showLock ? 'Actions dangereuses verrouillées' : 'Désactivé',
     },
   ];
-
-  const saveSelectedGroup = async () => {
-    const definition = DEFAULT_GROUPS.find(g => g.name === selectedGroupName) ?? DEFAULT_GROUPS[0];
-    const fixtureIds = patchedFixtures
-      .filter(f => selectedFixtureIds.includes(f.nodeId) && Number.isFinite(f.fixtureId))
-      .map(f => Number(f.fixtureId));
-
-    if (fixtureIds.length === 0) {
-      addToast({
-        type: 'error',
-        message: 'Aucune fixture valide sélectionnée',
-        detail: 'Sélectionnez des fixtures patchées depuis la liste ou le plan.',
-      });
-      return;
-    }
-
-    setGroupSaving(true);
-    try {
-      const response = await fetch(`${API_BASE}/api/fixture-groups`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          id: selectedGroup?.id,
-          name: selectedGroupName,
-          role: definition.role,
-          color: definition.color,
-          fixtureIds,
-        }),
-      });
-      if (!response.ok) throw new Error('group_save_failed');
-      await loadFixtureGroups();
-      addToast({
-        type: 'success',
-        message: `Groupe ${selectedGroupName} enregistré`,
-        detail: `${fixtureIds.length} fixture(s) assignée(s).`,
-      });
-    } catch {
-      addToast({ type: 'error', message: 'Impossible de sauvegarder le groupe' });
-    } finally {
-      setGroupSaving(false);
-    }
-  };
-
-  const selectGroupFixtures = () => {
-    if (!selectedGroup) return;
-    const ids = patchedFixtures
-      .filter(f => f.fixtureId !== undefined && selectedGroup.fixtureIds.includes(f.fixtureId))
-      .map(f => f.nodeId);
-    setSelectedFixtureIds(ids);
-    setSelectedFixtureId(ids[0] || null);
-  };
 
   const applyVenueProfile = (id: AssistantVenueProfileId) => {
     const profile = ASSISTANT_VENUE_PROFILES[id];
@@ -1103,11 +1201,111 @@ export default function PatchPanel() {
       setActiveTab('patch');
       addToast({
         type: 'success',
-        message: `${assistantCount} fixture(s) patchée(s)`,
+        message: `${assistantCount} projecteur(s) patché(s)`,
         detail: `U${assistantUniverse} CH${firstAddress}-${lastAddress} · groupe ${assistantGroupName}`,
       });
     } catch {
       addToast({ type: 'error', message: "L'assistant n'a pas pu créer le patch" });
+    } finally {
+      setAssistantSaving(false);
+    }
+  };
+
+  // Ajout simple depuis la feuille « Ajouter des projecteurs » : type + quantité, adresses automatiques.
+  const addFromSheet = async (typeId: string, count: number) => {
+    // Un type de départ (PAR, lyre…) ou un modèle de la bibliothèque (« model:12 »).
+    const modelId = typeId.startsWith('model:') ? Number(typeId.slice(6)) : null;
+    const model = modelId !== null ? libraryFixtures.find(f => f.id === modelId) : undefined;
+    const tpl = BEGINNER_FIXTURE_TEMPLATES[typeId as FixtureTemplateId];
+    const spec = model
+      ? { label: model.name, manufacturer: model.manufacturer ?? 'Generic', modeName: model.name, groupName: null as string | null, channels: model.channels ?? [] }
+      : tpl
+        ? { label: tpl.label, manufacturer: tpl.manufacturer, modeName: tpl.modeName, groupName: tpl.groupName as string | null, channels: tpl.channels }
+        : null;
+    if (!spec) return;
+    if (spec.channels.length === 0) {
+      addToast({ type: 'error', message: 'Ce modèle n\'a pas de canaux définis', detail: 'Rescannez-le ou recréez-le avec « Nouveau ».' });
+      return;
+    }
+    const prefix = spec.groupName ?? spec.label;
+    const plan = planAddresses(patchedFixtures, prefix, spec.channels.length, count);
+    if (!plan) {
+      addToast({ type: 'error', message: 'Pas assez de place pour ces projecteurs' });
+      return;
+    }
+    const totalChannels = spec.channels.length;
+    setAssistantSaving(true);
+    try {
+      const createdFixtureIds: number[] = [];
+      const createdNodeIds: string[] = [];
+      const stamp = Date.now();
+      for (let index = 0; index < count; index++) {
+        const startAddress = plan.starts[index];
+        const fixtureName = plan.names[index];
+        const response = await fetch(`${API_BASE}/api/fixtures`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            name: fixtureName,
+            manufacturer: spec.manufacturer,
+            channels: spec.channels,
+            notes: `Ajout simple · ${spec.label} · ${spec.modeName}`,
+            startAddress,
+            modes: [{ name: spec.modeName, channels: spec.channels.map(c => c.type) }],
+          }),
+        });
+        if (!response.ok) throw new Error('fixture_create_failed');
+        const saved = await response.json();
+        const fixtureId = Number(saved.id);
+        const nodeId = `fixture-${stamp}-${index}`;
+        createdFixtureIds.push(fixtureId);
+        createdNodeIds.push(nodeId);
+        addNode({
+          id: nodeId,
+          type: 'fixtureNode',
+          position: { x: 120 + ((patchedFixtures.length + index) % 6) * 120, y: 120 + Math.floor((patchedFixtures.length + index) / 6) * 110 },
+          data: {
+            label: fixtureName,
+            fixtureName,
+            fixtureId,
+            totalChannels,
+            startAddress,
+            universe: plan.universe,
+            channels: spec.channels,
+            modes: [{ name: spec.modeName, channels: spec.channels.map(c => c.type) }],
+          },
+        });
+      }
+      // Groupe par défaut du type (Face, Fond…), fusionné avec l'existant. Pas de groupe pour un modèle de la bibliothèque.
+      if (spec.groupName) {
+        const groupName = spec.groupName;
+        const definition = DEFAULT_GROUPS.find(g => g.name === groupName) ?? { name: groupName, role: 'custom', color: '#06b6d4' };
+        const existingGroup = fixtureGroups.find(g => g.name.toLowerCase() === groupName.toLowerCase());
+        await fetch(`${API_BASE}/api/fixture-groups`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            id: existingGroup?.id,
+            name: groupName,
+            role: definition.role,
+            color: definition.color,
+            fixtureIds: Array.from(new Set([...(existingGroup?.fixtureIds || []), ...createdFixtureIds])),
+          }),
+        });
+      }
+      await loadLibraryFixtures();
+      await loadFixtureGroups();
+      setSelectedFixtureIds(createdNodeIds);
+      setSelectedFixtureId(createdNodeIds[0] || null);
+      setAddSheetOpen(false);
+      setSheetModelId(null);
+      addToast({
+        type: 'success',
+        message: `${count} projecteur${count > 1 ? 's' : ''} ajouté${count > 1 ? 's' : ''}`,
+        detail: `${plan.names[0]}${count > 1 ? ` à ${plan.names[count - 1]}` : ''} · numéros ${plan.first} à ${plan.last} (univers ${plan.universe})`,
+      });
+    } catch {
+      addToast({ type: 'error', message: "Les projecteurs n'ont pas pu être ajoutés" });
     } finally {
       setAssistantSaving(false);
     }
@@ -1121,6 +1319,41 @@ export default function PatchPanel() {
   return (
     <div className="flex-1 flex flex-col overflow-hidden bg-[#080a0e]">
 
+      {checkQueue && (
+        <GuidedCheck
+          queue={checkQueue}
+          onLocate={(nodeId) => locateFixture(nodeId)}
+          onVerify={verifyFixture}
+          onClose={() => setCheckQueue(null)}
+        />
+      )}
+
+      {addSheetOpen && (() => {
+        const model = sheetModelId !== null ? libraryFixtures.find(f => f.id === sheetModelId) : undefined;
+        const startTypes = (Object.keys(BEGINNER_FIXTURE_TEMPLATES) as FixtureTemplateId[]).map((id) => ({
+          id: id as string,
+          label: BEGINNER_FIXTURE_TEMPLATES[id].label,
+          hint: `${BEGINNER_FIXTURE_TEMPLATES[id].channels.length} canaux · groupe ${BEGINNER_FIXTURE_TEMPLATES[id].groupName}`,
+          prefix: BEGINNER_FIXTURE_TEMPLATES[id].groupName,
+          channels: BEGINNER_FIXTURE_TEMPLATES[id].channels.length,
+        }));
+        const types = model && model.channels && model.channels.length > 0
+          ? [{ id: `model:${model.id}`, label: model.name, hint: `${model.channels.length} canaux · modèle enregistré`, prefix: model.name, channels: model.channels.length }, ...startTypes]
+          : startTypes;
+        return (
+          <AddFixturesSheet
+            types={types}
+            initialTypeId={model && model.channels && model.channels.length > 0 ? `model:${model.id}` : undefined}
+            initialCount={model ? 1 : 2}
+            busy={patchedFixtures}
+            saving={assistantSaving}
+            onClose={() => { setAddSheetOpen(false); setSheetModelId(null); }}
+            onConfirm={addFromSheet}
+            onScan={() => { setAddSheetOpen(false); setSheetModelId(null); openAssistant('scan'); }}
+          />
+        );
+      })()}
+
       {/* ── TOP TAB BAR ──────────────────────────────────────── */}
       <div className="flex items-center gap-1 px-4 border-b border-white/5 bg-[#0a0c10] shrink-0">
         <button
@@ -1132,7 +1365,7 @@ export default function PatchPanel() {
           }`}
         >
           <Lightbulb className="w-3.5 h-3.5" />
-          ASSISTANT DEBUTANT
+          ASSISTANT
         </button>
         <button
           onClick={() => setActiveTab('patch')}
@@ -1143,49 +1376,31 @@ export default function PatchPanel() {
           }`}
         >
           <Grid3X3 className="w-3.5 h-3.5" />
-          UNIVERSE PATCH
-        </button>
-        <button
-          onClick={() => setActiveTab('layout')}
-          className={`flex items-center gap-2 px-4 py-3 text-xs font-bold border-b-2 transition-all -mb-px ${
-            activeTab === 'layout'
-              ? 'border-cyan-400 text-cyan-400'
-              : 'border-transparent text-slate-500 hover:text-slate-300'
-          }`}
-        >
-          <Move className="w-3.5 h-3.5" />
-          PLAN DE FEU
-        </button>
-        <button
-          onClick={() => setActiveTab('library')}
-          className={`flex items-center gap-2 px-4 py-3 text-xs font-bold border-b-2 transition-all -mb-px ${
-            activeTab === 'library'
-              ? 'border-cyan-400 text-cyan-400'
-              : 'border-transparent text-slate-500 hover:text-slate-300'
-          }`}
-        >
-          Bibliothèque
-        </button>
-        <button
-          onClick={() => setActiveTab('scan')}
-          className={`flex items-center gap-2 px-4 py-3 text-xs font-bold border-b-2 transition-all -mb-px ${
-            activeTab === 'scan'
-              ? 'border-purple-400 text-purple-400'
-              : 'border-transparent text-slate-500 hover:text-slate-300'
-          }`}
-        >
-          <ScanLine className="w-3.5 h-3.5" />
-          SCAN FIXTURE IA
-          {libraryFixtures.length > 0 && (
-            <span className="ml-1 px-1.5 py-0.5 bg-purple-500/20 text-purple-400 rounded-full text-[9px] font-black">
-              {libraryFixtures.length}
-            </span>
-          )}
+          PROJECTEURS
         </button>
       </div>
 
+      {/* ── ASSISTANT MODE BAR ───────────────────────────────── */}
+      {activeTab === 'assistant' && (
+        <div className="flex items-center gap-1 px-4 py-2 border-b border-white/5 bg-[#0a0c10] shrink-0">
+          {([['create', 'Créer'], ['scan', 'Scanner'], ['manage', 'Gérer']] as const).map(([id, label]) => (
+            <button
+              key={id}
+              onClick={() => setAssistantMode(id)}
+              className={`px-3 py-1.5 text-[11px] font-bold rounded-lg border transition-all ${
+                assistantMode === id
+                  ? 'border-emerald-400 text-emerald-400 bg-emerald-500/10'
+                  : 'border-transparent text-slate-500 hover:text-slate-300'
+              }`}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+      )}
+
       {/* ── TAB CONTENT ──────────────────────────────────────── */}
-      {activeTab === 'assistant' ? (
+      {activeTab === 'assistant' && assistantMode === 'create' ? (
         <div className="flex-1 overflow-y-auto p-6">
           <div className="max-w-4xl mx-auto grid lg:grid-cols-[1.1fr_0.9fr] gap-5">
             <div className="bg-white/[0.02] border border-white/5 rounded-2xl p-5 space-y-5">
@@ -1251,7 +1466,7 @@ export default function PatchPanel() {
                         >
                           <p className="text-white text-xs font-bold truncate">{profile.name}</p>
                           <p className="text-slate-500 text-[10px] truncate">
-                            {profile.data?.groupName || 'Groupe'} · {profile.data?.count || 1} fixture(s)
+                            {profile.data?.groupName || 'Groupe'} · {profile.data?.count || 1} projecteur(s)
                           </p>
                         </button>
                         <button
@@ -1505,11 +1720,7 @@ export default function PatchPanel() {
             </div>
           </div>
         </div>
-      ) : activeTab === 'library' ? (
-        <div className="flex-1 overflow-y-auto p-4 custom-scrollbar">
-          <SmartLibraryPanel buildMode={appMode === 'creator'} />
-        </div>
-      ) : activeTab === 'scan' ? (
+      ) : activeTab === 'assistant' && assistantMode === 'scan' ? (
         <div className="flex-1 overflow-y-auto relative">
           <FixturesPage
             embedded={true}
@@ -1633,11 +1844,68 @@ export default function PatchPanel() {
             );
           })()}
         </div>
+      ) : activeTab === 'assistant' ? (
+        <div className="flex-1 overflow-y-auto p-6">
+          <div className="max-w-4xl mx-auto space-y-3">
+            <p className="text-slate-400 text-xs">
+              {patchedFixtures.length} projecteur(s) patché(s) · {fixtureGroups.length} groupe(s)
+            </p>
+            {patchedFixtures.length === 0 && (
+              <p className="text-slate-500 text-sm">Aucun projecteur patché. Utilisez Créer ou Scanner.</p>
+            )}
+            {patchedFixtures.map((fx) => {
+              const endAddress = fx.startAddress + fx.totalChannels - 1;
+              const conflicts = patchedFixtures.filter((o) =>
+                o !== fx && o.universe === fx.universe &&
+                o.startAddress <= endAddress && o.startAddress + o.totalChannels - 1 >= fx.startAddress
+              );
+              const groups = fixtureGroups.filter((g) => fx.fixtureId !== undefined && g.fixtureIds.includes(fx.fixtureId));
+              return (
+                <div key={fx.nodeId} className="bg-white/[0.02] border border-white/5 rounded-xl p-4 flex items-center justify-between gap-4">
+                  <div>
+                    <p className="text-white font-bold text-sm">{fx.name}</p>
+                    <p className="text-slate-500 text-[11px] font-mono">U{fx.universe} · CH {fx.startAddress}–{endAddress} · {fx.totalChannels} canaux</p>
+                  </div>
+                  <div className="flex items-center gap-2 flex-wrap justify-end">
+                    {groups.length === 0 && (
+                      <select
+                        value=""
+                        onChange={(e) => {
+                          const target = dmxGroups.find((g) => g.id === e.target.value);
+                          if (target && fx.fixtureId !== undefined) setGroupMembership([fx.fixtureId], target.id);
+                        }}
+                        className="bg-black/60 border border-white/15 rounded px-2 py-1 text-[10px] text-slate-300"
+                      >
+                        <option value="">+ Groupe…</option>
+                        {dmxGroups.map((g) => (
+                          <option key={g.id} value={g.id}>{g.name}</option>
+                        ))}
+                      </select>
+                    )}
+                    {groups.map((g) => (
+                      <span key={g.id} className="px-2 py-0.5 rounded bg-cyan-500/10 text-cyan-400 text-[10px] font-bold">{g.name}</span>
+                    ))}
+                    {conflicts.length > 0 && (
+                      <span className="px-2 py-0.5 rounded bg-orange-500/15 text-orange-400 text-[10px] font-bold">Conflit d'adresse</span>
+                    )}
+                    {conflicts.length > 0 && (
+                      <button onClick={() => moveToFreeAddress(fx, 'corrigée')} className="px-2 py-1 rounded bg-orange-500/10 hover:bg-orange-500/20 text-orange-300 text-[10px] font-bold">Améliorer</button>
+                    )}
+                    <button onClick={() => moveToFreeAddress(fx, 'refaite')} className="px-2 py-1 rounded bg-white/5 hover:bg-white/10 text-slate-300 text-[10px] font-bold">Refaire</button>
+                    <button onClick={() => duplicateFixture(fx)} className="px-2 py-1 rounded bg-white/5 hover:bg-white/10 text-slate-300 text-[10px] font-bold">Recréer</button>
+                    <button onClick={() => removeFromPatch(fx)} className="px-2 py-1 rounded bg-red-500/10 hover:bg-red-500/20 text-red-400 text-[10px] font-bold">Supprimer</button>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </div>
       ) : (
-      <div className="flex-1 flex overflow-hidden font-mono text-xs">
+      <div className="flex-1 flex flex-col overflow-hidden">
+      <div className="flex-1 min-h-0 flex overflow-hidden font-mono text-xs">
 
-      {/* ── LEFT : Universe grids or Plan de feu 2D Canvas ──────── */}
-      {activeTab === 'patch' ? (
+      {/* ── LEFT : tableau du patch et des univers ──────── */}
+      {(
         <div className="flex-1 flex flex-col overflow-hidden">
 
         {/* Universe tabs */}
@@ -1652,7 +1920,7 @@ export default function PatchPanel() {
                   : 'text-slate-500 hover:text-slate-300 border border-transparent'
               }`}
             >
-              Universe {u}
+              Univers {u}
               {usedUniverses.includes(u) && (
                 <span className="ml-1.5 w-1.5 h-1.5 rounded-full bg-cyan-400 inline-block" />
               )}
@@ -1660,7 +1928,7 @@ export default function PatchPanel() {
           ))}
           <div className="flex-1" />
           <span className="text-slate-600 text-[10px]">
-            {patchedFixtures.filter(f => f.universe === activeUniverse).length} fixture(s) · {' '}
+            {patchedFixtures.filter(f => f.universe === activeUniverse).length} projecteur(s) · {' '}
             {patchedFixtures.filter(f => f.universe === activeUniverse)
               .reduce((acc, f) => acc + f.totalChannels, 0)} ch utilisés / 512
           </span>
@@ -1713,7 +1981,7 @@ export default function PatchPanel() {
                 </p>
               </div>
               <button
-                onClick={() => router.push('/fixtures')}
+                onClick={() => openAssistant('scan')}
                 className="flex items-center gap-2 px-4 py-2 bg-cyan-500/10 border border-cyan-500/30 rounded-lg text-cyan-400 hover:bg-cyan-500/20 transition-colors text-[11px] font-bold font-sans"
               >
                 <Wand2 className="w-4 h-4" />
@@ -1728,690 +1996,182 @@ export default function PatchPanel() {
           </div>
         </div>
       </div>
-      ) : (
-        <PlanDeFeuCanvas
-          fixtures={patchedFixtures}
-          nodes={nodes}
-          onNodesChange={onNodesChange}
-        />
       )}
 
-      {/* ── RIGHT PANEL ──────────────────────────────────────── */}
-      <div className="w-[300px] shrink-0 border-l border-white/5 flex flex-col bg-[#0a0c10]">
-
-        {/* Patched fixture list */}
-        <div className="flex-1 flex flex-col overflow-hidden">
-          <div className="px-4 py-3 border-b border-white/5 flex items-center justify-between shrink-0">
-            <span className="text-[10px] font-black text-slate-400 uppercase tracking-widest">
-              Fixtures patchées
-            </span>
-            <div className="flex items-center gap-2">
-              <span className="text-[10px] text-slate-600">{patchedFixtures.length}</span>
-              <button
-                onClick={() => { setShowAddFromLib(v => !v); setAddLibSearch(''); }}
-                className="flex items-center gap-1 px-2 py-1 rounded text-[9px] font-bold bg-cyan-500/10 hover:bg-cyan-500/20 text-cyan-400 border border-cyan-500/20 hover:border-cyan-500/40 transition-all"
-                title="Ajouter une fixture depuis la bibliothèque"
-              >
-                <Plus className="w-3 h-3" />
-                Ajouter
-              </button>
-            </div>
-          </div>
-
-          {/* ── Mini-formulaire ajout depuis bibliothèque ────────── */}
-          {showAddFromLib && (
-            <div className="border-b border-white/5 bg-[#0d0f14] p-3 flex flex-col gap-2 shrink-0">
-              <input
-                type="text"
-                placeholder="Rechercher dans la bibliothèque…"
-                value={addLibSearch}
-                onChange={e => setAddLibSearch(e.target.value)}
-                className="w-full bg-black/40 border border-white/10 rounded px-2 py-1.5 text-[10px] text-white placeholder:text-slate-600 focus:outline-none focus:border-cyan-500/40 font-sans"
-                autoFocus
-              />
-              <div className="max-h-32 overflow-y-auto flex flex-col divide-y divide-white/5">
-                {libraryFixtures
-                  .filter(f => f.name.toLowerCase().includes(addLibSearch.toLowerCase()))
-                  .map(f => (
-                    <button
+      {/* ── RIGHT PANEL : Mes projecteurs ───────────────────── */}
+      <div className="w-[320px] shrink-0 border-l border-white/5 bg-[#0a0c10] min-h-0">
+        <MyFixturesView
+          cards={patchCards}
+          onLocate={(nodeId) => locateFixture(nodeId, true)}
+          onUnlight={(nodeId) => unlightFixture(nodeId)}
+          onVerify={verifyFixture}
+          onFix={(nodeId) => {
+            const fx = patchedFixtures.find((p) => p.nodeId === nodeId);
+            if (fx) moveToFreeAddress(fx, 'corrigé');
+          }}
+          onRemove={(nodeId) => {
+            const fx = patchedFixtures.find((p) => p.nodeId === nodeId);
+            if (fx) removeFromPatch(fx);
+          }}
+          onAdd={() => { setSheetModelId(null); setAddSheetOpen(true); }}
+          selectedId={selectedFixtureId}
+          onSelect={(nodeId) => {
+            const fx = patchedFixtures.find((p) => p.nodeId === nodeId);
+            handleSelect(nodeId);
+            if (fx) setActiveUniverse(fx.universe);
+            setProjectorBarOpen(true);
+          }}
+          onStartCheck={() => setCheckQueue(patchCards.filter((c) => !c.verified && !c.conflict))}
+          onNext={goToPlacement}
+        >
+          {/* ── Modèles de projecteurs (repliés par défaut) ── */}
+          <div className="shrink-0 mt-1">
+            <button
+              type="button"
+              onClick={() => setModelsOpen((o) => !o)}
+              aria-expanded={modelsOpen}
+              className="w-full flex items-center justify-between px-1 py-1.5 text-[10px] font-black text-slate-400 uppercase tracking-widest hover:text-white"
+            >
+              <span>{modelsOpen ? '▼' : '▶'} Modèles de projecteurs <span className="font-bold normal-case tracking-normal text-slate-600">· {libraryFixtures.length}</span></span>
+            </button>
+            {modelsOpen && (
+            <div className="shrink-0 rounded-xl border border-white/10 flex flex-col overflow-hidden">
+              <div className="px-4 py-2.5 border-b border-white/5 flex items-center justify-between shrink-0">
+                <span className="text-[10px] font-black text-slate-400 uppercase tracking-widest">
+                  Choisir un modèle
+                </span>
+                <div className="flex items-center gap-2">
+                  <button
+                    onClick={() => setShowProfileBuilder(true)}
+                    className="fixture-profile-import-entry flex items-center gap-1 text-[9px] text-cyan-400 hover:text-cyan-300 transition-colors font-bold"
+                  >
+                    <Plus className="w-3 h-3" />
+                    Nouveau
+                  </button>
+                  <span className="text-slate-700">|</span>
+                  <button
+                    onClick={() => openAssistant('scan')}
+                    className="fixture-profile-scan-entry flex items-center gap-1 text-[9px] text-purple-400 hover:text-purple-300 transition-colors font-bold"
+                  >
+                    <Plus className="w-3 h-3" />
+                    Scanner
+                  </button>
+                </div>
+              </div>
+    
+              <div className="px-3 py-2 border-b border-white/5 shrink-0">
+                <input
+                  type="text"
+                  placeholder="Rechercher un modèle…"
+                  value={librarySearch}
+                  onChange={e => setLibrarySearch(e.target.value)}
+                  className="w-full bg-black/40 border border-white/10 rounded px-2 py-1.5 text-[10px] text-white placeholder:text-slate-600 focus:outline-none focus:border-cyan-500/40 font-sans"
+                />
+              </div>
+    
+              <div className="flex-1 overflow-y-auto">
+                {filteredLibrary.length === 0 ? (
+                  <p className="text-slate-600 text-[10px] text-center py-4 font-sans px-3">
+                    {libraryFixtures.length === 0
+                      ? 'Aucun modèle. Cliquez sur Scanner →'
+                      : 'Aucun résultat.'}
+                  </p>
+                ) : (
+                  filteredLibrary.map(f => (
+                    <div
                       key={f.id}
-                      onClick={() => {
-                        setPendingPatch({ id: f.id, name: f.name, totalChannels: f.total_channels, startAddress: f.start_address });
-                        setPatchAddress(f.start_address);
-                        setPatchUniverse(1);
-                        setShowAddFromLib(false);
-                        // scroll to bottom where confirmation panel appears
-                      }}
-                      className="flex items-center gap-2 px-2 py-2 hover:bg-white/5 transition-colors text-left"
+                      className="flex items-center gap-2 px-3 py-2 hover:bg-white/5 transition-colors border-b border-white/[0.03] group"
                     >
                       <div className="w-1.5 h-1.5 rounded-full bg-green-500 shrink-0" />
                       <div className="flex-1 min-w-0">
-                        <p className="text-white text-[10px] font-semibold truncate font-sans">{f.name}</p>
-                        <p className="text-slate-600 text-[9px]">{f.total_channels}ch · @{f.start_address}</p>
+                        <p className="text-white text-[10px] font-semibold truncate font-sans leading-tight">
+                          {f.name}
+                        </p>
+                        <p className="text-slate-600 text-[9px]">
+                          {f.manufacturer ?? 'Generic'} · {f.total_channels} canaux
+                        </p>
                       </div>
-                    </button>
-                  ))}
-                {libraryFixtures.filter(f => f.name.toLowerCase().includes(addLibSearch.toLowerCase())).length === 0 && (
-                  <p className="text-slate-600 text-[10px] py-3 text-center font-sans">
-                    Aucune fixture. Scannez d'abord.
-                  </p>
-                )}
-              </div>
-            </div>
-          )}
-
-          {/* ── Group assignment ─────────────────────────────── */}
-          <div className="border-b border-white/5 bg-[#090b0f] p-3 flex flex-col gap-2 shrink-0">
-            <div className="flex items-center justify-between gap-2">
-              <div>
-                <p className="text-[10px] font-black text-slate-400 uppercase tracking-widest">
-                  Groupes live
-                </p>
-                <p className="text-[9px] text-slate-600 font-sans">
-                  Assigne la sélection aux faders/pads live.
-                </p>
-              </div>
-              <span className="text-[9px] text-slate-600">
-                {fixtureGroups.length}
-              </span>
-            </div>
-
-            <div className="grid grid-cols-3 gap-1.5">
-              {DEFAULT_GROUPS.map(group => {
-                const saved = fixtureGroups.find(g => g.name.toLowerCase() === group.name.toLowerCase());
-                const active = selectedGroupName === group.name;
-                return (
-                  <button
-                    key={group.name}
-                    type="button"
-                    onClick={() => setSelectedGroupName(group.name)}
-                    className={`px-2 py-1.5 rounded-lg border text-[9px] font-bold transition-all ${
-                      active
-                        ? 'bg-cyan-500/20 border-cyan-500/40 text-cyan-300'
-                        : 'bg-white/5 border-white/10 text-slate-400 hover:text-white hover:bg-white/10'
-                    }`}
-                    title={saved ? `${saved.fixtureIds.length} fixture(s)` : 'Non configuré'}
-                  >
-                    <span
-                      className="inline-block w-1.5 h-1.5 rounded-full mr-1"
-                      style={{ backgroundColor: group.color }}
-                    />
-                    {group.name}
-                    {saved && <span className="ml-1 text-[8px] opacity-60">{saved.fixtureIds.length}</span>}
-                  </button>
-                );
-              })}
-            </div>
-
-            <div className="flex items-center gap-2">
-              <button
-                type="button"
-                onClick={saveSelectedGroup}
-                disabled={groupSaving || selectedFixtureIds.length === 0}
-                className="flex-1 px-2 py-1.5 rounded-lg bg-cyan-500/10 hover:bg-cyan-500/20 disabled:bg-white/5 disabled:text-slate-600 disabled:border-white/5 text-cyan-400 border border-cyan-500/20 text-[9px] font-bold transition-all"
-              >
-                {groupSaving ? 'Sauvegarde...' : `Assigner ${selectedFixtureIds.length} sélection`}
-              </button>
-              <button
-                type="button"
-                onClick={selectGroupFixtures}
-                disabled={!selectedGroup || selectedGroup.fixtureIds.length === 0}
-                className="px-2 py-1.5 rounded-lg bg-white/5 hover:bg-white/10 disabled:opacity-30 text-slate-300 border border-white/10 text-[9px] font-bold transition-all"
-              >
-                Voir
-              </button>
-            </div>
-          </div>
-
-          <div className="flex-1 overflow-y-auto divide-y divide-white/5">
-            {patchedFixtures.length === 0 ? (
-              <p className="text-slate-600 text-[10px] text-center py-6 px-4 font-sans">
-                Cliquez &quot;Ajouter&quot; ou allez dans SCAN IA.
-              </p>
-            ) : (
-              patchedFixtures.map(f => {
-                const isSelected = selectedFixtureIds.includes(f.nodeId) || selectedFixtureId === f.nodeId;
-                const groupsForFixture = fixtureGroups.filter(group =>
-                  f.fixtureId !== undefined && group.fixtureIds.includes(f.fixtureId)
-                );
-                return (
-                  <div
-                    key={f.nodeId}
-                    className={`relative group px-4 py-3 transition-all cursor-pointer ${
-                      isSelected ? 'bg-white/5' : 'hover:bg-white/[0.03]'
-                    }`}
-                    onClick={(e) => {
-                      handleSelect(f.nodeId, e);
-                      setActiveUniverse(f.universe);
-                    }}
-                  >
-                    {/* Bouton supprimer */}
-                    <button
-                      onClick={e => {
-                        e.stopPropagation();
-                        onNodesChange([{ id: f.nodeId, type: 'remove' }]);
-                        if (selectedFixtureId === f.nodeId) handleSelect('');
-                        addToast({ type: 'info', message: `${f.name} supprimée du patch` });
-                      }}
-                      className="absolute top-2 right-2 opacity-0 group-hover:opacity-100 p-1.5 rounded bg-red-500/10 hover:bg-red-500/30 text-red-400 transition-all cursor-pointer"
-                      title="Supprimer du patch"
-                    >
-                      <Trash2 className="w-3 h-3" />
-                    </button>
-
-                    <div className="flex items-start gap-3">
-                      <div className="w-3 h-3 rounded-sm mt-0.5 shrink-0" style={{ backgroundColor: f.color }} />
-                    <div className="flex-1 min-w-0 pr-6">
-                      <p className="text-white font-bold text-[11px] truncate font-sans leading-tight">{f.name}</p>
-                      <p className="text-slate-500 text-[10px] mt-0.5">{f.totalChannels} CH MODE</p>
-                    </div>
-                  </div>
-                  <div className="mt-2 flex items-center justify-between text-[10px]">
-                    <div className="flex flex-col gap-0.5">
-                      <span className="text-slate-500">Universe : <span className="text-slate-300">{f.universe}</span></span>
-                      <span className="text-slate-500">
-                        DMX : <span className="text-cyan-400">{f.startAddress}–{f.startAddress + f.totalChannels - 1}</span>
-                      </span>
-                    </div>
-                    <div className="flex gap-1">
-                      {groupsForFixture.length === 0 ? (
-                        <span className="px-1 py-0.5 rounded text-[8px] font-bold bg-white/5 text-slate-600 border border-white/5">
-                          Aucun groupe
-                        </span>
-                      ) : groupsForFixture.slice(0, 3).map(group => (
-                        <span
-                          key={group.id}
-                          className="px-1 py-0.5 rounded text-[8px] font-bold border"
-                          style={{
-                            color: group.color,
-                            borderColor: `${group.color}55`,
-                            backgroundColor: `${group.color}18`,
-                          }}
-                        >
-                          {group.name}
-                        </span>
-                      ))}
-                    </div>
-                  </div>
-                </div>
-              );
-            }))}
-          </div>
-        </div>
-
-        {/* ── LIVE DMX TEST ───────────────────────────────────── */}
-        {selectedFixtureId && (() => {
-          const sel = patchedFixtures.find(f => f.nodeId === selectedFixtureId);
-          if (!sel) return null;
-          const node = nodes.find(n => n.id === selectedFixtureId);
-          const chDefs = ((node?.data?.channels as DmxChannelDefinition[]) || [])
-            .filter(channel => Number.isFinite(Number(channel.channel)));
-
-          const dimmerCh = findRelativeChannel(chDefs, ['dimmer', 'intensity', 'master']);
-          const panCh = findRelativeChannel(chDefs, ['pan']);
-          const tiltCh = findRelativeChannel(chDefs, ['tilt']);
-          const strobeCh = findRelativeChannel(chDefs, ['strobe']);
-          const shutterCh = findRelativeChannel(chDefs, ['shutter']);
-          const redCh = findRelativeChannel(chDefs, ['red']);
-          const greenCh = findRelativeChannel(chDefs, ['green']);
-          const blueCh = findRelativeChannel(chDefs, ['blue']);
-          const whiteCh = findRelativeChannel(chDefs, ['white']);
-          const amberCh = findRelativeChannel(chDefs, ['amber']);
-          const uvCh = findRelativeChannel(chDefs, ['uv']);
-          const colorWheelCh = findRelativeChannel(chDefs, ['color wheel', 'colour wheel', 'color']);
-          const goboCh = findRelativeChannel(chDefs, ['gobo']);
-          const prismCh = findRelativeChannel(chDefs, ['prism']);
-          const focusCh = findRelativeChannel(chDefs, ['focus']);
-          const zoomCh = findRelativeChannel(chDefs, ['zoom']);
-
-          const testChannels = [
-            { label: 'Dimmer', ch: dimmerCh, color: '#facc15' },
-            { label: 'Shutter', ch: shutterCh, color: '#f8fafc' },
-            { label: 'Pan', ch: panCh, color: '#38bdf8' },
-            { label: 'Tilt', ch: tiltCh, color: '#0ea5e9' },
-            { label: 'Strobe', ch: strobeCh, color: '#fb923c' },
-            { label: 'Color', ch: colorWheelCh, color: '#a855f7' },
-            { label: 'Gobo', ch: goboCh, color: '#22c55e' },
-            { label: 'Prism', ch: prismCh, color: '#ec4899' },
-            { label: 'Focus', ch: focusCh, color: '#94a3b8' },
-            { label: 'Zoom', ch: zoomCh, color: '#14b8a6' },
-          ].filter(item => item.ch !== null);
-
-          const keyFor = (relativeChannel: number) =>
-            `${sel.nodeId}:${sel.universe}:${sel.startAddress + relativeChannel - 1}`;
-
-          const getValue = (relativeChannel: number) => {
-            const absoluteChannel = sel.startAddress + relativeChannel - 1;
-            return quickDmxValues[keyFor(relativeChannel)] ??
-              dmxEngine.getChannel(sel.universe, absoluteChannel);
-          };
-
-          const send = (relativeChannel: number | null, value: number) => {
-            if (!relativeChannel) return false;
-            const absoluteChannel = sel.startAddress + relativeChannel - 1;
-            const safeValue = Math.max(0, Math.min(255, Math.round(value)));
-            dmxEngine.setChannel(sel.universe, absoluteChannel, safeValue);
-            setQuickDmxValues(prev => ({
-              ...prev,
-              [keyFor(relativeChannel)]: safeValue,
-            }));
-            return true;
-          };
-
-          const sendFallbackFullOn = () => {
-            dmxEngine.setChannel(sel.universe, sel.startAddress, 255);
-            setQuickDmxValues(prev => ({
-              ...prev,
-              [`${sel.nodeId}:${sel.universe}:${sel.startAddress}`]: 255,
-            }));
-          };
-
-          const sendMany = (
-            label: string,
-            commands: Array<[number | null, number]>,
-            fallback?: () => void,
-          ) => {
-            let sent = 0;
-            commands.forEach(([channel, value]) => {
-              if (send(channel, value)) sent += 1;
-            });
-            if (sent === 0 && fallback) {
-              fallback();
-              sent = 1;
-            }
-            addToast({
-              type: socketReady ? 'success' : 'warning',
-              message: label,
-              detail: socketReady
-                ? `${sent} canal(aux) DMX envoye(s) vers U${sel.universe}`
-                : "Commande preparee, mais le backend DMX n'est pas connecte",
-            });
-          };
-
-          const availableLabels = [
-            dimmerCh && 'Dimmer',
-            shutterCh && 'Shutter',
-            redCh && 'RGB',
-            colorWheelCh && 'Roue couleur',
-            panCh && tiltCh && 'Pan/Tilt',
-          ].filter(Boolean).join(' · ') || 'CH1 fallback';
-
-          return (
-            <div className="border-t-2 border-cyan-500/30 bg-[#0a0c10] shrink-0">
-              <div className="px-4 py-2 border-b border-white/5 flex items-center justify-between gap-3">
-                <div className="min-w-0">
-                  <span className="text-[10px] font-black text-cyan-400 uppercase tracking-widest flex items-center gap-1.5">
-                    <Zap className="w-3 h-3" /> Test lumiere rapide / DMX
-                  </span>
-                  <p className="text-[9px] text-slate-500 truncate">
-                    {sel.name} · {availableLabels}
-                  </p>
-                </div>
-                <div className="text-right shrink-0">
-                  <span className="block text-[9px] text-slate-500 font-mono">
-                    U{sel.universe} CH{sel.startAddress}-{sel.startAddress + sel.totalChannels - 1}
-                  </span>
-                  <span className={`text-[9px] font-black uppercase ${socketReady ? 'text-green-400' : 'text-amber-400'}`}>
-                    {socketReady ? 'Backend DMX OK' : 'Backend offline'}
-                  </span>
-                </div>
-              </div>
-
-              <div className="px-4 py-3 flex flex-col gap-3 font-sans">
-                <div className="bg-white/5 p-2 rounded-lg flex flex-col gap-1.5 border border-white/5">
-                  <p className="text-[9px] text-slate-500 font-bold uppercase tracking-wider">Adresse du projecteur</p>
-                  <div className="flex gap-2 items-center flex-wrap">
-                    <div className="flex items-center gap-1">
-                      <span className="text-[10px] text-slate-400">Univ:</span>
-                      <select
-                        value={sel.universe}
-                        onChange={(e) => {
-                          const newU = parseInt(e.target.value, 10);
-                          updateNodeData(sel.nodeId, { universe: newU });
-                        }}
-                        className="bg-black/60 border border-white/10 rounded px-1 py-0.5 text-white text-[10px] font-bold focus:outline-none focus:border-cyan-500/60"
+                      <button
+                        type="button"
+                        onClick={() => { setSheetModelId(f.id); setAddSheetOpen(true); }}
+                        className="shrink-0 flex items-center gap-1 px-2 py-1 rounded-lg border border-cyan-500/30 text-cyan-300 text-[10px] font-bold hover:bg-cyan-500/10"
+                        title="Ajouter ce modèle au patch"
                       >
-                        {[1, 2, 3, 4].map(u => (
-                          <option key={u} value={u}>Univ {u}</option>
-                        ))}
-                      </select>
+                        <Plus className="w-3 h-3" /> Ajouter
+                      </button>
                     </div>
-
-                    <div className="flex items-center gap-1">
-                      <span className="text-[10px] text-slate-400">Adr:</span>
-                      <input
-                        type="number"
-                        min={1}
-                        max={512 - sel.totalChannels + 1}
-                        value={sel.startAddress}
-                        onChange={(e) => {
-                          const maxAddress = Math.max(1, 512 - sel.totalChannels + 1);
-                          const newAddr = Math.max(1, Math.min(maxAddress, parseInt(e.target.value, 10) || 1));
-                          updateNodeData(sel.nodeId, { startAddress: newAddr });
-                        }}
-                        className="w-12 bg-black/60 border border-white/10 rounded px-1 py-0.5 text-center text-white text-[10px] font-bold focus:outline-none focus:border-cyan-500/60"
-                      />
-                    </div>
-
-                    <button
-                      type="button"
-                      onClick={() => {
-                        const freeAddr = findNextFreeAddress(sel.totalChannels, sel.universe, sel.nodeId);
-                        updateNodeData(sel.nodeId, { startAddress: freeAddr });
-                        addToast({
-                          type: 'info',
-                          message: `Fixture re-adressee : CH ${freeAddr}`,
-                        });
-                      }}
-                      className="px-2 py-0.5 bg-cyan-500/10 hover:bg-cyan-500/20 text-cyan-400 border border-cyan-500/20 rounded text-[9px] font-bold font-sans transition-all"
-                    >
-                      Auto-address
-                    </button>
-                  </div>
-                </div>
-
-                <div className="grid grid-cols-2 gap-2">
-                  <button
-                    onClick={() => {
-                      sendMany('Test full on envoye', [
-                        [dimmerCh, 255],
-                        [shutterCh, 255],
-                        [redCh, 255],
-                        [greenCh, 255],
-                        [blueCh, 255],
-                        [whiteCh, 255],
-                        [amberCh, 255],
-                        [uvCh, 120],
-                        [panCh, 127],
-                        [tiltCh, 127],
-                        [strobeCh, 0],
-                      ], sendFallbackFullOn);
-                    }}
-                    className="flex items-center justify-center gap-1.5 py-1.5 bg-cyan-500/15 hover:bg-cyan-500/30 border border-cyan-500/30 text-cyan-400 rounded text-[10px] font-bold transition-all"
-                  >
-                    <Lightbulb className="w-3 h-3" /> Full on
-                  </button>
-                  <button
-                    onClick={() => {
-                      sendMany('Position centree', [
-                        [panCh, 127],
-                        [tiltCh, 127],
-                      ]);
-                    }}
-                    className="flex items-center justify-center gap-1.5 py-1.5 bg-white/5 hover:bg-white/10 border border-white/10 text-slate-300 rounded text-[10px] font-bold transition-all"
-                  >
-                    <Move className="w-3 h-3" /> Center
-                  </button>
-                  <button
-                    onClick={() => {
-                      sendMany('Couleur rouge envoyee', [
-                        [dimmerCh, 255],
-                        [shutterCh, 255],
-                        [redCh, 255],
-                        [greenCh, 0],
-                        [blueCh, 0],
-                        [whiteCh, 0],
-                        [colorWheelCh, 15],
-                      ]);
-                    }}
-                    className="flex items-center justify-center gap-1.5 py-1.5 bg-red-500/10 hover:bg-red-500/20 border border-red-500/20 text-red-300 rounded text-[10px] font-bold transition-all"
-                  >
-                    Rouge
-                  </button>
-                  <button
-                    onClick={() => {
-                      sendMany('Blackout fixture envoye', Array.from(
-                        { length: sel.totalChannels },
-                        (_, i) => [i + 1, 0] as [number, number],
-                      ));
-                    }}
-                    className="flex items-center justify-center gap-1.5 py-1.5 bg-red-500/10 hover:bg-red-500/20 border border-red-500/20 text-red-400 rounded text-[10px] font-bold transition-all"
-                  >
-                    <X className="w-3 h-3" /> Off
-                  </button>
-                </div>
-
-                {testChannels.map(({ label, ch, color }) => {
-                  const relativeChannel = ch as number;
-                  const value = getValue(relativeChannel);
-                  return (
-                    <div key={label} className="flex items-center gap-2">
-                      <span className="text-[9px] text-slate-500 w-12 shrink-0 font-mono">{label}</span>
-                      <input
-                        type="range"
-                        min={0}
-                        max={255}
-                        value={value}
-                        onChange={e => send(relativeChannel, parseInt(e.target.value, 10))}
-                        className="flex-1 h-1 rounded-full appearance-none cursor-pointer"
-                        style={{ accentColor: color }}
-                      />
-                      <span className="text-[9px] font-mono w-7 text-right" style={{ color }}>{value}</span>
-                    </div>
-                  );
-                })}
-
-                {chDefs.length === 0 && (
-                  <div className="bg-amber-500/10 border border-amber-500/20 rounded-lg p-2 text-[10px] text-amber-200">
-                    Profil de canaux non charge: Full on utilise CH{sel.startAddress} en secours. Charge le profil fixture pour obtenir les sliders Dimmer, RGB, Pan/Tilt et Strobe.
-                  </div>
+                  ))
                 )}
               </div>
             </div>
-          );
-        })()}
-
-        {false && selectedFixtureId && (() => {
-          const sel = patchedFixtures.find(f => f.nodeId === selectedFixtureId)!;
-          if (!sel) return null;
-          const node = nodes.find(n => n.id === selectedFixtureId);
-           
-          const chDefs: any[] = (node?.data?.channels as any[]) || [];
-
-          // Find key channels by type
-          const findCh = (type: string) => chDefs.find(c => c.type === type)?.channel ?? null;
-          const dimmerCh = findCh('dimmer');
-          const panCh    = findCh('pan');
-          const tiltCh   = findCh('tilt');
-          const strobeCh = findCh('strobe');
-
-          const send = (relCh: number, val: number) =>
-            dmxEngine.setChannel(sel.universe, sel.startAddress + relCh - 1, val);
-
-          return (
-            <div className="border-t-2 border-cyan-500/30 bg-[#0a0c10] shrink-0">
-              <div className="px-4 py-2 border-b border-white/5 flex items-center justify-between">
-                <span className="text-[10px] font-black text-cyan-400 uppercase tracking-widest flex items-center gap-1.5">
-                  <Zap className="w-3 h-3" /> LIVE TEST — {sel.name}
-                </span>
-                <span className="text-[9px] text-slate-600 font-mono">U{sel.universe} @{sel.startAddress}</span>
-              </div>
-
-              <div className="px-4 py-3 flex flex-col gap-3 font-sans">
-                {/* Universe & Address Edit Form */}
-                <div className="bg-white/5 p-2 rounded-lg flex flex-col gap-1.5 border border-white/5">
-                  <p className="text-[9px] text-slate-500 font-bold uppercase tracking-wider">Configuration de l'adresse</p>
-                  <div className="flex gap-2 items-center flex-wrap">
-                    {/* Universe selector */}
-                    <div className="flex items-center gap-1">
-                      <span className="text-[10px] text-slate-400">Univ:</span>
-                      <select
-                        value={sel.universe}
-                        onChange={(e) => {
-                          const newU = parseInt(e.target.value, 10);
-                          updateNodeData(sel.nodeId, { universe: newU });
-                        }}
-                        className="bg-black/60 border border-white/10 rounded px-1 py-0.5 text-white text-[10px] font-bold focus:outline-none focus:border-cyan-500/60"
-                      >
-                        {[1, 2, 3, 4].map(u => (
-                          <option key={u} value={u}>Univ {u}</option>
-                        ))}
-                      </select>
-                    </div>
-
-                    {/* Address Input */}
-                    <div className="flex items-center gap-1">
-                      <span className="text-[10px] text-slate-400">Adr:</span>
-                      <input
-                        type="number"
-                        min={1}
-                        max={512 - sel.totalChannels + 1}
-                        value={sel.startAddress}
-                        onChange={(e) => {
-                          const newAddr = Math.max(1, Math.min(512, parseInt(e.target.value) || 1));
-                          updateNodeData(sel.nodeId, { startAddress: newAddr });
-                        }}
-                        className="w-12 bg-black/60 border border-white/10 rounded px-1 py-0.5 text-center text-white text-[10px] font-bold focus:outline-none focus:border-cyan-500/60"
-                      />
-                    </div>
-
-                    {/* Auto-readdress button */}
-                    <button
-                      type="button"
-                      onClick={() => {
-                        const freeAddr = findNextFreeAddress(sel.totalChannels, sel.universe, sel.nodeId);
-                        updateNodeData(sel.nodeId, { startAddress: freeAddr });
-                        addToast({
-                          type: 'info',
-                          message: `Fixture ré-adressée : CH ${freeAddr}`,
-                        });
-                      }}
-                      className="px-2 py-0.5 bg-cyan-500/10 hover:bg-cyan-500/20 text-cyan-400 border border-cyan-500/20 rounded text-[9px] font-bold font-sans transition-all"
-                      title="Trouver automatiquement une adresse libre dans cet univers"
-                    >
-                      Auto-Address
-                    </button>
-                  </div>
-                </div>
-
-                {/* Quick actions */}
-                <div className="flex gap-2">
-                  <button
-                    onClick={() => {
-                      if (dimmerCh) send(dimmerCh, 255);
-                      if (panCh) send(panCh, 127);
-                      if (tiltCh) send(tiltCh, 127);
-                    }}
-                    className="flex-1 flex items-center justify-center gap-1.5 py-1.5 bg-cyan-500/15 hover:bg-cyan-500/30 border border-cyan-500/30 text-cyan-400 rounded text-[10px] font-bold transition-all"
-                  >
-                    <Lightbulb className="w-3 h-3" /> FULL ON
-                  </button>
-                  <button
-                    onClick={() => {
-                      if (panCh) send(panCh, 127);
-                      if (tiltCh) send(tiltCh, 127);
-                    }}
-                    className="flex-1 flex items-center justify-center gap-1.5 py-1.5 bg-white/5 hover:bg-white/10 border border-white/10 text-slate-300 rounded text-[10px] font-bold transition-all"
-                  >
-                    <Move className="w-3 h-3" /> CENTER
-                  </button>
-                  <button
-                    onClick={() => {
-                      for (let i = 1; i <= sel.totalChannels; i++) send(i, 0);
-                    }}
-                    className="flex-1 flex items-center justify-center gap-1.5 py-1.5 bg-red-500/10 hover:bg-red-500/20 border border-red-500/20 text-red-400 rounded text-[10px] font-bold transition-all"
-                  >
-                    <X className="w-3 h-3" /> OFF
-                  </button>
-                </div>
-
-                {/* Key sliders */}
-                {[
-                  { label: 'Dimmer', ch: dimmerCh, color: '#facc15' },
-                  { label: 'Pan',    ch: panCh,    color: '#38bdf8' },
-                  { label: 'Tilt',   ch: tiltCh,   color: '#0ea5e9' },
-                  { label: 'Strobe', ch: strobeCh,  color: '#fb923c' },
-                ].filter(s => s.ch !== null).map(({ label, ch, color }) => {
-                  const absVal = dmxEngine.getChannel(sel.universe, sel.startAddress + (ch as number) - 1);
-                  return (
-                    <div key={label} className="flex items-center gap-2">
-                      <span className="text-[9px] text-slate-500 w-10 shrink-0 font-mono">{label}</span>
-                      <input
-                        type="range" min={0} max={255}
-                        defaultValue={absVal}
-                        onChange={e => send(ch as number, parseInt(e.target.value))}
-                        className="flex-1 h-1 rounded-full appearance-none cursor-pointer"
-                        style={{ accentColor: color }}
-                      />
-                      <span className="text-[9px] font-mono w-7 text-right" style={{ color }}>{absVal}</span>
-                    </div>
-                  );
-                })}
-
-                {/* If no channel defs, show generic dimmer for CH1 */}
-                {chDefs.length === 0 && (
-                  <p className="text-slate-600 text-[10px] font-sans text-center">
-                    Channels non chargés — ouvre le nœud sur le Canvas pour les charger.
-                  </p>
-                )}
-              </div>
-            </div>
-          );
-        })()}
-
-        {/* ── Fixture Library ─────────────────────────────────── */}
-        <div className="h-[240px] border-t border-white/5 flex flex-col shrink-0">
-          <div className="px-4 py-2.5 border-b border-white/5 flex items-center justify-between shrink-0">
-            <span className="text-[10px] font-black text-slate-400 uppercase tracking-widest">
-              Fixture Library
-            </span>
-            <div className="flex items-center gap-2">
-              <button
-                onClick={() => setShowProfileBuilder(true)}
-                className="fixture-profile-import-entry flex items-center gap-1 text-[9px] text-cyan-400 hover:text-cyan-300 transition-colors font-bold"
-              >
-                <Plus className="w-3 h-3" />
-                Nouveau
-              </button>
-              <span className="text-slate-700">|</span>
-              <button
-                onClick={() => setActiveTab('scan')}
-                className="fixture-profile-scan-entry flex items-center gap-1 text-[9px] text-purple-400 hover:text-purple-300 transition-colors font-bold"
-              >
-                <Plus className="w-3 h-3" />
-                SCAN IA
-              </button>
-            </div>
-          </div>
-
-          <div className="px-3 py-2 border-b border-white/5 shrink-0">
-            <input
-              type="text"
-              placeholder="Search Fixtures…"
-              value={librarySearch}
-              onChange={e => setLibrarySearch(e.target.value)}
-              className="w-full bg-black/40 border border-white/10 rounded px-2 py-1.5 text-[10px] text-white placeholder:text-slate-600 focus:outline-none focus:border-cyan-500/40 font-sans"
-            />
-          </div>
-
-          <div className="flex-1 overflow-y-auto">
-            {filteredLibrary.length === 0 ? (
-              <p className="text-slate-600 text-[10px] text-center py-4 font-sans px-3">
-                {libraryFixtures.length === 0
-                  ? 'Aucune fixture. Cliquez SCAN IA →'
-                  : 'Aucun résultat.'}
-              </p>
-            ) : (
-              filteredLibrary.map(f => (
-                <div
-                  key={f.id}
-                  className="flex items-center gap-2 px-3 py-2 hover:bg-white/5 transition-colors border-b border-white/[0.03] cursor-pointer group"
-                >
-                  <div className="w-1.5 h-1.5 rounded-full bg-green-500 shrink-0" />
-                  <div className="flex-1 min-w-0">
-                    <p className="text-white text-[10px] font-semibold truncate font-sans leading-tight">
-                      {f.name}
-                    </p>
-                    <p className="text-slate-600 text-[9px]">
-                      {f.manufacturer ?? 'Generic'} · {f.total_channels}ch · @{f.start_address}
-                    </p>
-                  </div>
-                </div>
-              ))
             )}
           </div>
-        </div>
+        </MyFixturesView>
       </div>
+      </div>
+
+      {/* ── Barre du bas : projecteur sélectionné (même principe que la barre CONTROLES de Programmer) ── */}
+      {(() => {
+        const sel = patchedFixtures.find((f) => f.nodeId === selectedFixtureId);
+        const card = patchCards.find((c) => c.nodeId === selectedFixtureId);
+        let barFixture: BarFixture | null = null;
+        let testFixture: ReturnType<typeof normalizeFixtureRecord> | null = null;
+        if (sel && card) {
+          const chDefs = channelDefsFor(sel.nodeId);
+          const status = card.conflict
+            ? { label: 'Conflit', cls: 'bg-red-500/15 text-red-300' }
+            : card.verified
+              ? { label: 'Prêt', cls: 'bg-emerald-500/15 text-emerald-300' }
+              : { label: 'À vérifier', cls: 'bg-amber-500/15 text-amber-300' };
+          barFixture = {
+            nodeId: sel.nodeId,
+            name: sel.name,
+            universe: sel.universe,
+            startAddress: sel.startAddress,
+            totalChannels: sel.totalChannels,
+            statusLabel: status.label,
+            statusClass: status.cls,
+            channelsText: chDefs.map((c) => `${c.channel} ${c.name}`).join(' · '),
+            groupNames: fixtureGroups.filter((g) => sel.fixtureId !== undefined && g.fixtureIds.includes(sel.fixtureId)).map((g) => g.name),
+          };
+          const record = libraryFixtures.find((lf) => sel.fixtureId !== undefined && lf.id === sel.fixtureId);
+          // Le widget de test doit piloter le VRAI numéro du patch (pas celui de la fiche enregistrée).
+          testFixture = normalizeFixtureRecord({
+            ...(record ?? {}),
+            id: sel.fixtureId ?? 9999,
+            fixtureId: sel.fixtureId,
+            nodeId: sel.nodeId,
+            name: sel.name,
+            universe: sel.universe,
+            startAddress: sel.startAddress,
+            start_address: sel.startAddress,
+            channels: chDefs,
+          });
+        }
+        return (
+          <SelectedFixtureBar
+            fixture={barFixture}
+            testFixture={testFixture}
+            groups={dmxGroups.map((g) => ({ id: g.id, name: g.name }))}
+            open={projectorBarOpen}
+            onToggle={() => setProjectorBarOpen((o) => !o)}
+            onUniverse={(universe) => { if (sel) updateNodeData(sel.nodeId, { universe }); }}
+            onAddress={(address) => {
+              if (!sel) return;
+              const maxAddress = Math.max(1, 512 - sel.totalChannels + 1);
+              updateNodeData(sel.nodeId, { startAddress: Math.max(1, Math.min(maxAddress, address)) });
+            }}
+            onFreeAddress={() => { if (sel) moveToFreeAddress(sel, 'refaite'); }}
+            onLocate={() => { if (sel) locateFixture(sel.nodeId, true); }}
+            onUnlight={() => { if (sel) unlightFixture(sel.nodeId); }}
+            onDuplicate={() => { if (sel) duplicateFixture(sel); }}
+            onRemove={() => { if (sel) removeFromPatch(sel); }}
+            onGroup={(groupId) => {
+              if (sel && sel.fixtureId !== undefined) setGroupMembership([sel.fixtureId], groupId);
+            }}
+          />
+        );
+      })()}
       </div>
       )}
       {showProfileBuilder && (
@@ -2426,369 +2186,6 @@ export default function PatchPanel() {
           }}
         />
       )}
-    </div>
-  );
-}
-
-// ─── PlanDeFeuCanvas: 2D Spatial Placement & Alignment ───────────
-interface PlanDeFeuCanvasProps {
-  fixtures: PatchedFixture[];
-  nodes: any[];
-  onNodesChange: any;
-}
-
-function PlanDeFeuCanvas({
-  fixtures,
-  nodes,
-  onNodesChange,
-}: PlanDeFeuCanvasProps) {
-  const {
-    selectedFixtureId,
-    setSelectedFixtureId,
-    selectedFixtureIds,
-    setSelectedFixtureIds,
-    setIsBottomPanelVisible
-  } = useStore();
-
-  const containerRef = React.useRef<HTMLDivElement>(null);
-  const [draggingId, setDraggingId] = React.useState<string | null>(null);
-  const [dragStart, setDragStart] = React.useState({ x: 0, y: 0 });
-  const [nodeStartPos, setNodeStartPos] = React.useState({ x: 0, y: 0 });
-
-  const toggleSelect = (id: string, e: React.MouseEvent) => {
-    e.stopPropagation();
-    setIsBottomPanelVisible(true);
-    if (e.shiftKey || e.ctrlKey || e.metaKey) {
-      if (selectedFixtureIds.includes(id)) {
-        const next = selectedFixtureIds.filter(x => x !== id);
-        setSelectedFixtureIds(next);
-        if (selectedFixtureId === id) {
-          setSelectedFixtureId(next[0] || null);
-        }
-      } else {
-        const next = [...selectedFixtureIds, id];
-        setSelectedFixtureIds(next);
-        setSelectedFixtureId(id);
-      }
-    } else {
-      setSelectedFixtureId(id);
-      setSelectedFixtureIds([id]);
-    }
-  };
-
-  const selectAll = () => {
-    const allIds = fixtures.map(f => f.nodeId);
-    setSelectedFixtureIds(allIds);
-    if (allIds.length > 0 && !allIds.includes(selectedFixtureId || "")) {
-      setSelectedFixtureId(allIds[0]);
-    }
-  };
-
-  const deselectAll = () => {
-    setSelectedFixtureIds([]);
-    setSelectedFixtureId(null);
-  };
-
-  const handleMouseDown = (nodeId: string, e: React.MouseEvent) => {
-    e.stopPropagation();
-    e.preventDefault();
-    const node = nodes.find(n => n.id === nodeId);
-    if (!node) return;
-
-    setDraggingId(nodeId);
-    setDragStart({ x: e.clientX, y: e.clientY });
-    setNodeStartPos({ x: node.position.x, y: node.position.y });
-  };
-
-  const handleMouseMove = (e: React.MouseEvent) => {
-    if (!draggingId) return;
-    const dx = e.clientX - dragStart.x;
-    const dy = e.clientY - dragStart.y;
-    
-    onNodesChange([
-      {
-        id: draggingId,
-        type: 'position',
-        position: {
-          x: Math.round((nodeStartPos.x + dx) / 10) * 10,
-          y: Math.round((nodeStartPos.y + dy) / 10) * 10
-        }
-      }
-    ]);
-  };
-
-  const handleMouseUp = () => {
-    setDraggingId(null);
-  };
-
-  // ── Auto adresse : aperçu, puis application annulable (Ctrl+Z) ──
-  const [autoAddressOpen, setAutoAddressOpen] = useState(false);
-  const autoAddressItems: AutoAddressItem[] = nodes
-    .filter(n => n.type === 'fixtureNode' || n.type === 'dmxOutput' || n.type === 'artnetOut')
-    .map(n => ({
-      nodeId: n.id,
-      label: String(n.data.fixtureName ?? n.data.label ?? n.type),
-      universe: Number(n.data.universe ?? 1),
-      address: Number(n.data.startAddress ?? n.data.channel ?? 1),
-      totalChannels: Number(n.data.totalChannels ?? 1),
-      x: n.position.x,
-      y: n.position.y,
-    }));
-
-  const applyAutoAddress = (result: AutoAddressResult) => {
-    const { updateNodeData } = useStore.getState();
-    const writeAddresses = (rows: Array<{ nodeId: string; universe: number; address: number }>) => {
-      rows.forEach(row => updateNodeData(row.nodeId, { universe: row.universe, startAddress: row.address, channel: row.address }));
-    };
-    const before = result.changes.map(change => (
-      { nodeId: change.nodeId, universe: change.fromUniverse, address: change.fromAddress }
-    ));
-    const after = result.changes.map(change => ({ nodeId: change.nodeId, universe: change.universe, address: change.address }));
-    writeAddresses(after);
-    pushHistory({
-      label: 'Auto adresse',
-      undo: () => writeAddresses(before),
-      redo: () => writeAddresses(after),
-    });
-    setAutoAddressOpen(false);
-  };
-
-  const alignHorizontally = () => {
-    if (selectedFixtureIds.length < 2) return;
-    const selectedNodes = nodes.filter(n => selectedFixtureIds.includes(n.id));
-    const avgY = selectedNodes.reduce((sum, n) => sum + n.position.y, 0) / selectedNodes.length;
-
-    onNodesChange(
-      selectedNodes.map(n => ({
-        id: n.id,
-        type: 'position',
-        position: { x: n.position.x, y: Math.round(avgY) }
-      }))
-    );
-  };
-
-  const alignVertically = () => {
-    if (selectedFixtureIds.length < 2) return;
-    const selectedNodes = nodes.filter(n => selectedFixtureIds.includes(n.id));
-    const avgX = selectedNodes.reduce((sum, n) => sum + n.position.x, 0) / selectedNodes.length;
-
-    onNodesChange(
-      selectedNodes.map(n => ({
-        id: n.id,
-        type: 'position',
-        position: { x: Math.round(avgX), y: n.position.y }
-      }))
-    );
-  };
-
-  const distributeHorizontally = () => {
-    if (selectedFixtureIds.length < 3) return;
-    const selectedNodes = [...nodes.filter(n => selectedFixtureIds.includes(n.id))].sort(
-      (a, b) => a.position.x - b.position.x
-    );
-    const minX = selectedNodes[0].position.x;
-    const maxX = selectedNodes[selectedNodes.length - 1].position.x;
-    const step = (maxX - minX) / (selectedNodes.length - 1);
-
-    onNodesChange(
-      selectedNodes.map((n, idx) => ({
-        id: n.id,
-        type: 'position',
-        position: { x: Math.round(minX + idx * step), y: n.position.y }
-      }))
-    );
-  };
-
-  const distributeVertically = () => {
-    if (selectedFixtureIds.length < 3) return;
-    const selectedNodes = [...nodes.filter(n => selectedFixtureIds.includes(n.id))].sort(
-      (a, b) => a.position.y - b.position.y
-    );
-    const minY = selectedNodes[0].position.y;
-    const maxY = selectedNodes[selectedNodes.length - 1].position.y;
-    const step = (maxY - minY) / (selectedNodes.length - 1);
-
-    onNodesChange(
-      selectedNodes.map((n, idx) => ({
-        id: n.id,
-        type: 'position',
-        position: { x: n.position.x, y: Math.round(minY + idx * step) }
-      }))
-    );
-  };
-
-  const autoPositionGrid = () => {
-    const targetIds = selectedFixtureIds.length > 0 ? selectedFixtureIds : fixtures.map(f => f.nodeId);
-    if (targetIds.length === 0) return;
-
-    const selectedNodes = nodes.filter(n => targetIds.includes(n.id));
-    const startX = 100;
-    const startY = 100;
-    const spacingX = 140;
-    const spacingY = 120;
-    const cols = 3;
-
-    onNodesChange(
-      selectedNodes.map((n, idx) => {
-        const row = Math.floor(idx / cols);
-        const col = idx % cols;
-        return {
-          id: n.id,
-          type: 'position',
-          position: {
-            x: startX + col * spacingX,
-            y: startY + row * spacingY
-          }
-        };
-      })
-    );
-  };
-
-  return (
-    <div 
-      ref={containerRef}
-      onMouseMove={handleMouseMove}
-      onMouseUp={handleMouseUp}
-      onMouseLeave={handleMouseUp}
-      className="flex-1 flex flex-col overflow-hidden bg-[#080a0e] select-none"
-    >
-      <AutoAddressDialog
-        open={autoAddressOpen}
-        items={autoAddressItems}
-        onClose={() => setAutoAddressOpen(false)}
-        onApply={applyAutoAddress}
-      />
-
-      {/* Plan de feu toolbar */}
-      <div className="px-4 py-2 bg-[#0c0f14] border-b border-white/5 flex flex-wrap gap-2 items-center justify-between shrink-0 font-sans">
-        <div className="flex gap-1">
-          <button
-            onClick={alignHorizontally}
-            disabled={selectedFixtureIds.length < 2}
-            className="px-2.5 py-1 bg-white/5 border border-white/10 rounded-lg text-[9px] text-slate-300 hover:text-white disabled:opacity-30 disabled:cursor-not-allowed hover:bg-white/10"
-          >
-            Aligner H
-          </button>
-          <button
-            onClick={alignVertically}
-            disabled={selectedFixtureIds.length < 2}
-            className="px-2.5 py-1 bg-white/5 border border-white/10 rounded-lg text-[9px] text-slate-300 hover:text-white disabled:opacity-30 disabled:cursor-not-allowed hover:bg-white/10"
-          >
-            Aligner V
-          </button>
-          <button
-            onClick={distributeHorizontally}
-            disabled={selectedFixtureIds.length < 3}
-            className="px-2.5 py-1 bg-white/5 border border-white/10 rounded-lg text-[9px] text-slate-300 hover:text-white disabled:opacity-30 disabled:cursor-not-allowed hover:bg-white/10"
-          >
-            Répartir H
-          </button>
-          <button
-            onClick={distributeVertically}
-            disabled={selectedFixtureIds.length < 3}
-            className="px-2.5 py-1 bg-white/5 border border-white/10 rounded-lg text-[9px] text-slate-300 hover:text-white disabled:opacity-30 disabled:cursor-not-allowed hover:bg-white/10"
-          >
-            Répartir V
-          </button>
-        </div>
-
-        <div className="flex gap-1">
-          <button
-            onClick={() => setAutoAddressOpen(true)}
-            disabled={autoAddressItems.length === 0}
-            title="Réattribuer les adresses DMX avec aperçu"
-            className="px-2 py-1 bg-cyan-500/10 border border-cyan-500/20 hover:bg-cyan-500/20 text-cyan-200 rounded-lg text-[9px] disabled:opacity-30 disabled:cursor-not-allowed"
-          >
-            Auto adresse
-          </button>
-          <button
-            onClick={selectAll}
-            className="px-2 py-1 bg-white/5 hover:bg-white/10 text-slate-400 hover:text-white rounded-lg text-[9px]"
-          >
-            Tout sél.
-          </button>
-          <button
-            onClick={deselectAll}
-            className="px-2 py-1 bg-white/5 hover:bg-white/10 text-slate-400 hover:text-white rounded-lg text-[9px]"
-          >
-            Désél.
-          </button>
-          <button
-            onClick={autoPositionGrid}
-            className="px-2 py-1 bg-cyan-500/10 hover:bg-cyan-500/20 text-cyan-400 border border-cyan-500/20 rounded-lg text-[9px] font-bold"
-          >
-            Positions auto
-          </button>
-        </div>
-      </div>
-
-      {/* Grid workspace */}
-      <div 
-        className="flex-1 relative overflow-hidden bg-black/40"
-        style={{
-          backgroundImage: "radial-gradient(rgba(255,255,255,0.03) 1px, transparent 1px)",
-          backgroundSize: "20px 20px"
-        }}
-      >
-        {/* Labels CONTRE / FACE */}
-        <div className="absolute top-4 left-1/2 -translate-x-1/2 text-[9px] font-black text-slate-600 uppercase tracking-[0.25em]">
-          Contre / Haut
-        </div>
-        <div className="absolute bottom-4 left-1/2 -translate-x-1/2 text-[9px] font-black text-slate-600 uppercase tracking-[0.25em]">
-          Face / Bas
-        </div>
-
-        {/* Fixtures Nodes mapping */}
-        {fixtures.map((f) => {
-          const node = nodes.find(n => n.id === f.nodeId);
-          if (!node) return null;
-
-          const isSelected = selectedFixtureIds.includes(f.nodeId);
-          const x = node.position.x;
-          const y = node.position.y;
-
-          return (
-            <div
-              key={f.nodeId}
-              onMouseDown={(e) => handleMouseDown(f.nodeId, e)}
-              onClick={(e) => toggleSelect(f.nodeId, e)}
-              style={{
-                position: "absolute",
-                left: `${x}px`,
-                top: `${y}px`,
-                transform: "translate(-50%, -50%)",
-                cursor: draggingId === f.nodeId ? "grabbing" : "grab"
-              }}
-              className={`w-28 bg-[#111318]/90 border rounded-2xl p-2 text-center transition-all ${
-                isSelected
-                  ? "border-cyan-500 shadow-[0_0_15px_rgba(6,182,212,0.25)] bg-cyan-950/20"
-                  : "border-white/5 hover:border-white/10"
-              }`}
-            >
-              {/* Bulb/Fixture icon representation */}
-              <div className="w-8 h-8 rounded-full bg-slate-800/80 border border-white/5 flex items-center justify-center mx-auto mb-1">
-                <div 
-                  className="w-3.5 h-3.5 rounded-full shadow-[0_0_8px_currentColor]"
-                  style={{ color: f.color }}
-                />
-              </div>
-
-              <p className="text-[9px] font-bold text-white truncate leading-tight font-sans">
-                {f.name}
-              </p>
-              <p className="text-[8px] font-mono text-slate-500 mt-0.5">
-                U{f.universe} CH{f.startAddress}
-              </p>
-            </div>
-          );
-        })}
-
-        {fixtures.length === 0 && (
-          <div className="absolute inset-0 flex items-center justify-center text-slate-600 text-[10px] font-sans">
-            Aucune fixture à afficher. Patchez d'abord des projecteurs.
-          </div>
-        )}
-      </div>
     </div>
   );
 }

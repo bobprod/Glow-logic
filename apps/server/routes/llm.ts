@@ -1,6 +1,8 @@
 // Routes LLM : proxy de chat et génération média.
 // Extraites de index.ts sans changement de comportement : mêmes chemins,
 // montées au même endroit de la chaîne (donc toujours derrière requireAuth).
+import { llmAuthHeaders } from "../services/llmHeaders";
+import { listProviderModels } from "../services/llmModels";
 import { Router } from "express";
 import { getSetting } from "../services/database";
 import { addSupportLog } from "../services/supportLog";
@@ -147,10 +149,7 @@ llmRouter.post("/api/llm/chat", async (req, res) => {
 
     response = await fetch(targetUrl, {
       method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        Authorization: `Bearer ${apiKey}`,
-      },
+      headers: llmAuthHeaders(apiKey, targetUrl),
       body: JSON.stringify(requestBody),
     });
 
@@ -189,5 +188,22 @@ llmRouter.post("/api/llm/generate-media", (req, res) => {
   } catch (err: any) {
     addSupportLog("MEDIA_AI", `Media generation failed: ${err.message}`, "warning");
     res.status(400).json({ error: "Generation media impossible", details: err.message });
+  }
+});
+
+// ── Liste des modèles d'un fournisseur (chargée depuis le fournisseur, cache 1h)
+llmRouter.get("/api/llm/models", async (req, res) => {
+  const provider = String(req.query.provider || "opencode");
+  const force = req.query.refresh === "1";
+  const apiKey = getSetting(`${provider}_key`);
+  const chatUrl = getSetting(`${provider}_baseURL`);
+  if (!apiKey) return res.status(400).json({ error: `Clé API ${provider} non configurée` });
+  if (!chatUrl) return res.status(400).json({ error: `Adresse ${provider} non configurée` });
+  try {
+    const result = await listProviderModels(provider, apiKey, chatUrl, force);
+    return res.json({ provider, ...result });
+  } catch (err) {
+    addSupportLog("LLM", "Liste des modèles indisponible", "warning", { provider, error: String(err) });
+    return res.status(502).json({ error: "Liste des modèles indisponible", detail: String(err) });
   }
 });

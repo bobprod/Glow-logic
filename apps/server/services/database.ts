@@ -62,6 +62,7 @@ db.exec(`
     role TEXT,
     color TEXT NOT NULL DEFAULT '#06b6d4',
     fixture_ids TEXT NOT NULL DEFAULT '[]',
+    slot TEXT,
     created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
     updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
   );
@@ -96,8 +97,16 @@ for (const sql of [
   `ALTER TABLE fixtures ADD COLUMN grid_position TEXT`,
   `ALTER TABLE fixtures ADD COLUMN modes TEXT`,
   `ALTER TABLE fixtures ADD COLUMN category TEXT`,
+  `ALTER TABLE fixture_groups ADD COLUMN slot TEXT`,
 ]) {
   try { db.exec(sql); } catch { /* colonne deja presente */ }
+}
+
+// Index unique sur la lettre de groupe (A-H). Les NULL sont autorises (anciennes lignes avant attribution).
+try {
+  db.exec(`CREATE UNIQUE INDEX IF NOT EXISTS idx_fixture_groups_slot ON fixture_groups(slot)`);
+} catch (err) {
+  console.error("[fixture-groups] index unique sur slot impossible :", err);
 }
 
 export interface ProjectListing {
@@ -436,8 +445,99 @@ export interface FixtureGroupRow {
   role: string | null;
   color: string;
   fixtureIds: number[];
+  slot: string | null;
   created_at: string;
   updated_at: string;
+}
+
+// Lettres de groupe (A-H) : limite voulue de 8 groupes.
+export const FIXTURE_GROUP_SLOTS = ["A", "B", "C", "D", "E", "F", "G", "H"] as const;
+
+export class FixtureGroupLimitError extends Error {
+  constructor() {
+    super("8 groupes maximum : supprimez un groupe avant d'en créer un nouveau");
+    this.name = "FixtureGroupLimitError";
+  }
+}
+
+export class InvalidFixtureIdsError extends Error {
+  constructor(public invalid: unknown[], public duplicates: number[]) {
+    super("fixtureIds doit contenir uniquement des entiers positifs, sans doublon");
+    this.name = "InvalidFixtureIdsError";
+  }
+}
+
+// Un identifiant de projecteur = entier positif (nombre, ou chaine de chiffres).
+function parseFixtureIdInput(value: unknown): number | null {
+  if (typeof value === "number") {
+    return Number.isSafeInteger(value) && value > 0 ? value : null;
+  }
+  if (typeof value === "string" && /^[1-9]\d*$/.test(value.trim())) {
+    const n = Number(value.trim());
+    return Number.isSafeInteger(n) ? n : null;
+  }
+  return null;
+}
+
+// Valide la liste sans rien supprimer en silence : toute valeur refusee ou doublon leve une erreur.
+export function validateFixtureIds(values: unknown[]): number[] {
+  const ids: number[] = [];
+  const invalid: unknown[] = [];
+  const duplicates: number[] = [];
+  const seen = new Set<number>();
+  for (const value of values) {
+    const id = parseFixtureIdInput(value);
+    if (id === null) {
+      invalid.push(value);
+    } else if (seen.has(id)) {
+      duplicates.push(id);
+    } else {
+      seen.add(id);
+      ids.push(id);
+    }
+  }
+  if (invalid.length > 0 || duplicates.length > 0) {
+    throw new InvalidFixtureIdsError(invalid, duplicates);
+  }
+  return ids;
+}
+
+function nextFreeFixtureGroupSlot(): string | null {
+  const used = new Set(
+    (db.prepare("SELECT slot FROM fixture_groups WHERE slot IS NOT NULL").all() as { slot: string }[]).map((r) => r.slot),
+  );
+  return FIXTURE_GROUP_SLOTS.find((slot) => !used.has(slot)) ?? null;
+}
+
+// Attribue une lettre au groupe s'il n'en a pas. Leve FixtureGroupLimitError si les 8 sont prises.
+function ensureFixtureGroupSlot(groupId: number): void {
+  const row = db.prepare("SELECT slot FROM fixture_groups WHERE id = ?").get(groupId) as { slot: string | null } | undefined;
+  if (!row || row.slot) return;
+  const slot = nextFreeFixtureGroupSlot();
+  if (!slot) throw new FixtureGroupLimitError();
+  db.prepare("UPDATE fixture_groups SET slot = ? WHERE id = ?").run(slot, groupId);
+}
+
+// Retire les projecteurs de tous les autres groupes (un projecteur = un seul groupe).
+function removeFixturesFromOtherGroups(groupId: number, ids: number[]): void {
+  const taken = new Set(ids);
+  const rows = db.prepare("SELECT id, fixture_ids FROM fixture_groups WHERE id != ?").all(groupId) as { id: number; fixture_ids: string }[];
+  const update = db.prepare("UPDATE fixture_groups SET fixture_ids = ? WHERE id = ?");
+  for (const row of rows) {
+    let list: unknown[];
+    try {
+      const parsed = JSON.parse(row.fixture_ids);
+      list = Array.isArray(parsed) ? parsed : [];
+    } catch {
+      continue;
+    }
+    // Les valeurs non numeriques sont conservees telles quelles (pas de perte de donnees).
+    const kept = list.filter((value) => {
+      const id = parseFixtureIdInput(value);
+      return id === null || !taken.has(id);
+    });
+    if (kept.length !== list.length) update.run(JSON.stringify(kept), row.id);
+  }
 }
 
 function parseFixtureIds(raw: string): number[] {
@@ -458,31 +558,111 @@ function mapFixtureGroup(row: any): FixtureGroupRow {
     role: row.role,
     color: row.color,
     fixtureIds: parseFixtureIds(row.fixture_ids),
+    slot: row.slot ?? null,
     created_at: row.created_at,
     updated_at: row.updated_at,
   };
 }
 
+// Enregistre un groupe. Transaction : le groupe, sa lettre et l'exclusivite des projecteurs.
+// Leve InvalidFixtureIdsError (identifiants refuses) ou FixtureGroupLimitError (8 groupes max).
 export const saveFixtureGroup = (
   name: string,
-  fixtureIds: number[],
+  fixtureIds: unknown[],
   role?: string | null,
   color = "#06b6d4",
   id?: number,
 ): number => {
-  const jsonFixtureIds = JSON.stringify(fixtureIds.map((fixtureId) => Number(fixtureId)));
-  if (id) {
-    db.prepare(
-      "UPDATE fixture_groups SET name=?, role=?, color=?, fixture_ids=?, updated_at=CURRENT_TIMESTAMP WHERE id=?",
-    ).run(name, role ?? null, color, jsonFixtureIds, id);
-    return id;
+  const ids = validateFixtureIds(fixtureIds);
+  const save = db.transaction((): number => {
+    let groupId: number;
+    if (id) {
+      db.prepare(
+        "UPDATE fixture_groups SET name=?, role=?, color=?, fixture_ids=?, updated_at=CURRENT_TIMESTAMP WHERE id=?",
+      ).run(name, role ?? null, color, JSON.stringify(ids), id);
+      groupId = id;
+    } else {
+      const result = db.prepare(
+        "INSERT INTO fixture_groups (name, role, color, fixture_ids) VALUES (?, ?, ?, ?)",
+      ).run(name, role ?? null, color, JSON.stringify(ids));
+      groupId = Number(result.lastInsertRowid);
+    }
+    ensureFixtureGroupSlot(groupId);
+    if (ids.length > 0) removeFixturesFromOtherGroups(groupId, ids);
+    return groupId;
+  });
+  return save();
+};
+
+// Migrations de demarrage (idempotentes) :
+// 1. un projecteur present dans plusieurs groupes reste dans le groupe le plus recent (updated_at, puis id) ;
+// 2. les groupes sans lettre recoivent la premiere lettre libre, par ordre de creation.
+export const runFixtureGroupMigrations = (): void => {
+  const rows = db.prepare(
+    "SELECT id, name, fixture_ids, updated_at FROM fixture_groups",
+  ).all() as { id: number; name: string; fixture_ids: string; updated_at: string | null }[];
+
+  const parsed = rows.map((row) => {
+    let list: unknown[] = [];
+    try {
+      const value = JSON.parse(row.fixture_ids);
+      list = Array.isArray(value) ? value : [];
+    } catch {
+      list = [];
+    }
+    return { ...row, list };
+  });
+
+  // Groupe le plus recent en premier.
+  const newestFirst = [...parsed].sort((a, b) => {
+    const ua = a.updated_at ?? "";
+    const ub = b.updated_at ?? "";
+    if (ua !== ub) return ua < ub ? 1 : -1;
+    return b.id - a.id;
+  });
+
+  const owner = new Map<number, { groupId: number; groupName: string }>();
+  for (const group of newestFirst) {
+    for (const value of group.list) {
+      const id = parseFixtureIdInput(value);
+      if (id !== null && !owner.has(id)) owner.set(id, { groupId: group.id, groupName: group.name });
+    }
   }
 
-  const result = db.prepare(
-    "INSERT INTO fixture_groups (name, role, color, fixture_ids) VALUES (?, ?, ?, ?)",
-  ).run(name, role ?? null, color, jsonFixtureIds);
-  return Number(result.lastInsertRowid);
+  const update = db.prepare("UPDATE fixture_groups SET fixture_ids = ? WHERE id = ?");
+  db.transaction(() => {
+    for (const group of parsed) {
+      const kept = group.list.filter((value) => {
+        const id = parseFixtureIdInput(value);
+        if (id === null) return true;
+        const winner = owner.get(id);
+        if (winner && winner.groupId !== group.id) {
+          console.warn(
+            `[fixture-groups] projecteur ${id} present dans plusieurs groupes : retire de "${group.name}", conserve dans "${winner.groupName}" (groupe le plus recent)`,
+          );
+          return false;
+        }
+        return true;
+      });
+      if (kept.length !== group.list.length) update.run(JSON.stringify(kept), group.id);
+    }
+  })();
+
+  const unslotted = db.prepare(
+    "SELECT id, name FROM fixture_groups WHERE slot IS NULL ORDER BY created_at ASC, id ASC",
+  ).all() as { id: number; name: string }[];
+  for (const group of unslotted) {
+    const slot = nextFreeFixtureGroupSlot();
+    if (!slot) {
+      console.warn(`[fixture-groups] plus de lettre libre (A-H) : le groupe "${group.name}" reste sans lettre`);
+      continue;
+    }
+    db.prepare("UPDATE fixture_groups SET slot = ? WHERE id = ?").run(slot, group.id);
+    console.log(`[fixture-groups] groupe "${group.name}" recoit la lettre ${slot}`);
+  }
 };
+
+runFixtureGroupMigrations();
 
 export const getFixtureGroups = (): FixtureGroupRow[] => {
   const rows = db.prepare("SELECT * FROM fixture_groups ORDER BY name ASC").all() as any[];

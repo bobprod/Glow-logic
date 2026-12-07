@@ -26,6 +26,7 @@ import {
   type View,
 } from "../../lib/stagePlanTools";
 import { redoHistory, runGrouped, undoHistory } from "../../store/history";
+import { fixtureDbId, getGroupForFixture, resolveFixtureClick } from "../../lib/groupSelectors";
 import FixtureQuickStrip from "./FixtureQuickStrip";
 import PadSurfacePanel from "./PadSurfacePanel";
 import LiveFixtureLight from "./LiveFixtureLight";
@@ -53,9 +54,10 @@ function defaultPositionForFixture(fixture: PatchedFixture, index: number, total
   });
 }
 
+// Groupe du projecteur, par id DB uniquement (jamais nodeId : clés hétérogènes = pastille instable).
 function resolveGroupForFixture(fixture: PatchedFixture, groups: DmxGroup[]) {
-  const ids = new Set([String(fixture.id), String(fixture.nodeId)]);
-  return groups.find((group) => group.fixtureIds.some((id) => ids.has(String(id))));
+  const dbId = fixtureDbId(fixture);
+  return dbId === null ? undefined : getGroupForFixture(groups, dbId);
 }
 
 export interface StagePlanProps {
@@ -576,7 +578,8 @@ export default function StagePlan({ capabilities = "perform", forcedEditMode, sh
                 type="button"
                 onClick={(event) => {
                   event.stopPropagation();
-                  if (group) selectGroup(group);
+                  const click = resolveFixtureClick(fixture, sortedGroups);
+                  if (click.target === "group" && click.group) selectGroup(click.group);
                   else selectFixture(fixture, event);
                 }}
                 className={`max-w-[86px] truncate rounded-md border px-1.5 py-0.5 text-[9px] font-bold ${

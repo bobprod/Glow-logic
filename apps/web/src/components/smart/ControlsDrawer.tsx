@@ -37,13 +37,18 @@ function plural(label: string, count: number) {
   return count > 1 ? `${count} ${label}s` : `${count} ${label}`;
 }
 
-export default function ControlsDrawer() {
-  const fixtures = useStore((s) => s.fixtures);
+// Sans propriétés : pilote la sélection du store (étape Programmer).
+// Avec `fixtures` + `selectedIds` : pilote ces projecteurs précis, avec leur vraie adresse du patch (écran Patch).
+export default function ControlsDrawer({ fixtures: fixturesProp, selectedIds: forcedIds }: { fixtures?: PatchedFixture[]; selectedIds?: string[] } = {}) {
+  const storeFixtures = useStore((s) => s.fixtures);
+  const fixtures = fixturesProp ?? storeFixtures;
+  const forced = Boolean(fixturesProp);
   const fetchFixtures = useStore((s) => s.fetchFixtures);
   const selectedFixtureId = useStore((s) => s.selectedFixtureId);
   const selectedFixtureIds = useStore((s) => s.selectedFixtureIds);
   const selectFixture = useStore((s) => s.selectFixture);
   const toggleFixtureSelection = useStore((s) => s.toggleFixtureSelection);
+  const selectedStageGroup = useStore((s) => s.selectedStageGroup);
 
   const [familyId, setFamilyId] = useState<FixtureCategoryId | null>(null);
   const [moduleId, setModuleId] = useState<ControlModuleId | null>(null);
@@ -52,13 +57,15 @@ export default function ControlsDrawer() {
   const [, setTick] = useState(0);
 
   useEffect(() => {
-    void fetchFixtures();
-  }, [fetchFixtures]);
+    if (!forced) void fetchFixtures();
+  }, [fetchFixtures, forced]);
 
   // Sélection par défaut : le premier projecteur (même comportement que l'ancien tiroir).
+  // Un groupe sélectionné sur le plan garde la main : sinon cet effet efface le groupe aussitôt.
   useEffect(() => {
+    if (forced || selectedStageGroup) return;
     if (!selectedFixtureId && selectedFixtureIds.length === 0 && fixtures[0]?.nodeId) selectFixture(fixtures[0].nodeId);
-  }, [fixtures, selectedFixtureId, selectedFixtureIds.length, selectFixture]);
+  }, [fixtures, forced, selectedFixtureId, selectedFixtureIds.length, selectFixture, selectedStageGroup]);
 
   // Relit les valeurs DMX 5 fois par seconde : les curseurs suivent les autres sources (MIDI, scènes).
   useEffect(() => {
@@ -66,7 +73,7 @@ export default function ControlsDrawer() {
     return () => clearInterval(timer);
   }, []);
 
-  const ids = selectedFixtureIds.length > 0 ? selectedFixtureIds : selectedFixtureId ? [selectedFixtureId] : [];
+  const ids = forcedIds ?? (selectedFixtureIds.length > 0 ? selectedFixtureIds : selectedFixtureId ? [selectedFixtureId] : []);
   const selection = useMemo(
     () => fixtures.filter((fixture) => fixture.nodeId && ids.includes(fixture.nodeId)),
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -153,16 +160,18 @@ export default function ControlsDrawer() {
     <div className="flex h-full min-h-0 flex-col bg-[#090b0e] text-slate-300">
       {/* Bande de commandes : toujours visible */}
       <div className="relative flex shrink-0 flex-wrap items-center gap-2 border-b border-white/5 px-3 py-2">
-        <div className="relative">
+        {/* En mode imposé (écran Patch), le nom est déjà dans l'en-tête de la barre : pas de sélecteur en double. */}
+        <div className={forced ? "hidden" : "relative"}>
           <button
             type="button"
             onClick={() => setPickerOpen((open) => !open)}
+            disabled={forced}
             aria-expanded={pickerOpen}
             className="flex max-w-[190px] items-center gap-1.5 rounded-lg border border-white/10 bg-black/30 px-2.5 py-1.5 text-xs font-bold text-slate-200 hover:bg-white/5"
             title="Choisir un projecteur (Ctrl ou Maj : en ajouter)"
           >
             <span className="truncate">{selectorLabel}</span>
-            <ChevronDown className="h-3.5 w-3.5 shrink-0" />
+            {!forced && <ChevronDown className="h-3.5 w-3.5 shrink-0" />}
           </button>
           {pickerOpen && (
             <div className="absolute left-0 top-9 z-40 max-h-36 w-56 overflow-y-auto rounded-lg border border-white/10 bg-[#12141A] p-1 shadow-2xl">

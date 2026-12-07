@@ -35,14 +35,14 @@ const ITEM_BASE =
 // et les actions secondaires (Sauvegarder, Bibliothèque, Aide, Guide, Support).
 export default function ToolsMenu({
   goSmartView,
-  goDesignPatch,
+  openLibrary,
   onOpenHelp,
   onOpenSupport,
   onOpenSettings,
   onOpenProject,
 }: {
   goSmartView: () => void;
-  goDesignPatch: () => void;
+  openLibrary: () => void;
   onOpenHelp: () => void;
   onOpenSupport: () => void;
   onOpenSettings: () => void;
@@ -199,7 +199,7 @@ export default function ToolsMenu({
             Sauvegarder
           </button>
           <button
-            onClick={() => { goDesignPatch(); setOpen(false); }}
+            onClick={() => { openLibrary(); setOpen(false); }}
             className={`${ITEM_BASE} hover:bg-purple-500/10 hover:text-purple-300`}
           >
             <BookOpen className="h-3.5 w-3.5" />

@@ -268,7 +268,7 @@ export function migratePadMidiMappings(mappings: unknown, pads: SmartPad[]): Rec
     return next;
 }
 
-function normalizeFixtureRecord(fixture: any): PatchedFixture {
+export function normalizeFixtureRecord(fixture: any): PatchedFixture {
     const id = Number(fixture.id || fixture.fixtureId || Date.now());
     const channels = Array.isArray(fixture.channels)
         ? fixture.channels.map((channel: any) => ({
@@ -302,6 +302,32 @@ function normalizeFixtureRecord(fixture: any): PatchedFixture {
         nodeType: fixture.nodeType || fixture.type,
         channels,
     };
+}
+
+/**
+ * Le patch (nœuds) est la référence pour l'univers et le numéro DMX : c'est ce que l'on règle dans la
+ * fenêtre Patch. Les fiches enregistrées en base peuvent garder un ancien numéro ; on les aligne ici
+ * pour que Programmer pilote le même numéro que le patch. Renvoie le même tableau si rien ne change.
+ */
+export function overlayPatchAddresses(fixtures: PatchedFixture[], nodes: any[] | undefined): PatchedFixture[] {
+    if (!Array.isArray(nodes) || nodes.length === 0) return fixtures;
+    const byFixtureId = new Map<number, { universe?: number; startAddress?: number }>();
+    for (const node of nodes) {
+        const data = node?.data;
+        if (!data || typeof data.fixtureId !== "number") continue;
+        byFixtureId.set(data.fixtureId, { universe: Number(data.universe) || undefined, startAddress: Number(data.startAddress) || undefined });
+    }
+    let changed = false;
+    const next = fixtures.map((fixture) => {
+        const patch = fixture.fixtureId !== undefined ? byFixtureId.get(fixture.fixtureId) : undefined;
+        if (!patch) return fixture;
+        const universe = patch.universe ?? fixture.universe;
+        const startAddress = patch.startAddress ?? fixture.startAddress;
+        if (universe === fixture.universe && startAddress === fixture.startAddress && startAddress === fixture.start_address) return fixture;
+        changed = true;
+        return { ...fixture, universe, startAddress, start_address: startAddress };
+    });
+    return changed ? next : fixtures;
 }
 
 function stageGridPositionsEqual(a: StageGridPosition, b: StageGridPosition) {
@@ -831,7 +857,8 @@ export const createSmartModeSlice: StateCreator<SmartModeSlice, [], [], SmartMod
             const response = await fetch(`${API_BASE}/api/fixtures`);
             if (response.ok) {
                 const data = await response.json();
-                set({ fixtures: Array.isArray(data) ? data.map(normalizeFixtureRecord) : [] });
+                const records = Array.isArray(data) ? data.map(normalizeFixtureRecord) : [];
+                set({ fixtures: overlayPatchAddresses(records, (get() as any).nodes) });
             }
             // Succès réseau (même si !ok) : le backend répond => reset du backoff.
             fixturesFailureStreak = 0;

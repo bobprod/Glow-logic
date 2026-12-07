@@ -1,3 +1,4 @@
+import { llmAuthHeaders } from "./llmHeaders";
 import type { DmxChannel, DmxChannelType } from "./ocr";
 
 export interface AiFixtureMode {
@@ -208,7 +209,7 @@ async function callOpenAIVision(ocrText: string, images: ImageInput[], apiKey: s
   }));
   const res = await fetchWithTimeout(url, {
     method: "POST",
-    headers: { "Content-Type": "application/json", Authorization: `Bearer ${apiKey}` },
+    headers: llmAuthHeaders(apiKey, url),
     body: JSON.stringify({
       model, max_tokens: 8192, temperature: 0.1,
       messages: [
@@ -242,7 +243,7 @@ Retourne UNIQUEMENT le JSON, sans aucun texte avant ou apres.`;
 
   const res = await fetchWithTimeout(url, {
     method: "POST",
-    headers: { "Content-Type": "application/json", Authorization: `Bearer ${apiKey}` },
+    headers: llmAuthHeaders(apiKey, url),
     body: JSON.stringify({
       model, max_tokens: 8192, temperature: 0.1,
       messages: [
