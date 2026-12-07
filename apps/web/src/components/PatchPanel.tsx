@@ -14,6 +14,7 @@ import MyFixturesView, { type FixtureCard } from './patch/MyFixturesView';
 import SelectedFixtureBar, { type BarFixture } from './patch/SelectedFixtureBar';
 import AddFixturesSheet from './patch/AddFixturesSheet';
 import { normalizeFixtureRecord, overlayPatchAddresses } from '../store/slices/smartModeSlice';
+import { missingFixtureNodes, orphanFixtureNodeIds, legacyPlaceholderNodeIds } from '../lib/patchSync';
 import GuidedCheck from './patch/GuidedCheck';
 import { planAddresses } from '../lib/addressPlan';
 import AutoAddressDialog from './ui/AutoAddressDialog';
@@ -519,6 +520,7 @@ export default function PatchPanel() {
     setGroupMembership,
     setDesignStep,
     fetchFixtures,
+    fixtures: storeFixtures,
   } = useStore();
 
   // Helper to find next free contiguous address block in a universe
@@ -803,6 +805,22 @@ export default function PatchPanel() {
   useEffect(() => {
     void fetchFixtures();
   }, [fetchFixtures, libraryFixtures.length]);
+
+  // Toute fiche de la base doit être visible dans le Patch : on crée le nœud manquant (numéro et univers de la fiche).
+  useEffect(() => {
+    const toSync = storeFixtures.map((f) => ({
+      id: f.id,
+      name: f.name,
+      universe: f.universe,
+      startAddress: f.startAddress,
+      totalChannels: f.totalChannels ?? f.channels?.length ?? 1,
+      channels: f.channels,
+    }));
+    missingFixtureNodes(toSync, nodes).forEach((node) => addNode(node as any));
+    // Fiche supprimée en base : on retire son nœud du Patch (annulable avec Ctrl+Z)
+    const orphans = [...orphanFixtureNodeIds(toSync, nodes), ...(storeFixtures.length > 0 ? legacyPlaceholderNodeIds(nodes) : [])];
+    if (orphans.length > 0) onNodesChange(orphans.map((id) => ({ type: 'remove' as const, id })));
+  }, [storeFixtures, nodes, addNode, onNodesChange]);
 
   // Le numéro DMX réglé ici fait foi : on l'applique à la liste que lit Programmer (sans écrire en base).
   useEffect(() => {
