@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test';
+import { openSmart } from './helpers/openSmart';
 import { stubBackend } from './helpers/stubBackend';
 
 // Tests visuels alignés sur l'interface actuelle (design à trois étapes).
@@ -11,7 +12,7 @@ test.describe('Glow Logic visual smoke', () => {
   });
 
   test('shows core Smart modules and safety indicators', async ({ page }) => {
-    await page.goto('/smart');
+    await openSmart(page);
     // Les pads et le mixeur DMX sont dans le mode PERFORM.
     await page.getByRole('button', { name: /PERFORM/ }).click();
     // La surface par défaut du widget est APC ; les scènes live sont sur le bouton « Live » voisin.
@@ -28,7 +29,7 @@ test.describe('Glow Logic visual smoke', () => {
   });
 
   test('guided tour reaches project export and import steps', async ({ page }) => {
-    await page.goto('/smart');
+    await openSmart(page);
     // Le guide écoute l'événement après le montage : on réessaie jusqu'à ce qu'il s'affiche.
     await expect(async () => {
       await page.evaluate(() => window.dispatchEvent(new Event('glowlogic:start-tour')));
@@ -48,7 +49,7 @@ test.describe('Glow Logic visual smoke', () => {
   });
 
   test('project modal exposes final import and export controls', async ({ page }) => {
-    await page.goto('/smart');
+    await openSmart(page);
     // « Projet : … » est dans le menu ⋯ de la barre du haut (titre « Ouvrir le projet courant »).
     await page.getByRole('button', { name: "Menu plus d'options" }).click();
     await page.getByTitle('Ouvrir le projet courant').click();
@@ -60,7 +61,7 @@ test.describe('Glow Logic visual smoke', () => {
   });
 
   test('fixture profile import entry is visible in patch view', async ({ page }) => {
-    await page.goto('/smart');
+    await openSmart(page);
     // Le Patch est dans le mode DESIGN ; les entrées d'import et de scan sont dans
     // l'accordéon « Modèles de projecteurs » du tiroir « Mes projecteurs ».
     await page.getByRole('button', { name: 'DESIGN', exact: true }).click();
