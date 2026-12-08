@@ -62,6 +62,42 @@ test("IconButton : type=\"button\" par défaut", () => {
   assert.match(rendu(createElement(IconButton, { "aria-label": "Fermer" })), /type="button"/);
 });
 
+// Toggle et StatusPill (tranche 3)
+import { Toggle, nextToggleValue } from "../src/components/ui/primitives/Toggle";
+import { StatusPill, STATUS_TONE_CLASSES } from "../src/components/ui/primitives/StatusPill";
+
+test("Toggle : valeur suivante inverse l'état", () => {
+  assert.equal(nextToggleValue(false), true);
+  assert.equal(nextToggleValue(true), false);
+});
+
+test("Toggle : rôle switch et aria-checked reflètent l'état", () => {
+  const on = rendu(createElement(Toggle, { checked: true, onChange: () => {}, label: "Blackout" }));
+  const off = rendu(createElement(Toggle, { checked: false, onChange: () => {}, label: "Blackout" }));
+  assert.match(on, /role="switch"/);
+  assert.match(on, /aria-checked="true"/);
+  assert.match(off, /aria-checked="false"/);
+});
+
+test("Toggle : le libellé est rendu et accessible", () => {
+  const html = rendu(createElement(Toggle, { checked: false, onChange: () => {}, label: "Strobe" }));
+  assert.match(html, /aria-label="Strobe"/);
+  assert.ok(html.includes("Strobe"));
+});
+
+test("StatusPill : le libellé est toujours écrit (pas seulement la couleur)", () => {
+  assert.ok(rendu(createElement(StatusPill, { tone: "error", label: "Erreur sortie" })).includes("Erreur sortie"));
+});
+
+test("StatusPill : chaque ton a une classe distincte", () => {
+  const valeurs = new Set(Object.values(STATUS_TONE_CLASSES));
+  assert.equal(valeurs.size, 4);
+});
+
+test("StatusPill : le point décoratif est masqué aux lecteurs d'écran", () => {
+  assert.match(rendu(createElement(StatusPill, { tone: "ok", label: "OK" })), /aria-hidden="true"/);
+});
+
 if (echecs > 0) {
   console.error(`\n❌ primitives : ${echecs} échec(s)`);
   process.exit(1);
