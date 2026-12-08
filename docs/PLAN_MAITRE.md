@@ -23,7 +23,7 @@
 | Phase | Contenu | Statut | Preuve |
 |---|---|---|---|
 | 0.1 | Chemin de base configurable (`GLOW_DB_PATH`) | ✅ | `apps/server/services/database.ts` |
-| 0.2 | Tests branchés (serveur `test:all`, web `run-all`) | ✅ | `test:unit` web lance les 25 fichiers (PR #12) |
+| 0.2 | Tests branchés (serveur `test:all`, web `run-all`) | ✅ | `run-all.ts` lance les 52 fichiers `*.test.ts` du dossier `apps/web/tests/` (premier niveau, vérifié le 2026-12-08 ; aucun sous-dossier). Le chiffre « 25 » de PR #12 était périmé. Réussite de chaque fichier non revérifiée à cette date. |
 | 0.3 | Corrections bloquantes (navigation, multi-univers, événements, erreurs) | ✅ | PR #2, #8 ; navigation `designStep`, `/glow/blackout`, `/glow/bpm`, toasts |
 | 0.3b | Touche `s` (garde zones éditables) | ✅ | PR #8 |
 | 0.4 | Suppressions et découpage de `index.ts` en routeurs | ✅ | PR #2, #4, #6 ; routes `routes/{system,data,hardware,llm,fixtureScan}.ts` |
@@ -89,7 +89,7 @@ Source : lecture du comportement observé (noms, constantes, structure des fonct
 ## 5. Séquence des prochaines étapes (ordre imposé)
 
 1. **Sécurité** : révoquer la clé GitHub (G2). Vérifier qu'aucune clé n'est dans les fichiers suivis.
-2. **Phase 0 — finir** : 0.2 (brancher toute la suite de tests web) ; décider des décisions D7.
+2. **Phase 0 — finir** : 0.2 est vérifié (52 fichiers lancés par `run-all.ts`, voir tableau) ; reste à lancer `test:unit` pour confirmer la réussite, et à décider D7.
 3. **Phase 1** : bus de commandes et registre de sorties. Ne commence qu'après accord sur ce plan.
 4. **Phase 2** : horloge musicale. Bloquée par D1 et D3 pour les adaptateurs rkbx.
 5. **Phase 3** : machine à modes et looks. Bloquée par D8 et D9.

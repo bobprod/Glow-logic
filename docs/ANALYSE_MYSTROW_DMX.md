@@ -129,3 +129,23 @@ Sources : documentation FTDI (D2XX Programmer's Guide, notes AN232B-04), documen
 1. Le risque principal est le timing Windows, pas le choix du pilote. Une mesure (journal de période entre trames, déjà prévu) doit venir avant tout changement.
 2. Tester `timeBeginPeriod(1)` dans le pont est peu coûteux et directement relié au problème documenté.
 3. Une amélioration durable de la régularité passe par un boîtier avec processeur (type DMX USB Pro). Notre matériel actuel ne le permet pas.
+
+## 10. Test de `timeBeginPeriod(1)` (ajout)
+
+### État du code
+- `apps/server/dmx_bridge.py` appelle déjà `winmm.timeBeginPeriod(1)` dans `main()` (ligne 243), et `timeEndPeriod(1)` si l'ouverture du port échoue. La piste « résolution du minuteur » est donc déjà en place. Ma formulation précédente (« à tester ») était fausse : elle est appliquée depuis le départ.
+- Le pont fait toujours `time.sleep(0.001)` pour le break et `time.sleep(0.0001)` pour le MAB, dans `send_frame`.
+
+### Mesure (processus Python séparé, 400 échantillons par durée, machine de test)
+| Cas | sleep(1 ms) médiane / p95 / max | sleep(0,1 ms) médiane / p95 / max |
+|---|---|---|
+| Minuterie par défaut | 1,753 / 2,167 / 3,256 ms | 0,684 / 0,926 / 1,779 ms |
+| Après `timeBeginPeriod(1)` | 1,769 / 2,207 / 3,258 ms | 0,682 / 0,948 / 1,330 ms |
+
+Lecture :
+- Aucune différence mesurable ici, parce que la résolution système est déjà à 1,000 ms (`NtQueryTimerResolution`, valeur courante). Un autre processus (serveur ou navigateur) a demandé la haute résolution, donc le cas à 15,6 ms de QLC+ n'existe pas sur cette machine à ce moment.
+- Le cas du bug existe quand aucun processus ne demande la haute résolution. Le réglage du pont l'élimine dans ce cas. Ce bénéfice n'a pas été mesuré, car il faudrait arrêter les autres applications.
+- La durée réelle du break et du MAB sur le fil (oscilloscope ou analyseur logique) n'a pas été mesurée : c'est la seule mesure qui compte, et elle reste à faire.
+
+### Correction de la section 9
+- La piste « tester `timeBeginPeriod(1)` » est faite dans le code. Ce qui reste à faire : mesurer les durées sur le fil, avec un analyseur logique sur la ligne DMX, pour voir si la gigue vient du PC ou du boîtier Open DMX.
