@@ -23,7 +23,7 @@
 | Phase | Contenu | Statut | Preuve |
 |---|---|---|---|
 | 0.1 | Chemin de base configurable (`GLOW_DB_PATH`) | ✅ | `apps/server/services/database.ts` |
-| 0.2 | Tests branchés (serveur `test:all`, web `run-all`) | ✅ | `run-all.ts` lance les 52 fichiers `*.test.ts` du dossier `apps/web/tests/` (premier niveau, vérifié le 2026-12-08 ; aucun sous-dossier). Le chiffre « 25 » de PR #12 était périmé. Réussite de chaque fichier non revérifiée à cette date. |
+| 0.2 | Tests branchés (serveur `test:all`, web `run-all`) | ✅ | `run-all.ts` lance les 52 fichiers `*.test.ts` du dossier `apps/web/tests/` (premier niveau, vérifié le 2026-12-08 ; aucun sous-dossier). Le chiffre « 25 » de PR #12 était périmé. Web : `test:unit` 52/52 réussis le 2026-12-08. Serveur : `test:all` réussi le 2026-12-08 (code 0). |
 | 0.3 | Corrections bloquantes (navigation, multi-univers, événements, erreurs) | ✅ | PR #2, #8 ; navigation `designStep`, `/glow/blackout`, `/glow/bpm`, toasts |
 | 0.3b | Touche `s` (garde zones éditables) | ✅ | PR #8 |
 | 0.4 | Suppressions et découpage de `index.ts` en routeurs | ✅ | PR #2, #4, #6 ; routes `routes/{system,data,hardware,llm,fixtureScan}.ts` |
@@ -50,7 +50,7 @@
 | D4 | Téléphones du public : priorité ou non ? | 8 | Aucune recommandation écrite |
 | D5 | Exposition réseau : localhost par défaut, « Distant / Public » opt-in | 8 | Oui (proposition du plan) |
 | D6 | Double chemin de rendu (navigateur en Manuel, serveur en DJ AUTO) | 3-9 | Oui jusqu'à la phase 9 |
-| D7 | Touche Espace : blackout déplacé vers B ou Maj+Espace ? | 4 | Aucune recommandation écrite |
+| D7 | Touche Espace : blackout déplacé vers B ou Maj+Espace ? | 4 | ✅ Résolu le 2026-12-08 : Espace seul ne fait rien ; B et Maj+Espace basculent le blackout (`useSmartHotkeys.ts`). |
 | D8 | Table phrase → look par défaut | 3 | Aucune ; valider sur un vrai set |
 | D9 | Contenu des looks préfabriqués (palettes, ambiances, mouvements) | 3 | Aucune |
 | D10 | Vidéo Rekordbox (20261129-2201-15) : introuvable dans le dépôt | 2 | À fournir |
@@ -89,7 +89,7 @@ Source : lecture du comportement observé (noms, constantes, structure des fonct
 ## 5. Séquence des prochaines étapes (ordre imposé)
 
 1. **Sécurité** : révoquer la clé GitHub (G2). Vérifier qu'aucune clé n'est dans les fichiers suivis.
-2. **Phase 0 — finir** : 0.2 est vérifié (52 fichiers lancés par `run-all.ts`, voir tableau) ; reste à lancer `test:unit` pour confirmer la réussite, et à décider D7.
+2. **Phase 0 — close le 2026-12-08** : 0.1 à 0.4 et 0.3b ✅ ; 0.2 vérifié (web 52/52, serveur réussi) ; D7 résolu. Le point 0.4b (découpage des gros composants) est reporté à la phase 5, comme indiqué dans sa ligne.
 3. **Phase 1** : bus de commandes et registre de sorties. Ne commence qu'après accord sur ce plan.
 4. **Phase 2** : horloge musicale. Bloquée par D1 et D3 pour les adaptateurs rkbx.
 5. **Phase 3** : machine à modes et looks. Bloquée par D8 et D9.
