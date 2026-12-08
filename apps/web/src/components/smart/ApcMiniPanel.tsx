@@ -14,6 +14,7 @@ import { socket } from "../../lib/socket";
 import { effectiveGroupLevel } from "../../lib/effectLayers";
 import { isPadActive } from "../../lib/padActivity";
 import { padsInRow, rowLaunchTargets } from "../../lib/apcPanel";
+import { resolveSelectionKeys } from "../../lib/groupSelectors";
 import ApcPadGrid from "./ApcPadGrid";
 
 const ZONE_IDS: Record<string, number> = { Face: 1, Piste: 2, Bar: 3, Dancefloor: 4 };
@@ -206,6 +207,8 @@ export default function ApcMiniPanel({ touch = false }: { touch?: boolean }) {
   const triggerSmartPad = useStore((s) => s.triggerSmartPad);
   const showLock = useStore((s) => s.showLock);
   const selectedFixtureIds = useStore((s) => s.selectedFixtureIds) as string[];
+  const storeFixtures = useStore((s) => s.fixtures);
+  const canvasNodes = useStore((s) => s.nodes);
   const addDmxGroup = useStore((s) => s.addDmxGroup);
   const addToast = useStore((s) => s.addToast);
   const hideEmpty = useHideEmptyFaders();
@@ -222,7 +225,17 @@ export default function ApcMiniPanel({ touch = false }: { touch?: boolean }) {
       });
       return;
     }
-    addDmxGroup({ fixtureIds: [...selectedFixtureIds] });
+    // Les clés de sélection (nodeId / nœud canevas) sont converties en ids DB avant création du groupe.
+    const { ids, refused } = resolveSelectionKeys(selectedFixtureIds, storeFixtures ?? [], canvasNodes ?? []);
+    if (refused.length > 0) {
+      addToast({
+        type: "warning",
+        message: "Groupe non créé : projecteurs introuvables",
+        detail: `Identifiants non résolus : ${refused.join(", ")}`,
+      });
+      return;
+    }
+    addDmxGroup({ fixtureIds: ids.map(String) });
   };
   const padActive = (pad: { qlcWidget: number }) => isPadActive(smartActiveScene, smartActiveLayers, pad.qlcWidget);
 

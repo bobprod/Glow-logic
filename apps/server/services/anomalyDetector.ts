@@ -1,4 +1,5 @@
 import { getErrorMessage } from "../utils/errors";
+import { llmAuthHeaders } from "./llmHeaders";
 import { SerialPort } from "serialport";
 import { getSetting } from "./database";
 import { pythonDmx } from "./pythonDmx";
@@ -170,10 +171,7 @@ export async function callConfiguredLLM(prompt: string, customSystemPrompt?: str
       const targetModel = model || "gpt-4o-mini";
       const response = await fetch(targetUrl, {
         method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          "Authorization": `Bearer ${apiKey}`,
-        },
+        headers: llmAuthHeaders(apiKey, targetUrl),
         body: JSON.stringify({
           model: targetModel,
           messages: [
@@ -238,10 +236,7 @@ async function callConfiguredLLMWithSystem(prompt: string, systemPrompt: string)
   const targetModel = model || "gpt-4o-mini";
   const response = await fetch(targetUrl, {
     method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-      "Authorization": `Bearer ${apiKey}`,
-    },
+    headers: llmAuthHeaders(apiKey, targetUrl),
     body: JSON.stringify({
       model: targetModel,
       messages: [

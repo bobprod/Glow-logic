@@ -33,6 +33,8 @@ import { useOfflineProjectBackup } from "../hooks/useOfflineProjectBackup";
 import { redoHistory, undoHistory } from "../store/history";
 import { ensureAuthToken, setAuthToken } from "../lib/config";
 import { stepLayout, stepHasPanels } from "../lib/stepLayout";
+import { DrawerRight, DrawerRightHandle, DrawerBottom, DrawerBottomHandle } from "./shell/DesignDrawers";
+import { FixturePosition } from "./placement/FixturePosition";
 
 // Lazy loading for heavy components
 const SmartDashboard = lazy(() => import("./SmartDashboard"));
@@ -42,6 +44,7 @@ const ControlsDrawer = lazy(() => import("./smart/ControlsDrawer"));
 const GuidedTour = lazy(() => import("./ui/GuidedTour"));
 const LivePerformanceView = lazy(() => import("./smart/LivePerformanceView"));
 const LooksPanel = lazy(() => import("./smart/LooksPanel"));
+const GroupInspectorPanel = lazy(() => import("./smart/GroupInspectorPanel"));
 const PatchPanel = lazy(() => import("./PatchPanel"));
 const OrchestratorController = lazy(() => import("./OrchestratorController"));
 
@@ -60,12 +63,44 @@ const nodeTypes = {
 let idCounter = 10;
 const getId = () => `node-${idCounter++}`;
 
+// Liste compacte des groupes (lettre A-H, couleur, nom, nombre de projecteurs) au-dessus des Looks.
+// Chaque entrée ouvre l'inspecteur du groupe ; évite de chercher la pastille sur le plan.
+function GroupsQuickList({
+  groups,
+  groupColors,
+  onSelect,
+}: {
+  groups: { id: string; name: string; color: string; fixtureIds: string[]; order: number; slot?: string | null }[];
+  groupColors: Record<string, string>;
+  onSelect: (id: string) => void;
+}) {
+  if (groups.length === 0) return null;
+  const sorted = [...groups].sort((a, b) => a.order - b.order);
+  return (
+    <div className="border-b border-white/5 p-2 space-y-1">
+      <p className="px-1 pb-1 text-[9px] font-black uppercase tracking-widest text-slate-500">Groupes</p>
+      {sorted.map((group) => (
+        <button
+          key={group.id}
+          type="button"
+          onClick={() => onSelect(group.id)}
+          className="flex w-full items-center gap-2 rounded-lg border border-white/5 bg-black/30 px-2 py-1.5 text-left text-xs font-bold text-slate-300 hover:border-cyan-300/30 hover:text-white"
+        >
+          <span className="w-4 text-center font-mono text-[10px] text-slate-500">{group.slot ?? "·"}</span>
+          <span className="h-2.5 w-2.5 shrink-0 rounded-full" style={{ backgroundColor: groupColors[group.id] || group.color }} />
+          <span className="min-w-0 flex-1 truncate">{group.name}</span>
+          <span className="font-mono text-[10px] text-slate-500">{group.fixtureIds.length}</span>
+        </button>
+      ))}
+    </div>
+  );
+}
+
 // Pipeline guidé du MODE DESIGN : 4 étapes numérotées + une échappatoire "Avancé".
 const GUIDED_STEPS: { key: DesignStep; n: number; label: string; sub: string }[] = [
   { key: "patch", n: 1, label: "Patch", sub: "Qu'ai-je ?" },
-  { key: "place", n: 2, label: "Placer", sub: "Où sont-ils ?" },
-  { key: "program", n: 3, label: "Programmer", sub: "Quelle ambiance ?" },
-  { key: "sequence", n: 4, label: "Séquencer", sub: "Dans quel ordre ?" },
+  { key: "program", n: 2, label: "Programmer", sub: "Où et quelle ambiance ?" },
+  { key: "sequence", n: 3, label: "Séquencer", sub: "Dans quel ordre ?" },
 ];
 const GUIDED_ORDER: DesignStep[] = GUIDED_STEPS.map((s) => s.key);
 
@@ -244,6 +279,11 @@ export default function AppShell({ routeMode }: AppShellProps = {}) {
     addToast, saveProject, currentProjectName,
     livePerformanceMode, setLivePerformanceMode,
   } = useStore();
+  // Groupe sélectionné sur le plan : la colonne de droite affiche son inspecteur au lieu des Looks.
+  const selectedStageGroup = useStore((s) => s.selectedStageGroup);
+  const setSelectedStageGroup = useStore((s) => s.setSelectedStageGroup);
+  const dmxGroups = useStore((s) => s.dmxGroups);
+  const groupColors = useStore((s) => s.groupColors);
   const [aiPanelOpen, setAiPanelOpen] = useState(false);
 
   // Réglages d'affichage selon la taille de l'écran, appliqués une seule fois après le montage
@@ -645,13 +685,9 @@ export default function AppShell({ routeMode }: AppShellProps = {}) {
 
                 {layout.stage !== "none" && (
                   <div className="flex-1 flex flex-col overflow-hidden relative min-h-0">
-                    {/* Placer : plan en édition + métriques. Programmer : plan en sélection (le réglage est dans le tiroir). */}
+                    {/* Programmer : plan de feu. Sélection par défaut ; le bouton Edit place et déplace les projecteurs. */}
                     <Suspense fallback={<div className="flex-1 flex items-center justify-center text-slate-500 text-sm">Chargement du plan…</div>}>
-                      <StagePlan
-                        capabilities="build"
-                        forcedEditMode={layout.stage === "edit"}
-                        showBuildMetrics={layout.buildMetrics}
-                      />
+                      <StagePlan capabilities="build" showBuildMetrics={false} />
                     </Suspense>
                   </div>
                 )}
@@ -668,68 +704,56 @@ export default function AppShell({ routeMode }: AppShellProps = {}) {
                 )}
               </div>
 
-              {/* Panneau bas (Fixture Controller) — uniquement à l'étape "program" */}
-              {layout.controlsDrawer && isBottomPanelVisible && (
-                <div className="h-[clamp(150px,28dvh,210px)] md:h-[clamp(168px,25vh,210px)] border-t border-white/5 bg-[#0a0c10] flex flex-col relative shrink-0 z-30 shadow-[0_-5px_25px_rgba(0,0,0,0.5)]">
-                  {/* Tab handle button */}
-                  <button
-                    onClick={() => setIsBottomPanelVisible(false)}
-                    className="absolute -top-6 left-6 px-3 py-1.5 rounded-t-xl bg-[#0a0c10] border-t border-x border-white/5 text-[9px] font-black tracking-widest text-slate-500 hover:text-white transition-colors flex items-center gap-1.5 cursor-pointer z-50 shadow-[0_-3px_10px_rgba(0,0,0,0.3)] font-mono"
-                    title="Masquer (Shift+Tab)"
-                  >
-                    <span>▼</span> CONTROLES
-                  </button>
-
-                  <div className="flex-1 overflow-hidden min-h-0">
-                    <Suspense fallback={<div className="h-full flex items-center justify-center text-slate-500 text-sm">Chargement des réglages…</div>}>
-                      <ControlsDrawer />
-                    </Suspense>
-                  </div>
-                </div>
+              {/* Tiroir bas « Réglages » de Programmer. La position du projecteur sélectionné s'affiche dans sa barre d'en-tête. */}
+              {layout.stage !== "none" && layout.bottomDrawer === "controls" && isBottomPanelVisible && (
+                <DrawerBottom onHide={() => setIsBottomPanelVisible(false)}>
+                  <Suspense fallback={<div className="h-full flex items-center justify-center text-slate-500 text-sm">Chargement des réglages…</div>}>
+                    <ControlsDrawer headerSlot={<FixturePosition />} />
+                  </Suspense>
+                </DrawerBottom>
               )}
 
-              {/* Restore bottom panel button — uniquement à l'étape "program" */}
-              {layout.controlsDrawer && !isBottomPanelVisible && (
-                <button
-                  onClick={() => setIsBottomPanelVisible(true)}
-                  className="absolute bottom-4 left-6 px-3.5 py-2 rounded-xl bg-cyan-500/10 hover:bg-cyan-500/20 border border-cyan-500/20 text-[10px] font-black tracking-wider text-cyan-400 hover:text-cyan-300 transition-all shadow-[0_0_15px_rgba(6,182,212,0.2)] cursor-pointer z-50 font-mono"
-                  title="Afficher (Shift+Tab)"
-                >
-                  ▲ CONTROLES
-                </button>
+              {layout.stage !== "none" && layout.bottomDrawer === "controls" && !isBottomPanelVisible && (
+                <DrawerBottomHandle onShow={() => setIsBottomPanelVisible(true)} />
               )}
             </div>
 
             {/* PANNEAU DROIT : Scènes — uniquement à l'étape "program" */}
-            {layout.looksPanel && isRightPanelVisible && (
-              <div className="w-full md:w-[272px] md:min-w-[220px] md:max-w-[32vw] border-t md:border-t-0 md:border-l border-white/5 bg-[#0c0e12] flex flex-col z-40 relative h-[40dvh] md:h-full min-h-0 overflow-hidden shadow-2xl">
-                <div className="flex items-center justify-between bg-[#07090e] border-b border-white/5 px-3 py-2 shrink-0">
-                  <h2 className="text-[10px] font-black uppercase tracking-widest text-slate-300">Looks</h2>
-                  <button
-                    onClick={() => setIsRightPanelVisible(false)}
-                    className="p-1.5 text-slate-600 hover:text-slate-300 transition-colors cursor-pointer"
-                    title="Masquer le panneau"
-                  >
-                    <span>▶</span>
-                  </button>
-                </div>
-                <div className="flex-1 min-h-0 overflow-hidden">
-                  <Suspense fallback={<div className="h-full flex items-center justify-center text-slate-500 text-sm">Chargement des looks…</div>}>
-                    <LooksPanel onCreateWithAi={() => setAiPanelOpen(true)} />
-                  </Suspense>
-                </div>
-              </div>
+            {layout.rightDrawer === "looks" && isRightPanelVisible && (
+              <DrawerRight title={selectedStageGroup ? "Groupe" : "Looks"} onHide={() => setIsRightPanelVisible(false)}>
+                  {selectedStageGroup ? (
+                    <div className="space-y-3 p-3">
+                      <button
+                        type="button"
+                        onClick={() => setSelectedStageGroup(null)}
+                        className="text-[10px] font-black uppercase tracking-widest text-cyan-300 hover:text-white"
+                      >
+                        ← Retour aux looks
+                      </button>
+                      <Suspense fallback={<div className="text-slate-500 text-sm">Chargement…</div>}>
+                        <GroupInspectorPanel groupName={selectedStageGroup} />
+                      </Suspense>
+                    </div>
+                  ) : (
+                    <>
+                      <GroupsQuickList
+                        groups={dmxGroups}
+                        groupColors={groupColors}
+                        onSelect={(id) => {
+                          selectFixture(null);
+                          setSelectedStageGroup(id);
+                        }}
+                      />
+                      <Suspense fallback={<div className="h-full flex items-center justify-center text-slate-500 text-sm">Chargement des looks…</div>}>
+                        <LooksPanel onCreateWithAi={() => setAiPanelOpen(true)} />
+                      </Suspense>
+                    </>
+                  )}
+              </DrawerRight>
             )}
 
-            {/* Restore right panel floating tab — uniquement à l'étape "program" */}
-            {layout.looksPanel && !isRightPanelVisible && (
-              <button
-                onClick={() => setIsRightPanelVisible(true)}
-                className="absolute top-20 right-4 p-2 bg-cyan-500/10 hover:bg-cyan-500/20 border border-cyan-500/20 rounded-xl text-xs font-bold text-cyan-400 hover:text-cyan-300 transition-all shadow-[0_0_15px_rgba(6,182,212,0.15)] cursor-pointer z-50"
-                title="Afficher le panneau"
-              >
-                ◀
-              </button>
+            {layout.rightDrawer === "looks" && !isRightPanelVisible && (
+              <DrawerRightHandle onShow={() => setIsRightPanelVisible(true)} />
             )}
 
             {/* DRAWER IA Lumière — overlay droit, dispo depuis toutes les étapes DESIGN */}

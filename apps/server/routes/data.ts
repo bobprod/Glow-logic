@@ -1,6 +1,6 @@
 import express, { Router } from "express";
 import multer from "multer";
-import { saveProject, getProjects, getProjectById, getProjectStorageHealth, repairProjectStorage, deleteProject, saveFixture, getFixtures, getFixtureById, deleteFixture, saveFixtureGroup, getFixtureGroups, getFixtureGroupById, deleteFixtureGroup, saveVenueProfile, getVenueProfiles, getVenueProfileById, deleteVenueProfile, saveLibraryItem, getLibraryItems, getLibraryItemById, deleteLibraryItem,  type LibraryItemKind, type LibraryItemScope, } from "../services/database";
+import { saveProject, getProjects, getProjectById, getProjectStorageHealth, repairProjectStorage, deleteProject, saveFixture, getFixtures, getFixtureById, deleteFixture, saveFixtureGroup, getFixtureGroups, getFixtureGroupById, deleteFixtureGroup, FixtureGroupLimitError, InvalidFixtureIdsError, saveVenueProfile, getVenueProfiles, getVenueProfileById, deleteVenueProfile, saveLibraryItem, getLibraryItems, getLibraryItemById, deleteLibraryItem,  type LibraryItemKind, type LibraryItemScope, } from "../services/database";
 import { parseFixtureProfileFile, } from "../services/fixtureProfileParser";
 import { buildProjectPackage, importProjectPackage, } from "../services/projectPackage";
 import { addSupportLog, } from "../services/supportLog";
@@ -304,13 +304,23 @@ router.post("/api/fixture-groups", (req, res) => {
     }
     const savedId = saveFixtureGroup(
       String(name),
-      fixtureIds.map((fixtureId: unknown) => Number(fixtureId)).filter((fixtureId: number) => Number.isFinite(fixtureId)),
+      fixtureIds,
       role ? String(role) : null,
       color ? String(color) : "#06b6d4",
       id ? Number(id) : undefined,
     );
     res.json(getFixtureGroupById(savedId));
   } catch (err) {
+    if (err instanceof InvalidFixtureIdsError) {
+      return res.status(400).json({
+        error: err.message,
+        invalidFixtureIds: err.invalid,
+        duplicateFixtureIds: err.duplicates,
+      });
+    }
+    if (err instanceof FixtureGroupLimitError) {
+      return res.status(409).json({ error: err.message });
+    }
     res.status(500).json({ error: String(err) });
   }
 });

@@ -14,6 +14,7 @@ import LiveControlGroup from "./topbar/LiveControlGroup";
 import StatusGroup from "./topbar/StatusGroup";
 import TimelineToolsGroup from "./topbar/TimelineToolsGroup";
 import ToolsMenu from "./topbar/ToolsMenu";
+import GlobalLibraryWindow from "./ui/GlobalLibraryWindow";
 
 // Barre du haut, assemblée à partir de ses groupes :
 //   gauche  : ModeGroup (logo, PERFORM / DESIGN, LIVE)
@@ -22,6 +23,7 @@ import ToolsMenu from "./topbar/ToolsMenu";
 export default function TopBar() {
   const { appMode, setAppMode, setProView, setDesignStep } = useStore();
 
+  const [isLibraryOpen, setIsLibraryOpen] = useState(false);
   const pathname = usePathname();
   const router = useRouter();
   const goHome = () => {
@@ -85,12 +87,8 @@ export default function TopBar() {
     goHome();
   };
 
-  // Raccourci « Bibliothèque » du menu ⋯ : même destination que le bouton DESIGN > Patch (ModeGroup).
-  const goDesignPatch = () => {
-    setAppMode("creator");
-    setDesignStep("patch");
-    goHome();
-  };
+  // « Bibliothèque » du menu ⋯ : fenêtre globale, on reste sur l'écran courant.
+  const openLibrary = () => setIsLibraryOpen(true);
 
   const goVisualizerView = () => {
     setAppMode("smart");
@@ -141,7 +139,7 @@ export default function TopBar() {
         {appMode === "smart" && <TimelineToolsGroup variant="topbar" />}
         <ToolsMenu
           goSmartView={goSmartView}
-          goDesignPatch={goDesignPatch}
+          openLibrary={openLibrary}
           onOpenHelp={() => setIsHelpOpen(true)}
           onOpenSupport={() => setIsSupportOpen(true)}
           onOpenSettings={() => setIsSettingsOpen(true)}
@@ -150,6 +148,9 @@ export default function TopBar() {
       </div>
 
       {/* Modals */}
+      {isLibraryOpen && (
+        <GlobalLibraryWindow buildMode={appMode === "creator"} onClose={() => setIsLibraryOpen(false)} />
+      )}
       {isSettingsOpen && (
         <SettingsModal onClose={() => setIsSettingsOpen(false)} />
       )}

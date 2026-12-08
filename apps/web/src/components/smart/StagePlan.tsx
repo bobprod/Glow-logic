@@ -26,7 +26,7 @@ import {
   type View,
 } from "../../lib/stagePlanTools";
 import { redoHistory, runGrouped, undoHistory } from "../../store/history";
-import FixtureQuickStrip from "./FixtureQuickStrip";
+import { fixtureDbId, getGroupForFixture, resolveFixtureClick } from "../../lib/groupSelectors";
 import PadSurfacePanel from "./PadSurfacePanel";
 import LiveFixtureLight from "./LiveFixtureLight";
 
@@ -53,9 +53,10 @@ function defaultPositionForFixture(fixture: PatchedFixture, index: number, total
   });
 }
 
+// Groupe du projecteur, par id DB uniquement (jamais nodeId : clés hétérogènes = pastille instable).
 function resolveGroupForFixture(fixture: PatchedFixture, groups: DmxGroup[]) {
-  const ids = new Set([String(fixture.id), String(fixture.nodeId)]);
-  return groups.find((group) => group.fixtureIds.some((id) => ids.has(String(id))));
+  const dbId = fixtureDbId(fixture);
+  return dbId === null ? undefined : getGroupForFixture(groups, dbId);
 }
 
 export interface StagePlanProps {
@@ -101,6 +102,8 @@ export default function StagePlan({ capabilities = "perform", forcedEditMode, sh
   const isRoleForced = buildMode && forcedEditMode !== undefined;
   const stagePlanEditMode = buildMode && (isRoleForced ? Boolean(forcedEditMode) : storeEditMode);
   const metricsVisible = buildMode && (showBuildMetrics ?? !isRoleForced);
+  // Colonne latérale : métriques (Placer) ou surface de pads APC/LIVE (Programmer en sélection).
+  const sidePanelVisible = metricsVisible || (buildMode && !stagePlanEditMode);
 
   const planRef = useRef<HTMLDivElement | null>(null);
   const [draggingId, setDraggingId] = useState<string | null>(null);
@@ -331,8 +334,8 @@ export default function StagePlan({ capabilities = "perform", forcedEditMode, sh
   const hiddenCount = hiddenFixtures.length;
 
   return (
-    <div className={buildMode ? "grid h-full min-h-0 grid-cols-1 md:grid-cols-[minmax(0,1fr)_320px] grid-rows-[minmax(0,1fr)] gap-3 p-2 md:p-3 overflow-y-auto md:overflow-visible" : "space-y-3"}>
-      <div className={buildMode ? "flex min-h-0 flex-col gap-3" : "space-y-3"}>
+    <div className={buildMode ? `grid h-full min-h-0 grid-cols-1 ${sidePanelVisible ? "md:grid-cols-[minmax(0,1fr)_320px]" : ""} grid-rows-[minmax(0,1fr)] gap-3 p-2 md:p-3 overflow-y-auto md:overflow-visible` : "space-y-3"}>
+      <div className={buildMode ? "relative flex min-h-0 flex-col gap-3" : "space-y-3"}>
       {/* Consigne en Programmer : une ligne dans le flux (ne recouvre plus les réglages),
           affichée seulement tant qu'aucun projecteur n'est sélectionné. */}
       {isRoleForced && !stagePlanEditMode && selectedIds.length === 0 && (
@@ -340,7 +343,14 @@ export default function StagePlan({ capabilities = "perform", forcedEditMode, sh
           Cliquez un projecteur pour le régler
         </p>
       )}
-      <div className={`${isRoleForced && !stagePlanEditMode ? "hidden" : "flex"} flex-col gap-3 rounded-xl border border-white/5 bg-black/25 p-3 sm:flex-row sm:items-center sm:justify-between`}>
+      {/* Programmer : barre superposée dans le cadre du plan (gain de hauteur). PREVIEW = cadre ambre, sorties coupées. */}
+      <div className={`${isRoleForced && !stagePlanEditMode ? "hidden" : "flex"} ${
+        buildMode && !isRoleForced
+          ? `absolute left-2 right-2 z-30 flex-row flex-wrap items-start justify-between gap-2 rounded-xl border p-2 backdrop-blur-sm ${
+              previewMode ? "top-16 border-amber-400/60 bg-amber-950/80" : "top-2 border-white/10 bg-black/70"
+            }`
+          : "flex-col gap-3 rounded-xl border border-white/5 bg-black/25 p-3 sm:flex-row sm:items-center sm:justify-between"
+      }`}>
         <div>
           <p className="text-[10px] font-black uppercase tracking-widest text-cyan-400">
             {!buildMode ? "Plan de scène" : isRoleForced ? (stagePlanEditMode ? "Plan de feu · placer" : "Plan de feu · choisir") : "Plan de feu Build"}
@@ -576,7 +586,8 @@ export default function StagePlan({ capabilities = "perform", forcedEditMode, sh
                 type="button"
                 onClick={(event) => {
                   event.stopPropagation();
-                  if (group) selectGroup(group);
+                  const click = resolveFixtureClick(fixture, sortedGroups);
+                  if (click.target === "group" && click.group) selectGroup(click.group);
                   else selectFixture(fixture, event);
                 }}
                 className={`max-w-[86px] truncate rounded-md border px-1.5 py-0.5 text-[9px] font-bold ${
@@ -621,7 +632,7 @@ export default function StagePlan({ capabilities = "perform", forcedEditMode, sh
             {isRoleForced
               ? stagePlanEditMode
                 ? "Aucun projecteur sur le plan. Cliquez « + Fixture » pour en placer un."
-                : "Aucun projecteur sur le plan. Allez à l'étape « Placer » pour les poser."
+                : "Aucun projecteur sur le plan. Activez Edit ici pour les poser."
               : "Activez le mode Edit puis ajoutez des fixtures au plan."}
             </span></div>
         )}
@@ -633,18 +644,10 @@ export default function StagePlan({ capabilities = "perform", forcedEditMode, sh
         )}
       </div>
 
-      {/* Quick Strip — visible when a fixture is selected and sidebar inspector is not already open */}
-      {/* À l'étape Programmer le réglage se fait dans le tiroir « Réglages » : une seule façon de régler. */}
-      {!isRoleForced && selectedFixtureId && !selectedStageGroup && (
-        <FixtureQuickStrip
-          fixtureId={selectedFixtureId}
-          onOpenInspector={() => {
-            selectFixtureInStore(selectedFixtureId, { openInspector: true });
-          }}
-        />
-      )}
+      {/* Le réglage d'un projecteur se fait dans le tiroir CONTROLES (une seule façon de régler, pas de bandeau sur le plan). */}
       </div>
-      {buildMode && isRoleForced && !stagePlanEditMode && <PadSurfacePanel />}
+      {/* Surface APC MINI / LIVE : visible en sélection (Programmer), masquée pendant l'édition du plan. */}
+      {buildMode && !stagePlanEditMode && <PadSurfacePanel />}
       {metricsVisible && (
         <BuildPlanPanel
           fixturesCount={fixtures.length}
