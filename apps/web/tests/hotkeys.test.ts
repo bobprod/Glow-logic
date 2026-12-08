@@ -36,8 +36,16 @@ test("Ctrl+b ne déclenche pas le blackout", () => {
   assert.equal(findShortcut({ key: "b", ctrlKey: true }, SHORTCUTS, "smart"), undefined);
 });
 
-test("Alt+Maj+Espace ne déclenche pas le blackout", () => {
-  assert.equal(findShortcut({ key: " ", shiftKey: true, altKey: true }, SHORTCUTS, "smart"), undefined);
+test("Alt+Maj+Espace déclenche le blackout (comportement conservé : seul Maj compte)", () => {
+  assert.equal(findShortcut({ key: " ", shiftKey: true, altKey: true }, SHORTCUTS, "smart")?.id, "blackout-shift-space");
+});
+
+test("Ctrl+L bascule le verrou (comportement conservé : modificateurs ignorés)", () => {
+  assert.equal(findShortcut({ key: "l", ctrlKey: true }, SHORTCUTS, "smart")?.id, "show-lock");
+});
+
+test("Ctrl+flèche change de morceau (comportement conservé)", () => {
+  assert.equal(findShortcut({ key: "ArrowRight", ctrlKey: true }, SHORTCUTS, "smart")?.id, "playlist-next");
 });
 
 test("flèches et touche l", () => {
