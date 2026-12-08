@@ -23,7 +23,7 @@
 | Phase | Contenu | Statut | Preuve |
 |---|---|---|---|
 | 0.1 | Chemin de base configurable (`GLOW_DB_PATH`) | ✅ | `apps/server/services/database.ts` |
-| 0.2 | Tests branchés (serveur `test:all`, web `run-all`) | 🟡 | Scripts en place ; `test:unit` web ne lance encore que 3 fichiers ; CI verte depuis PR #9 |
+| 0.2 | Tests branchés (serveur `test:all`, web `run-all`) | ✅ | `test:unit` web lance les 25 fichiers (PR #12) |
 | 0.3 | Corrections bloquantes (navigation, multi-univers, événements, erreurs) | ✅ | PR #2, #8 ; navigation `designStep`, `/glow/blackout`, `/glow/bpm`, toasts |
 | 0.3b | Touche `s` (garde zones éditables) | ✅ | PR #8 |
 | 0.4 | Suppressions et découpage de `index.ts` en routeurs | ✅ | PR #2, #4, #6 ; routes `routes/{system,data,hardware,llm,fixtureScan}.ts` |
