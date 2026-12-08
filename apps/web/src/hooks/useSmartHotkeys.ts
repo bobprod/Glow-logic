@@ -2,6 +2,7 @@
 import { useEffect } from "react";
 import useStore from "../store/useStore";
 import { socket } from "../lib/socket";
+import { SHORTCUTS, findShortcut } from "../lib/hotkeys/registry";
 
 /**
  * useSmartHotkeys — keyboard shortcuts for Smart mode operator control.
@@ -38,49 +39,44 @@ export function useSmartHotkeys() {
       const tag = (e.target as HTMLElement)?.tagName;
       if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return;
 
-      switch (e.key) {
-        case " ": {
-          // Espace seul ne coupe plus rien : seul Maj+Espace déclenche le blackout.
-          if (!e.shiftKey) break;
+      // Identification de la touche par le registre (lib/hotkeys/registry.ts).
+      const raccourci = findShortcut(e, SHORTCUTS, "smart");
+      if (!raccourci) return;
+
+      switch (raccourci.id) {
+        case "blackout-shift-space":
+        case "blackout-b": {
           e.preventDefault();
           toggleBlackout();
           break;
         }
-        case "b":
-        case "B": {
-          if (e.ctrlKey || e.metaKey || e.altKey) break;
-          e.preventDefault();
-          toggleBlackout();
-          break;
-        }
-        case "ArrowRight": {
+        case "playlist-next": {
           e.preventDefault();
           if (playlist.length > 0) {
             setCurrentTrackIndex(Math.min(currentTrackIndex + 1, playlist.length - 1));
           }
           break;
         }
-        case "ArrowLeft": {
+        case "playlist-prev": {
           e.preventDefault();
           if (playlist.length > 0) {
             setCurrentTrackIndex(Math.max(currentTrackIndex - 1, 0));
           }
           break;
         }
-        case "l": {
+        case "show-lock": {
           setShowLock(!showLock);
           break;
         }
-        case "Escape": {
+        case "exit-edit": {
           if (smartEditMode) setSmartEditMode(false);
           break;
         }
         default: {
-          if (e.key >= "1" && e.key <= "9") {
-            const padIndex = parseInt(e.key, 10) - 1;
-            const pad = smartPads[padIndex];
-            if (pad) triggerSmartPad(pad);
-          }
+          // pad-1 à pad-9 : déclenche le pad à l’index correspondant.
+          const padIndex = parseInt(e.key, 10) - 1;
+          const pad = smartPads[padIndex];
+          if (pad) triggerSmartPad(pad);
           break;
         }
       }

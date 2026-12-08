@@ -11,6 +11,9 @@ export type ShortcutDef = {
   scope: ShortcutScope;
   // Clé de libellé dans lib/i18n (à résoudre dans la langue active).
   labelKey: string;
+  // « exact » (défaut) : Ctrl, Alt, Meta doivent être absents ; Maj ignorée pour une lettre.
+  // « any » : Ctrl, Alt, Meta ignorés ; Maj seulement si le raccourci l’écrit (ex. Maj+Espace).
+  mods?: "exact" | "any";
 };
 
 export type KeyEventLike = {
@@ -39,17 +42,18 @@ export function parseKeys(keys: string): ParsedKeys {
 const isLetter = (key: string) => key.length === 1 && /[a-z]/i.test(key);
 
 // Une lettre se compare sans casse ; la majuscule (Maj) ne change pas la lettre : « b » = « B ».
-export function matchesKeys(keys: string, e: KeyEventLike): boolean {
+export function matchesKeys(keys: string, e: KeyEventLike, mods: "exact" | "any" = "exact"): boolean {
   const p = parseKeys(keys);
   const meme = isLetter(p.key) ? p.key.toLowerCase() === e.key.toLowerCase() : p.key === e.key;
   if (!meme) return false;
+  if (mods === "any") return !p.shift || !!e.shiftKey;
   if (!!e.ctrlKey !== p.ctrl || !!e.altKey !== p.alt || !!e.metaKey !== p.meta) return false;
   if (isLetter(p.key)) return !p.shift || !!e.shiftKey;
   return !!e.shiftKey === p.shift;
 }
 
 export function findShortcut(e: KeyEventLike, defs: ShortcutDef[], scope?: ShortcutScope): ShortcutDef | undefined {
-  return defs.find((d) => (scope === undefined || d.scope === scope) && matchesKeys(d.keys, e));
+  return defs.find((d) => (scope === undefined || d.scope === scope) && matchesKeys(d.keys, e, d.mods ?? "exact"));
 }
 
 // Forme canonique d'une combinaison, pour repérer deux raccourcis identiques dans un même périmètre.
@@ -75,16 +79,17 @@ export function findDuplicates(defs: ShortcutDef[]): string[] {
 
 // Raccourcis actuels de Smart (repris de useSmartHotkeys, à l'identique).
 export const SHORTCUTS: ShortcutDef[] = [
-  { id: "blackout-shift-space", keys: "Shift+Space", scope: "smart", labelKey: "shortcut.blackout" },
+  { id: "blackout-shift-space", keys: "Shift+Space", scope: "smart", labelKey: "shortcut.blackout", mods: "any" },
   { id: "blackout-b", keys: "b", scope: "smart", labelKey: "shortcut.blackout" },
-  { id: "playlist-next", keys: "ArrowRight", scope: "smart", labelKey: "shortcut.playlistNext" },
-  { id: "playlist-prev", keys: "ArrowLeft", scope: "smart", labelKey: "shortcut.playlistPrev" },
-  { id: "show-lock", keys: "l", scope: "smart", labelKey: "shortcut.showLock" },
-  { id: "exit-edit", keys: "Escape", scope: "smart", labelKey: "shortcut.exitEdit" },
+  { id: "playlist-next", keys: "ArrowRight", scope: "smart", labelKey: "shortcut.playlistNext", mods: "any" },
+  { id: "playlist-prev", keys: "ArrowLeft", scope: "smart", labelKey: "shortcut.playlistPrev", mods: "any" },
+  { id: "show-lock", keys: "l", scope: "smart", labelKey: "shortcut.showLock", mods: "any" },
+  { id: "exit-edit", keys: "Escape", scope: "smart", labelKey: "shortcut.exitEdit", mods: "any" },
   ...["1", "2", "3", "4", "5", "6", "7", "8", "9"].map((n) => ({
     id: `pad-${n}`,
     keys: n,
     scope: "smart" as const,
     labelKey: "shortcut.pad",
+    mods: "any" as const,
   })),
 ];
