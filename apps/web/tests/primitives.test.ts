@@ -137,6 +137,50 @@ test("Kbd : rendu en balise kbd", () => {
   assert.match(rendu(createElement(Kbd, null, "Maj+Espace")), /<kbd[^>]*>Maj\+Espace<\/kbd>/);
 });
 
+// Tabs (tranche 5)
+import { Tabs, nextTabIndex } from "../src/components/ui/primitives/Tabs";
+
+test("Tabs : flèches avec retour en boucle, Début et Fin", () => {
+  assert.equal(nextTabIndex(0, 3, "ArrowRight"), 1);
+  assert.equal(nextTabIndex(2, 3, "ArrowRight"), 0);
+  assert.equal(nextTabIndex(0, 3, "ArrowLeft"), 2);
+  assert.equal(nextTabIndex(1, 3, "Home"), 0);
+  assert.equal(nextTabIndex(0, 3, "End"), 2);
+});
+
+test("Tabs : touche non reconnue ou aucun onglet ne déplacent rien", () => {
+  assert.equal(nextTabIndex(1, 3, "a"), 1);
+  assert.equal(nextTabIndex(0, 0, "ArrowRight"), -1);
+});
+
+test("Tabs : rôles tablist/tab et onglet actif annoncé", () => {
+  const html = rendu(
+    createElement(Tabs, {
+      tabs: [{ id: "a", label: "Un" }, { id: "b", label: "Deux" }],
+      value: "b",
+      onChange: () => {},
+      label: "Vue",
+    }),
+  );
+  assert.match(html, /role="tablist"/);
+  assert.equal((html.match(/role="tab"/g) ?? []).length, 2);
+  assert.match(html, /aria-selected="true"[^>]*>Deux</);
+  assert.match(html, /aria-selected="false"[^>]*>Un</);
+});
+
+test("Tabs : seul l'onglet actif est dans l'ordre de tabulation", () => {
+  const html = rendu(
+    createElement(Tabs, {
+      tabs: [{ id: "a", label: "Un" }, { id: "b", label: "Deux" }],
+      value: "a",
+      onChange: () => {},
+      label: "Vue",
+    }),
+  );
+  assert.equal((html.match(/tabindex="0"/g) ?? []).length, 1);
+  assert.equal((html.match(/tabindex="-1"/g) ?? []).length, 1);
+});
+
 if (echecs > 0) {
   console.error(`\n❌ primitives : ${echecs} échec(s)`);
   process.exit(1);
