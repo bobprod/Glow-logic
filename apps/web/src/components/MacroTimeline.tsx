@@ -23,6 +23,7 @@ import { runGrouped } from '../store/history';
 import type { SmartPad } from '../store/useStore';
 import type { AiInspectorLogType } from '../store/slices/uiSlice';
 import TimelineToolsGroup from './topbar/TimelineToolsGroup';
+import { useShallow } from "zustand/react/shallow";
 
 // ─── Types ────────────────────────────────────────────────────
 export type TimelineInspectorLogEntry = { id: number; type: 'sys' | 'ai' | 'warn' | 'osc' | 'info'; text: string };
@@ -288,7 +289,7 @@ export default function MacroTimeline({ placement = 'dock', portalTarget = null 
         setTimelineAudioName,
         timelineCommand,
         clearTimelineCommand,
-    } = useStore();
+    } = useStore(useShallow((s) => ({ isTimelineVisible: s.isTimelineVisible, clips: s.clips, duration: s.duration, zoom: s.zoom, addClip: s.addClip, updateClip: s.updateClip, deleteClip: s.deleteClip, markers: s.markers, addMarker: s.addMarker, updateMarker: s.updateMarker, deleteMarker: s.deleteMarker, addMarkers: s.addMarkers, moveMarkers: s.moveMarkers, deleteMarkers: s.deleteMarkers, markerClipboard: s.markerClipboard, setMarkerClipboard: s.setMarkerClipboard, automationTracks: s.automationTracks, addAutomationTrack: s.addAutomationTrack, updateAutomationTrack: s.updateAutomationTrack, deleteAutomationTrack: s.deleteAutomationTrack, addAutomationKeyframe: s.addAutomationKeyframe, updateAutomationKeyframe: s.updateAutomationKeyframe, deleteAutomationKeyframe: s.deleteAutomationKeyframe, setDuration: s.setDuration, setZoom: s.setZoom, automationRecArmed: s.automationRecArmed, recTargetFixtureId: s.recTargetFixtureId, timelinePlaying: s.timelinePlaying, setTimelinePlaybackState: s.setTimelinePlaybackState, setProView: s.setProView, smartPads: s.smartPads, addToast: s.addToast, addAiInspectorLog: s.addAiInspectorLog, timelineHeight: s.timelineHeight, setTimelineHeight: s.setTimelineHeight, snapEnabled: s.snapEnabled, setSnapEnabled: s.setSnapEnabled, bpmGridVisible: s.bpmGridVisible, setBpmGridVisible: s.setBpmGridVisible, bpm: s.bpm, setBpm: s.setBpm, fixtures: s.fixtures, timelineFollowPlayhead: s.timelineFollowPlayhead, setTimelineFollowPlayhead: s.setTimelineFollowPlayhead, timelineAudioName: s.timelineAudioName, setTimelineAudioName: s.setTimelineAudioName, timelineCommand: s.timelineCommand, clearTimelineCommand: s.clearTimelineCommand })));
 
     // Playback
     const [isPlaying, setIsPlaying] = useState(false);

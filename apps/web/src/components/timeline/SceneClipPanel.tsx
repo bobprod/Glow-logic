@@ -16,6 +16,7 @@ import {
   Lightbulb,
   Timer,
 } from "lucide-react";
+import { useShallow } from "zustand/react/shallow";
 
 interface DmxValue {
   universe: number;
@@ -47,7 +48,7 @@ const COLORS = [
 // Anciennes scènes enregistrées côté serveur (/api/scenes), gardées en lecture et en ajout à la timeline.
 // Les looks actuels vivent dans LooksBoard / LooksPalette.
 export default function SceneClipPanel() {
-  const { addToast, addSmartPad, addClip, clips } = useStore();
+  const { addToast, addSmartPad, addClip, clips } = useStore(useShallow((s) => ({ addToast: s.addToast, addSmartPad: s.addSmartPad, addClip: s.addClip, clips: s.clips })));
 
   const [scenes, setScenes] = useState<Scene[]>([]);
   const [sceneName, setSceneName] = useState("");

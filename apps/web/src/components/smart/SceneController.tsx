@@ -21,6 +21,7 @@ import {
 import useStore, { type SmartPad } from "../../store/useStore";
 import { padToClip } from "../../lib/sceneBridge";
 import SceneMaskEditor from "./SceneMaskEditor";
+import { useShallow } from "zustand/react/shallow";
 
 const SCENE_COLORS = [
   { label: "Cyan", bg: "bg-cyan-500", text: "text-cyan-400" },
@@ -100,7 +101,7 @@ export default function SceneController({ variant = "widget", readonly = false }
     removeMidiMapping,
     addToast,
     addClip,
-  } = useStore();
+  } = useStore(useShallow((s) => ({ smartPads: s.smartPads, smartActiveScene: s.smartActiveScene, smartActiveLayers: s.smartActiveLayers, activePadPage: s.activePadPage, setActivePadPage: s.setActivePadPage, smartPadViewMode: s.smartPadViewMode, setSmartPadViewMode: s.setSmartPadViewMode, smartEditMode: s.smartEditMode, showLock: s.showLock, bpm: s.bpm, triggerSmartPad: s.triggerSmartPad, addSmartPad: s.addSmartPad, updateSmartPad: s.updateSmartPad, deleteSmartPad: s.deleteSmartPad, movePad: s.movePad, applyPadTemplate: s.applyPadTemplate, midiLearnMode: s.midiLearnMode, setMidiLearnMode: s.setMidiLearnMode, midiLearnActiveControl: s.midiLearnActiveControl, setMidiLearnActiveControl: s.setMidiLearnActiveControl, midiMappings: s.midiMappings, setMidiMapping: s.setMidiMapping, removeMidiMapping: s.removeMidiMapping, addToast: s.addToast, addClip: s.addClip })));
 
   // Bridge Pad -> Clip (Phase 3) : lecture tolérante du playhead courant.
   const playheadMs = useStore((s) => s.playheadMs);

@@ -8,10 +8,11 @@ import { socket } from "../../lib/socket";
 import { API_BASE } from "../../lib/config";
 import { calcBPM, MAX_TAPS } from "../../utils/bpm";
 import type { SyncStatus } from "./topBarUtils";
+import { useShallow } from "zustand/react/shallow";
 
 // Zone centre, premier bloc : tempo BPM (TAP) et sync externe (SYNC).
 export default function TempoGroup() {
-  const { bpm, setBpm, addToast } = useStore();
+  const { bpm, setBpm, addToast } = useStore(useShallow((s) => ({ bpm: s.bpm, setBpm: s.setBpm, addToast: s.addToast })));
   const [syncStatus, setSyncStatus] = useState<SyncStatus | null>(null);
   const [syncSource, setSyncSource] = useState("manual");
   const [syncBusy, setSyncBusy] = useState(false);

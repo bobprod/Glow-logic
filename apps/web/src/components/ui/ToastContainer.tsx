@@ -4,6 +4,7 @@ import React from "react";
 import useStore from "../../store/useStore";
 import { CheckCircle2, XCircle, AlertTriangle, Info, X } from "lucide-react";
 import type { ToastType } from "../../store/slices/toastSlice";
+import { useShallow } from "zustand/react/shallow";
 
 const STYLES: Record<
   ToastType,
@@ -36,7 +37,7 @@ const STYLES: Record<
 };
 
 export function ToastContainer() {
-  const { toasts, removeToast } = useStore();
+  const { toasts, removeToast } = useStore(useShallow((s) => ({ toasts: s.toasts, removeToast: s.removeToast })));
 
   if (!toasts.length) return null;
 

@@ -3,6 +3,7 @@
 import React from "react";
 import { Activity, RotateCcw, ShieldCheck, Sparkles, X } from "lucide-react";
 import useStore from "../../store/useStore";
+import { useShallow } from "zustand/react/shallow";
 
 type SupportLog = {
   timestamp: string;
@@ -90,7 +91,7 @@ export default function SmartToolsModals({
   handleRestoreOfflineBackup,
   formatRecoveryAge,
 }: SmartToolsModalsProps) {
-  const { openTool, setOpenTool } = useStore();
+  const { openTool, setOpenTool } = useStore(useShallow((s) => ({ openTool: s.openTool, setOpenTool: s.setOpenTool })));
 
   if (!openTool) return null;
 

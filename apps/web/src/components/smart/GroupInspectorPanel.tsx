@@ -7,6 +7,7 @@ import useStore, { type DmxGroup } from "../../store/useStore";
 import { socket } from "../../lib/socket";
 import { EFFECT_PAD_COUNT, effectiveGroupLevel, normalizeMaxIntensity, type EffectLayer } from "../../lib/effectLayers";
 import { fixtureDbId, getGroupForFixture } from "../../lib/groupSelectors";
+import { useShallow } from "zustand/react/shallow";
 
 const COLOR_PRESETS = [
   { label: "Cyan", hex: "#22d3ee" },
@@ -57,7 +58,7 @@ export default function GroupInspectorPanel({ groupName }: { groupName: string }
     setEffectLayerEnabled,
     removeEffectLayer,
     setPadEnabled,
-  } = useStore();
+  } = useStore(useShallow((s) => ({ fixtures: s.fixtures, fetchFixtures: s.fetchFixtures, dmxGroups: s.dmxGroups, fetchDmxGroups: s.fetchDmxGroups, updateDmxGroup: s.updateDmxGroup, setGroupMembership: s.setGroupMembership, deleteDmxGroup: s.deleteDmxGroup, groupLevels: s.groupLevels, groupMutes: s.groupMutes, groupMaxIntensity: s.groupMaxIntensity, setGroupLevel: s.setGroupLevel, setGroupMute: s.setGroupMute, setGroupColor: s.setGroupColor, setGroupMaxIntensity: s.setGroupMaxIntensity, setSelectedStageGroup: s.setSelectedStageGroup, showLock: s.showLock, addToast: s.addToast, selectFixture: s.selectFixture, effectLayers: s.effectLayers, updateEffectLayer: s.updateEffectLayer, setEffectLayerEnabled: s.setEffectLayerEnabled, removeEffectLayer: s.removeEffectLayer, setPadEnabled: s.setPadEnabled })));
 
   useEffect(() => {
     void fetchFixtures();

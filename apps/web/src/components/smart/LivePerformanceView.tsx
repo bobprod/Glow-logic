@@ -7,6 +7,7 @@ import { socket } from "../../lib/socket";
 import DmxStatusBadge from "./DmxStatusBadge";
 import GroupStrips from "./GroupStrips";
 import SceneController from "./SceneController";
+import { useShallow } from "zustand/react/shallow";
 
 function formatClock() {
   return new Date().toLocaleTimeString("fr-FR", { hour12: false });
@@ -23,7 +24,7 @@ export default function LivePerformanceView() {
     setSmartEditMode,
     setSmartPadViewMode,
     addToast,
-  } = useStore();
+  } = useStore(useShallow((s) => ({ bpm: s.bpm, currentProjectName: s.currentProjectName, previewMode: s.previewMode, smartBlackout: s.smartBlackout, setSmartBlackout: s.setSmartBlackout, setLivePerformanceMode: s.setLivePerformanceMode, setSmartEditMode: s.setSmartEditMode, setSmartPadViewMode: s.setSmartPadViewMode, addToast: s.addToast })));
   const [backendConnected, setBackendConnected] = useState(false);
   const [clock, setClock] = useState(formatClock);
   const [escapeHint, setEscapeHint] = useState(false);
