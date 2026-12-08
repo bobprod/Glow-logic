@@ -16,6 +16,7 @@ import { isPadActive } from "../../lib/padActivity";
 import { padsInRow, rowLaunchTargets } from "../../lib/apcPanel";
 import { resolveSelectionKeys } from "../../lib/groupSelectors";
 import ApcPadGrid from "./ApcPadGrid";
+import { dmxToPercent } from "../../lib/dmxLevel";
 
 const ZONE_IDS: Record<string, number> = { Face: 1, Piste: 2, Bar: 3, Dancefloor: 4 };
 
@@ -331,7 +332,7 @@ export default function ApcMiniPanel({ touch = false }: { touch?: boolean }) {
         })}
         <div className="flex min-w-0 flex-1 border-l border-white/10 pl-1.5">
           <VFader
-            value={Math.round((masterDimmer / 255) * 100)}
+            value={dmxToPercent(masterDimmer)}
             onChange={(v) => setMasterDimmer(Math.round((v / 100) * 255))}
             label="Master"
             title="Master dimmer"
