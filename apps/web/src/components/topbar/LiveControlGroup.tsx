@@ -4,6 +4,7 @@ import React from "react";
 import { StopCircle, Sun, Gauge } from "lucide-react";
 import useStore from "../../store/useStore";
 import { socket } from "../../lib/socket";
+import { dmxToPercent } from "../../lib/dmxLevel";
 
 // Zone centre, second bloc : Master et Vitesse (chacun avec son nom et sa valeur), puis BLACKOUT.
 export default function LiveControlGroup() {
@@ -28,7 +29,7 @@ export default function LiveControlGroup() {
     });
   };
 
-  const masterPercent = Math.round((masterDimmer / 255) * 100);
+  const masterPercent = dmxToPercent(masterDimmer);
   const speedLabel = effectSpeed.toFixed(2).replace(".", ",");
 
   return (
