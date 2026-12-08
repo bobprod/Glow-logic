@@ -73,8 +73,59 @@ Docstring de `dmx_monitor` : lecture seule de `ArtNetDMX.dmx_data`. Le moniteur 
 | `FT_SetBreakOff` | 0x1800b7f25 | Fin du break |
 | `FT_Purge` | 0x1800b7eac | Vidage des tampons avant envoi |
 | `FT_SetBaudRate` | 0x1800b7f08 | Vitesse 250 000 bauds |
-| `FT_SetLatencyTimer` | 0x1800b7fbf | Délai de remontée du pilote (à maîtriser côté pont) |
+| `FT_SetLatencyTimer` | 0x1800b7fbf | Délai de remontée du pilote (concerne les données reçues du chip, pas l'envoi DMX ; voir section 9) |
 | `FT_Write` | 0x1800b8234 | Écriture de la trame |
 | `FT_Open` / `FT_OpenEx` | 0x1800b7e9a / 0x1800b7ea2 | Ouverture du port |
 
 Confirmation : MyStrow génère le break en logiciel via D2XX (`SetBreakOn`/`SetBreakOff`), comme nous, mais par le pilote natif. Le réglage `FT_SetLatencyTimer` est à vérifier dans notre pont.
+
+## 8. Analyse REA approfondie de `ftd2xx.dll` (décompilation Ghidra)
+
+Ajout du 2026-12-08. Adresses de la session REA du jour (différentes de la section 7, qui pointait la table de chaînes).
+
+| Fonction | Adresse | Corps décompilé (Ghidra) | Code IOCTL |
+|---|---|---|---|
+| `FT_SetBreakOn` | 0x180001d8e | `FT_IoCtl(handle, 0x220110, nul, 0, nul, 0, …)` | 0x220110 |
+| `FT_SetBreakOff` | 0x180002bc1 | `FT_IoCtl(handle, 0x220114, nul, 0, nul, 0, …)` | 0x220114 |
+| `FT_SetLatencyTimer` | 0x180002149 | `FT_IoCtl(handle, 0x220170, &valeur, 1, nul, 0, …)` | 0x220170 |
+
+Lecture :
+- Le break n'est pas une écriture de trame : `FT_SetBreakOn` et `FT_SetBreakOff` ne sont que deux appels à `FT_IoCtl` sans donnée, un pour commencer le break, un pour le relâcher. C'est la durée entre les deux appels, côté Python (100 µs, section 2), qui fait le break.
+- `FT_SetLatencyTimer` envoie un seul octet de valeur au pilote. La valeur réelle utilisée par MyStrow n'est pas connue : elle dépend de l'appelant Python, non analysé.
+- Aucun appelant interne au DLL : ce sont des exports. Les appelants sont dans le `.exe` (pont Python via ctypes), pas trouvés par cette analyse.
+- Décodage des codes (calcul à partir de la définition Windows `CTL_CODE`, non vérifié dans la doc FTDI) : les trois codes ont le même type de périphérique 0x22 et des numéros de fonction 0x44, 0x45 et 0x5C. C'est cohérent avec trois commandes distinctes du même pilote.
+
+Conséquence pour Glow Logic : le pont Python fait déjà le break par `SetCommBreak` (port COM), donc une couche D2XX ne ferait pas le break plus précis. `FT_SetLatencyTimer` ne change rien à l'envoi DMX (voir section 9) : la latence n'est pas un levier pour notre sortie.
+
+Limites : pas de décompilation de l'appelant Python, pas de valeur de latence trouvée, IOCTL décodés par calcul sans vérification externe.
+
+## 9. Recherche FTDI et autres logiciels (ajout)
+
+Sources : documentation FTDI (D2XX Programmer's Guide, notes AN232B-04), documentation ENTTEC (comparatif Open DMX / Pro), issue QLC+ #1656 (mcallegari/qlcplus, janvier 2025, fermée sans confirmation explicite de la correction).
+
+### Timing Windows (cause principale)
+- QLC+ #1656 : sous Windows, break et MAB passent à plus de 15 ms. Cause décrite : `usleep` et `Sleep` arrondissent à la milliseconde, et la résolution réelle du minuteur système vaut 15,625 ms par défaut.
+- Piste proposée dans l'issue : `timeBeginPeriod(1)` pour le processus (`timeGetDevCaps` / `timeEndPeriod` pour le relâcher). L'auteur de l'issue note que QLC+ l'appelle au démarrage mais sans effet visible sur le DMX USB.
+- Notre pont Python fait `time.sleep(0.001)` et `time.sleep(0.0001)` : même risque. Ce cas confirme la piste 3 (résolution du minuteur) du HANDOFF, à mesurer avant d'adopter.
+
+### Architecture matérielle
+- ENTTEC Open DMX USB (70303) : aucun processeur, aucun tampon. Le PC fabrique tout le timing ; l'éditeur indique que le flux se dégrade quand le PC est occupé.
+- ENTTEC DMX USB Pro (70304) : processeur et tampon de trames dans le boîtier, isolation 1500 V, break et MAB configurables. Le timing ne dépend plus du PC.
+- Notre UTD-10 (Open DMX) est dans la première catégorie : sa stabilité dépend du timing logiciel. Une amélioration logicielle a donc une limite.
+
+### Latence FTDI
+- Le timer de latence (16 ms par défaut, réglable de 1 à 255 ms avec `FT_SetLatencyTimer` en D2XX) agit sur les données qui remontent du chip vers le PC (AN232B-04 ; Stack Overflow sur la latence VCP/D2XX).
+- Il ne change rien à l'écriture DMX. La note de la section 8 est corrigée en conséquence.
+
+### VCP ou D2XX
+- VCP : émule un port série standard (accès via le port COM). D2XX : accès direct au périphérique par DLL.
+- Non vérifié : si les deux peuvent coexister sur un même boîtier. Les sources trouvées ne le disent pas ; à ne pas affirmer sans test.
+
+### Durées DMX512-A
+- Break : au moins 92 µs côté émetteur (88 µs minimum côté récepteur, selon les anciennes versions).
+- MAB : au moins 8 µs.
+
+### Ce que cela change pour nous
+1. Le risque principal est le timing Windows, pas le choix du pilote. Une mesure (journal de période entre trames, déjà prévu) doit venir avant tout changement.
+2. Tester `timeBeginPeriod(1)` dans le pont est peu coûteux et directement relié au problème documenté.
+3. Une amélioration durable de la régularité passe par un boîtier avec processeur (type DMX USB Pro). Notre matériel actuel ne le permet pas.
