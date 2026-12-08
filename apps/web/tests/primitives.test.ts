@@ -98,6 +98,45 @@ test("StatusPill : le point décoratif est masqué aux lecteurs d'écran", () =>
   assert.match(rendu(createElement(StatusPill, { tone: "ok", label: "OK" })), /aria-hidden="true"/);
 });
 
+// Fader, Panel, Kbd (tranche 4)
+import { Fader, clampFader } from "../src/components/ui/primitives/Fader";
+import { Panel } from "../src/components/ui/primitives/Panel";
+import { Kbd } from "../src/components/ui/primitives/Kbd";
+
+test("Fader : valeur bornée dans [min, max]", () => {
+  assert.equal(clampFader(-5), 0);
+  assert.equal(clampFader(150), 100);
+  assert.equal(clampFader(42, 0, 100), 42);
+});
+
+test("Fader : valeur non numérique revient au minimum", () => {
+  assert.equal(clampFader(Number.NaN, 10, 90), 10);
+  assert.equal(clampFader(Number.POSITIVE_INFINITY, 0, 255), 0);
+});
+
+test("Fader : rendu en curseur avec libellé et bornes", () => {
+  const html = rendu(createElement(Fader, { label: "Master", value: 60, min: 0, max: 100, onChange: () => {} }));
+  assert.match(html, /type="range"/);
+  assert.match(html, /aria-label="Master"/);
+  assert.match(html, /max="100"/);
+});
+
+test("Fader : valeur hors plage affichée bornée", () => {
+  const html = rendu(createElement(Fader, { label: "Master", value: 999, min: 0, max: 255, onChange: () => {} }));
+  assert.match(html, /value="255"/);
+});
+
+test("Panel : titre visible et relié à la section", () => {
+  const html = rendu(createElement(Panel, { title: "Presets" }, "contenu"));
+  assert.match(html, /<section[^>]*aria-label="Presets"/);
+  assert.match(html, /<h2[^>]*>Presets<\/h2>/);
+  assert.ok(html.includes("contenu"));
+});
+
+test("Kbd : rendu en balise kbd", () => {
+  assert.match(rendu(createElement(Kbd, null, "Maj+Espace")), /<kbd[^>]*>Maj\+Espace<\/kbd>/);
+});
+
 if (echecs > 0) {
   console.error(`\n❌ primitives : ${echecs} échec(s)`);
   process.exit(1);
