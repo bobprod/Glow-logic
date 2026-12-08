@@ -91,10 +91,10 @@ export default function StatusGroup({ onOpenSettings }: { onOpenSettings: () => 
             Backend
           </div>
           <div
-            title={`Scène active: ${activeSceneName}`}
+            title={`Scène qui tourne : ${activeSceneName}`}
             className="max-w-[120px] truncate rounded-xl border border-white/5 bg-black/40 px-2.5 py-1.5 text-[10px] font-mono font-black text-cyan-300"
           >
-            {activeSceneName}
+            Scène : {activeSceneName}
           </div>
         </div>
       )}

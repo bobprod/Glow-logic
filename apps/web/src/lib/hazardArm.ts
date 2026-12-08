@@ -1,6 +1,6 @@
 // ─────────────────────────────────────────────────────────────────────────
 // hazardArm — arme ou désarme la sécurité laser / pyro côté serveur.
-// Même appel que EffectsArmingControl (POST /api/safety/arm). Lève une erreur si le serveur
+// Appel utilisé par le bouton LASER / PYRO de la barre du haut (POST /api/safety/arm). Lève une erreur si le serveur
 // refuse (par exemple rôle insuffisant) : l'appelant ne doit alors rien considérer comme armé.
 // ─────────────────────────────────────────────────────────────────────────
 

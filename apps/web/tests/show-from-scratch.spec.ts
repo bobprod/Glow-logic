@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { openSmart } from "./helpers/openSmart";
 import { stubBackend, type MockProject } from "./helpers/stubBackend";
 
 const seedFixtures = [
@@ -46,7 +47,7 @@ test.describe("Show de zero", () => {
       projects,
     });
 
-    await page.goto("/smart");
+    await openSmart(page);
     // Les pads sont dans le widget PERFORM ; sa surface par défaut est APC, les scènes live sont sur « Live ».
     await page.getByRole("button", { name: /PERFORM/ }).click();
     await page.getByRole("button", { name: "APC", exact: true }).locator("xpath=preceding-sibling::button[1]").click();
