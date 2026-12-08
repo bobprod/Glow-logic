@@ -2,6 +2,7 @@ import { spawn, ChildProcess } from "child_process";
 import * as path from "path";
 import { EventEmitter } from "events";
 import { getSetting } from "./database";
+import { describeSerialError } from "../core/outputs/serialPolicy";
 
 // ================================================================
 // Python DMX Bridge — Glow Logic v2
@@ -104,9 +105,11 @@ export class PythonDmxBridge extends EventEmitter {
             this.emit("ready");
           }
           if (msg.error) {
-            console.error(`❌ [Python DMX] ${msg.error}`);
-            require("./anomalyDetector").addAnomaly("PythonDMX", msg.error, "error");
-            this.emit("error", msg.error);
+            // S8 : message d'action si l'erreur de port est reconnue, sinon le texte d'origine.
+            const friendly = describeSerialError(String(msg.error), this.portPath) ?? String(msg.error);
+            console.error(`❌ [Python DMX] ${friendly}`);
+            require("./anomalyDetector").addAnomaly("PythonDMX", friendly, "error");
+            this.emit("error", friendly);
           }
         } catch { /* ignore non-JSON */ }
       }
@@ -115,8 +118,9 @@ export class PythonDmxBridge extends EventEmitter {
     proc.stderr?.on("data", (data: Buffer) => {
       const msg = data.toString().trim();
       if (msg) {
-        console.error(`[Python DMX stderr] ${msg}`);
-        require("./anomalyDetector").addAnomaly("PythonDMX_Stderr", msg, "warning");
+        const friendly = describeSerialError(msg, this.portPath) ?? msg;
+        console.error(`[Python DMX stderr] ${friendly}`);
+        require("./anomalyDetector").addAnomaly("PythonDMX_Stderr", friendly, "warning");
       }
     });
 

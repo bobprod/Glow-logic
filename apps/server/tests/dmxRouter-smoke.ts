@@ -63,8 +63,24 @@ async function main() {
     for (let v = 1; v <= 10; v += 1) dmxRouter.setChannel(U, CH, v);
     dmxRouter.flushNow();
     assert.equal(pyCount, 1, `python émis ${pyCount} fois (attendu 1)`);
-    assert.equal(usbCount, 1, `usbDmx émis ${usbCount} fois (attendu 1)`);
+    // S1 : python et usbDmx demandés ensemble partagent le port série ; seul python écrit.
+    assert.equal(usbCount, 0, `usbDmx émis ${usbCount} fois (attendu 0 : un seul émetteur série)`);
     assert.equal(lastPy.value, 10, `dernière valeur envoyée ${lastPy.value} (attendu 10)`);
+  });
+
+  // (a2) Batching USB seul : la règle S1 laisse le chemin USB fonctionner quand python est coupé.
+  check("(a2) batching USB seul : 10 writes = 1 emit/flush", () => {
+    dmxRouter.setOutputs({ usbDmx: true, python: false });
+    resetCounters();
+    // Canal 200 : jamais touché ailleurs, valeur finale différente de l'initiale.
+    for (let v = 1; v <= 10; v += 1) dmxRouter.setChannel(1, 200, v);
+    dmxRouter.flushNow();
+    const usbSent = usbCount;
+    const pySent = pyCount;
+    // Restauration avant les assertions : un échec ne doit pas couper python pour les cas suivants.
+    dmxRouter.setOutputs({ usbDmx: false, python: true });
+    assert.equal(usbSent, 1, `usbDmx émis ${usbSent} fois (attendu 1)`);
+    assert.equal(pySent, 0, `python émis ${pySent} fois (attendu 0)`);
   });
 
   // (b) Émission différentielle : ré-écrire la même valeur ne ré-émet rien.
