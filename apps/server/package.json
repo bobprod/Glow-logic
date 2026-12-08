@@ -21,7 +21,8 @@
     "test:inputs": "node -r ts-node/register/transpile-only -r ./tests/test-env.ts tests/tempoInputs.test.ts",
     "test:mode": "node -r ts-node/register/transpile-only -r ./tests/test-env.ts tests/modeMachine.test.ts",
     "test:groups": "node -r ts-node/register/transpile-only -r ./tests/test-env.ts tests/fixtureGroups.test.ts",
-    "test:llm": "node -r ts-node/register/transpile-only -r ./tests/test-env.ts tests/llmModels.test.ts"
+    "test:llm": "node -r ts-node/register/transpile-only -r ./tests/test-env.ts tests/llmModels.test.ts",
+    "test:portdetect": "node -r ts-node/register/transpile-only -r ./tests/test-env.ts tests/dmxPortDetect.test.ts"
   },
   "dependencies": {
     "@types/serialport": "^8.0.5",

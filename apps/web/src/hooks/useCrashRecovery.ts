@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef } from "react";
+import { useEffect } from "react";
 import useStore from "../store/useStore";
 
 const CRASH_SNAPSHOT_KEY = "glow-logic-crash-snapshot";
@@ -78,12 +78,16 @@ function readSnapshot(): CrashSnapshot | null {
   }
 }
 
-export function useCrashRecovery() {
-  const restoredRef = useRef(false);
+// Une seule restauration par chargement de page. Un changement de route côté client
+// (/smart → /, par exemple en cliquant sur DESIGN) remonte AppShell mais n'est pas un plantage :
+// restaurer alors un instantané plus ancien annulerait ce que l'utilisateur vient de faire.
+// La variable vit dans le module : elle repart à zéro à chaque vrai rechargement.
+let restoredThisPageLoad = false;
 
+export function useCrashRecovery() {
   useEffect(() => {
-    if (!restoredRef.current) {
-      restoredRef.current = true;
+    if (!restoredThisPageLoad) {
+      restoredThisPageLoad = true;
       const snapshot = readSnapshot();
       const freshEnough = snapshot && Date.now() - snapshot.updatedAt < MAX_RESTORE_AGE_MS;
 

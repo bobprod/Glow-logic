@@ -6,6 +6,7 @@ import useStore, { type DmxGroup } from "../../store/useStore";
 import { dmxEngine } from "../../lib/dmxEngine";
 import { socket } from "../../lib/socket";
 import { effectiveGroupLevel } from "../../lib/effectLayers";
+import { dmxToPercent } from "../../lib/dmxLevel";
 
 const LIVE_GROUP_ZONE_IDS: Record<string, number> = {
   Face: 1,
@@ -29,7 +30,7 @@ function dimmerValueForGroup(group: DmxGroup, fixtures: any[]) {
     maxValue = Math.max(maxValue, dmxEngine.getChannel(universe, channel));
   });
 
-  return Math.round((maxValue / 255) * 100);
+  return dmxToPercent(maxValue);
 }
 
 function emitGroupIntensity(group: DmxGroup, level: number, masterDimmer: number) {
@@ -91,7 +92,7 @@ export default function GroupStrips({ performanceMode = false, readonly = false 
   const [dragOrder, setDragOrder] = useState<number | null>(null);
   const [vuLevels, setVuLevels] = useState<Record<string, number>>({});
   const sortedGroups = useMemo(() => [...dmxGroups].sort((a, b) => a.order - b.order), [dmxGroups]);
-  const masterPercent = Math.round((masterDimmer / 255) * 100);
+  const masterPercent = dmxToPercent(masterDimmer);
   // Layout "performance" : compact + master masqué. Dérivé de live (source unique)
   // avec fallback sur la prop performanceMode d'origine.
   const isPerformanceLayout = live || performanceMode;

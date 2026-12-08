@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { openSmart } from "./helpers/openSmart";
 import { stubBackend, type MockProject } from "./helpers/stubBackend";
 
 const seedFixtures = [
@@ -46,7 +47,10 @@ test.describe("Show de zero", () => {
       projects,
     });
 
-    await page.goto("/smart");
+    await openSmart(page);
+    // Les pads sont dans le widget PERFORM ; sa surface par défaut est APC, les scènes live sont sur « Live ».
+    await page.getByRole("button", { name: /PERFORM/ }).click();
+    await page.getByRole("button", { name: "APC", exact: true }).locator("xpath=preceding-sibling::button[1]").click();
     await expect(page.locator(".scene-pads-grid")).toBeVisible();
 
     page.once("dialog", async (dialog) => {
@@ -58,11 +62,15 @@ test.describe("Show de zero", () => {
     await expect(page.getByRole("button", { name: /Scene Dancefloor/i })).toBeVisible();
     await expect(page.getByTestId("scene-pad")).toHaveCount(6);
 
-    await page.getByRole("button", { name: "Pads -> Arrangement" }).click();
+    // « Pads -> Arrangement » est dans le menu ⋯ de la timeline.
+    await page.locator(".timeline-more-menu-button").first().click();
+    await page.locator(".timeline-arrangement-generate-button").click();
     await expect(page.locator(".timeline-clip")).toHaveCount(6);
     await expect(page.locator(".timeline-clip").filter({ hasText: "ACCUEIL DOUX" })).toBeVisible();
 
-    await page.getByText("Current Project").click();
+    // Le projet courant est dans le menu ⋯ de la barre du haut.
+    await page.getByRole("button", { name: "Menu plus d'options" }).click();
+    await page.getByTitle("Ouvrir le projet courant").click();
     await page.getByLabel("Nom du projet").fill("Show E2E Mariage");
     await page.getByLabel("Sauvegarder projet").click();
 
@@ -80,7 +88,9 @@ test.describe("Show de zero", () => {
     await page.getByRole("button", { name: "Generer" }).click();
     await expect(page.getByRole("button", { name: /Scene Warmup blue/i })).toBeVisible();
 
-    await page.getByText("Current Project").click();
+    // Le projet courant est dans le menu ⋯ de la barre du haut.
+    await page.getByRole("button", { name: "Menu plus d'options" }).click();
+    await page.getByTitle("Ouvrir le projet courant").click();
     await page.getByTestId("project-row-1").click();
 
     await expect(page.getByRole("button", { name: /Scene Accueil doux/i })).toBeVisible();

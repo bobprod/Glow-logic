@@ -55,6 +55,7 @@ import { normalizeProjectState } from "../lib/projectMigration";
 import { effectiveGroupLevel } from "../lib/effectLayers";
 import { DEFAULT_WIDGETS } from "../store/slices/smartModeSlice";
 import { clearHistory } from "../store/history";
+import { dmxToPercent } from "../lib/dmxLevel";
 
 const ZONE_MAP: Record<string, { pageId: number; widgetId: number }> = {
   Master: { pageId: 1, widgetId: 1 },
@@ -719,7 +720,7 @@ export default function SmartDashboard() {
           }
 
           if (matched) {
-            const percent = Math.round((data.value / 255) * 100);
+            const percent = dmxToPercent(data.value);
             setSmartZoneValue(zoneKey, percent);
             break; // Done with this zone
           }
