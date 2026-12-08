@@ -176,7 +176,12 @@ export default function DmxSetupWizard({ onClose, onSuccess }: DmxSetupWizardPro
       if (res.ok) {
         const data = await res.json();
         setComPorts(data);
-        if (data.length > 0) {
+        // Préselection : le port trouvé par le serveur (même règle que le pont au démarrage),
+        // sinon le premier port de la liste.
+        const detection = await fetch(`${API_BASE}/api/dmx/detect`).then((r) => (r.ok ? r.json() : null)).catch(() => null);
+        if (detection?.port && data.some((p: { path: string }) => p.path === detection.port)) {
+          setSelectedComPort(detection.port);
+        } else if (data.length > 0) {
           setSelectedComPort(data[0].path);
         }
       }
@@ -265,6 +270,9 @@ export default function DmxSetupWizard({ onClose, onSuccess }: DmxSetupWizardPro
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
             usb_dmx_enabled: "1",
+            // Le pont Python lit python_dmx_port en premier : on écrit les deux pour que le choix
+            // de l'assistant soit celui réellement utilisé (le pont repart au prochain démarrage).
+            python_dmx_port: selectedComPort,
             usb_dmx_port: selectedComPort,
             usb_dmx_universe: "1",
             usb_dmx_transport: usbTransport

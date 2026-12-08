@@ -4,8 +4,10 @@ import type { Server } from "socket.io";
 import { dmxRouter } from "../services/dmxRouter";
 import { usbDmx } from "../services/usbDmx";
 import { outputHealth } from "../services/outputHealth";
+import { pythonDmx } from "../services/pythonDmx";
+import { detectDmxPort, listDmxPortCandidates } from "../services/dmxPortDetect";
 import { getNetworkAdapters, configureStaticIp, pollArtNetNodes, diagnoseUsbPort } from "../services/network";
-import { saveScene, getScenes, getSceneById, saveCueList, getCueLists, getCueListById, updateCueList, deleteScene as deleteSceneDb, deleteCueList as deleteCueListDb, } from "../services/database";
+import { getSetting, saveScene, getScenes, getSceneById, saveCueList, getCueLists, getCueListById, updateCueList, deleteScene as deleteSceneDb, deleteCueList as deleteCueListDb, } from "../services/database";
 
 // Routes matériel et scènes/cues : USB DMX, patch, réseau, routeur DMX, flush, live, scènes, cues.
 // `io` et `getDmxOutputStatus` viennent de index.ts (la route flush émet sur les sockets).
@@ -13,16 +15,28 @@ export function createHardwareRouter(io: Server, getDmxOutputStatus: () => unkno
   const router = Router();
 
 // ── USB DMX Routes ──────────────────────────────────────────
+// Même règle de reconnaissance que la détection automatique du pont (services/dmxPortDetect).
 router.get("/api/dmx/ports", async (_req, res) => {
   try {
     const ports = await SerialPort.list();
-    const ftdiPorts = ports.filter(
-      (p) =>
-        p.vendorId === "0403" || // FTDI vendor ID
-        p.manufacturer?.toLowerCase().includes("ftdi") ||
-        p.manufacturer?.toLowerCase().includes("doremidi")
+    const candidats = listDmxPortCandidates(
+      ports.map((p) => ({ path: p.path, vendorId: p.vendorId, manufacturer: p.manufacturer }))
     );
-    res.json(ftdiPorts.length > 0 ? ftdiPorts : ports);
+    const parChemin = new Map(ports.map((p) => [p.path, p]));
+    res.json(candidats.map((c) => parChemin.get(c.path)));
+  } catch (err) {
+    res.status(500).json({ error: String(err) });
+  }
+});
+
+// Diagnostic : quel port la détection choisit, et quel port le pont utilise réellement.
+// Lu par l'assistant de configuration pour préselectionner le bon port.
+router.get("/api/dmx/detect", async (_req, res) => {
+  try {
+    const configured = getSetting("python_dmx_port") || getSetting("usb_dmx_port") || "";
+    const choice = await detectDmxPort(configured);
+    const bridge = pythonDmx.getStatus();
+    res.json({ ...choice, configured, bridgePort: bridge.port, bridgeReady: bridge.ready });
   } catch (err) {
     res.status(500).json({ error: String(err) });
   }

@@ -7,6 +7,7 @@ import { initSacn } from "./services/sacn";
 import { dmxRouter } from "./services/dmxRouter";
 import { usbDmx } from "./services/usbDmx";
 import { DEFAULT_PYTHON_DMX_PORT, pythonDmx } from "./services/pythonDmx";
+import { detectDmxPort } from "./services/dmxPortDetect";
 import { registerLiveControlHandlers } from "./services/liveControl";
 import { startOscControl } from "./services/oscControl";
 import { llmRouter } from "./routes/llm";
@@ -210,9 +211,20 @@ export function startServer(port = PORT) {
   startOscControl(io);
 
   // Start Python DMX Bridge (primary DMX output — configurable, defaults to the current test rig)
-  const pythonDmxPort = getSetting("python_dmx_port") || getSetting("usb_dmx_port") || DEFAULT_PYTHON_DMX_PORT;
+  // Le port est détecté sur la machine (adaptateur FTDI / DOREMiDi / ENTTEC) ; le réglage
+  // enregistré n'est gardé que s'il existe encore. Sinon on retombe sur le défaut.
+  const configuredDmxPort = getSetting("python_dmx_port") || getSetting("usb_dmx_port") || "";
   usbDmx.updateConfig(false, "", 1); // Release the FTDI port for the Python bridge.
-  pythonDmx.start(pythonDmxPort);
+  void detectDmxPort(configuredDmxPort)
+    .catch((err) => {
+      console.error("⚠️ [DMX] Détection des ports impossible :", err);
+      return { port: null, source: "none" as const, reason: "détection impossible" };
+    })
+    .then((choice) => {
+      const pythonDmxPort = choice.port ?? DEFAULT_PYTHON_DMX_PORT;
+      console.log(`🔌 [DMX] Pont Python sur ${pythonDmxPort} — ${choice.reason}`);
+      pythonDmx.start(pythonDmxPort);
+    });
   pythonDmx.on("ready", () => {
     dmxRouter.setOutputs({ python: true, usbDmx: false });
     outputHealth.reportConfigChange();
