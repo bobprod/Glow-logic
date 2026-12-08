@@ -14,6 +14,7 @@ import {
   Timer,
   Zap,
 } from "lucide-react";
+import { useShallow } from "zustand/react/shallow";
 
 interface CueChannel {
   universe: number;
@@ -43,7 +44,7 @@ const CUE_COLORS = [
 ];
 
 export default function CueClipPanel() {
-  const { addToast, addClip, addMarker, clips } = useStore();
+  const { addToast, addClip, addMarker, clips } = useStore(useShallow((s) => ({ addToast: s.addToast, addClip: s.addClip, addMarker: s.addMarker, clips: s.clips })));
   const [cueLists, setCueLists] = useState<CueList[]>([]);
   const [selectedListId, setSelectedListId] = useState<number | null>(null);
   const [playing, setPlaying] = useState(false);

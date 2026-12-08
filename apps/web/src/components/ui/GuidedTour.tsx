@@ -3,6 +3,7 @@
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { ChevronLeft, ChevronRight, X } from "lucide-react";
 import useStore from "../../store/useStore";
+import { useShallow } from "zustand/react/shallow";
 
 const TOUR_EVENT = "glowlogic:start-tour";
 
@@ -30,7 +31,7 @@ export default function GuidedTour() {
     setIsTimelineVisible,
     setIsSidebarVisible,
     addToast,
-  } = useStore();
+  } = useStore(useShallow((s) => ({ setAppMode: s.setAppMode, setProView: s.setProView, setIsTimelineVisible: s.setIsTimelineVisible, setIsSidebarVisible: s.setIsSidebarVisible, addToast: s.addToast })));
 
   const steps = useMemo<TourStep[]>(() => [
     {

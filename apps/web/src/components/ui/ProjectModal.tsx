@@ -5,6 +5,7 @@ import { createPortal } from 'react-dom';
 import { X, Save, FolderOpen, Trash2, Clock, CheckCircle2, AlertTriangle, Download, Upload, PackageCheck, Sparkles } from 'lucide-react';
 import useStore from '../../store/useStore';
 import { API_BASE } from '../../lib/config';
+import { useShallow } from "zustand/react/shallow";
 
 interface ProjectModalProps {
     onClose: () => void;
@@ -323,7 +324,7 @@ export const ProjectModal: React.FC<ProjectModalProps> = ({ onClose }) => {
         restoreShowSnapshot,
         deleteShowSnapshot,
         addToast,
-    } = useStore();
+    } = useStore(useShallow((s) => ({ availableProjects: s.availableProjects, fetchProjects: s.fetchProjects, saveProject: s.saveProject, loadProject: s.loadProject, deleteProject: s.deleteProject, currentProjectName: s.currentProjectName, showSnapshots: s.showSnapshots, refreshShowSnapshots: s.refreshShowSnapshots, createShowSnapshot: s.createShowSnapshot, restoreShowSnapshot: s.restoreShowSnapshot, deleteShowSnapshot: s.deleteShowSnapshot, addToast: s.addToast })));
 
     const [mounted, setMounted] = useState(false);
     const [projectName, setProjectName] = useState(currentProjectName || '');

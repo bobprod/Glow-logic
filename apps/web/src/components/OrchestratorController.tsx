@@ -19,6 +19,7 @@ import {
   isHazard,
   type FixtureCategoryId,
 } from "../lib/fixtureCategories";
+import { useShallow } from "zustand/react/shallow";
 
 // Nombre de slots par page de pads (aligné sur LooksBoard/SceneController).
 const SLOTS_PER_PAGE = 16;
@@ -158,7 +159,7 @@ export default function OrchestratorController({ fixtures: propFixtures = [] }: 
     playlist, currentTrackIndex, updateTrackSettings,
     setIsPlaying, setCurrentTrackIndex, masterVolume, setMasterVolume,
     addToast, laserArmed, pyroArmed,
-  } = useStore();
+  } = useStore(useShallow((s) => ({ fixtures: s.fixtures, addSmartPad: s.addSmartPad, updateSmartPad: s.updateSmartPad, deleteSmartPad: s.deleteSmartPad, smartPads: s.smartPads, setGroupLevel: s.setGroupLevel, setGroupMute: s.setGroupMute, setGroupColor: s.setGroupColor, groupLevels: s.groupLevels, groupMutes: s.groupMutes, groupColors: s.groupColors, groupMaxIntensity: s.groupMaxIntensity, bpm: s.bpm, smartBlackout: s.smartBlackout, setSmartBlackout: s.setSmartBlackout, addClip: s.addClip, viewStart: s.viewStart, playlist: s.playlist, currentTrackIndex: s.currentTrackIndex, updateTrackSettings: s.updateTrackSettings, setIsPlaying: s.setIsPlaying, setCurrentTrackIndex: s.setCurrentTrackIndex, masterVolume: s.masterVolume, setMasterVolume: s.setMasterVolume, addToast: s.addToast, laserArmed: s.laserArmed, pyroArmed: s.pyroArmed })));
 
   const activeFixtures = propFixtures.length > 0 ? propFixtures : storeFixtures;
 

@@ -34,6 +34,7 @@ import AiInspectorPanel from "./AiInspectorPanel";
 import FixtureInspectorPanel from "./FixtureInspectorPanel";
 import SelectionPanel from "./SelectionPanel";
 import GroupInspectorPanel from "./GroupInspectorPanel";
+import { useShallow } from "zustand/react/shallow";
 
 type LibraryKind = "fixture_profile" | "look_preset" | "show_template" | "venue_template";
 type LibraryScope = "system" | "user" | "community";
@@ -165,7 +166,7 @@ export default function SmartSidebar() {
     fixtures,
     dmxGroups,
     aiInspectorLogs,
-  } = useStore();
+  } = useStore(useShallow((s) => ({ appMode: s.appMode, smartSidebarPanel: s.smartSidebarPanel, setSmartSidebarPanel: s.setSmartSidebarPanel, selectedFixtureId: s.selectedFixtureId, selectedFixtureIds: s.selectedFixtureIds, selectFixture: s.selectFixture, selectedStageGroup: s.selectedStageGroup, setSelectedStageGroup: s.setSelectedStageGroup, fixtures: s.fixtures, dmxGroups: s.dmxGroups, aiInspectorLogs: s.aiInspectorLogs })));
   const selectedFixture = fixtures.find((fixture) => String(fixture.nodeId) === selectedFixtureId || String(fixture.id) === selectedFixtureId);
   const selectedGroup = dmxGroups.find((group) => group.id === selectedStageGroup || group.name === selectedStageGroup);
   // Les deux panneaux (projecteur, journal IA) vivent sous un seul onglet « Inspecteur ».
@@ -318,7 +319,7 @@ function WidgetToolboxPanel() {
     setSmartWidgets,
     updateSmartWidget,
     reorderSmartWidgets,
-  } = useStore();
+  } = useStore(useShallow((s) => ({ smartWidgets: s.smartWidgets, setSmartWidgets: s.setSmartWidgets, updateSmartWidget: s.updateSmartWidget, reorderSmartWidgets: s.reorderSmartWidgets })));
   const sortedWidgets = useMemo(() => [...smartWidgets].sort((a, b) => a.order - b.order), [smartWidgets]);
   const visibleCount = sortedWidgets.filter((widget) => widget.visible).length;
 
@@ -495,7 +496,7 @@ export function SmartLibraryPanel({ buildMode }: { buildMode: boolean }) {
     playlist,
     selectedFixtureId,
     selectFixture,
-  } = useStore();
+  } = useStore(useShallow((s) => ({ smartPads: s.smartPads, addSmartPad: s.addSmartPad, fetchFixtures: s.fetchFixtures, addToast: s.addToast, addClip: s.addClip, addMarker: s.addMarker, setDuration: s.setDuration, playlist: s.playlist, selectedFixtureId: s.selectedFixtureId, selectFixture: s.selectFixture })));
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const gdtfInputRef = useRef<HTMLInputElement | null>(null);
   const [fixtures, setFixtures] = useState<FixtureListing[]>([]);

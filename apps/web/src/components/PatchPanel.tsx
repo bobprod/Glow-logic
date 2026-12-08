@@ -12,6 +12,7 @@ import FixtureProfileBuilder from './ui/FixtureProfileBuilder';
 import PatchEditor from './smart/PatchEditor';
 import MyFixturesView, { type FixtureCard } from './patch/MyFixturesView';
 import { DrawerRight, DrawerRightHandle, DrawerBottom, DrawerBottomHandle } from './shell/DesignDrawers';
+import { useShallow } from "zustand/react/shallow";
 const ControlsDrawer = React.lazy(() => import('./smart/ControlsDrawer'));
 import AddFixturesSheet from './patch/AddFixturesSheet';
 import { normalizeFixtureRecord, overlayPatchAddresses } from '../store/slices/smartModeSlice';
@@ -523,7 +524,7 @@ export default function PatchPanel() {
     setDesignStep,
     fetchFixtures,
     fixtures: storeFixtures,
-  } = useStore();
+  } = useStore(useShallow((s) => ({ nodes: s.nodes, updateNodeData: s.updateNodeData, addNode: s.addNode, addToast: s.addToast, onNodesChange: s.onNodesChange, selectedFixtureId: s.selectedFixtureId, setSelectedFixtureId: s.setSelectedFixtureId, selectedFixtureIds: s.selectedFixtureIds, setSelectedFixtureIds: s.setSelectedFixtureIds, isBottomPanelVisible: s.isBottomPanelVisible, setIsBottomPanelVisible: s.setIsBottomPanelVisible, isRightPanelVisible: s.isRightPanelVisible, setIsRightPanelVisible: s.setIsRightPanelVisible, smartPads: s.smartPads, addSmartPad: s.addSmartPad, currentProjectName: s.currentProjectName, showLock: s.showLock, appMode: s.appMode, dmxGroups: s.dmxGroups, setGroupMembership: s.setGroupMembership, setDesignStep: s.setDesignStep, fetchFixtures: s.fetchFixtures, fixtures: s.fixtures })));
 
   // Helper to find next free contiguous address block in a universe
   const findNextFreeAddress = (totalChannels: number, universe: number, excludeNodeId?: string) => {

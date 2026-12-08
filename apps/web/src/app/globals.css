@@ -17,6 +17,24 @@
   --breakpoint-md: 48rem; /* 768px : tablette */
   --breakpoint-lg: 64rem; /* 1024px */
   --breakpoint-xl: 80rem; /* 1280px : bureau */
+
+  /* Durées communes des animations d'interface (une seule source). */
+  --duration-fast: 150ms; /* survol, pression */
+  --duration-base: 220ms; /* ouverture de panneau, changement d'état */
+  --duration-slow: 300ms; /* transitions de page ; au-delà, c'est trop lent pour l'interface */
+}
+
+/* Préférence « réduire les animations » du système : les animations et transitions
+   deviennent quasi instantanées. L'état final reste identique. */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
 }
 
 /* Cible tactile minimale (44 px), pour les pads et boutons utilisés au doigt. */

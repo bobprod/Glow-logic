@@ -35,6 +35,7 @@ import { ensureAuthToken, setAuthToken } from "../lib/config";
 import { stepLayout, stepHasPanels } from "../lib/stepLayout";
 import { DrawerRight, DrawerRightHandle, DrawerBottom, DrawerBottomHandle } from "./shell/DesignDrawers";
 import { FixturePosition } from "./placement/FixturePosition";
+import { useShallow } from "zustand/react/shallow";
 
 // Lazy loading for heavy components
 const SmartDashboard = lazy(() => import("./SmartDashboard"));
@@ -116,7 +117,7 @@ function FlowCanvas() {
     setSelectedNode,
     selectFixture,
     toggleFixtureSelection,
-  } = useStore();
+  } = useStore(useShallow((s) => ({ nodes: s.nodes, edges: s.edges, onNodesChange: s.onNodesChange, onEdgesChange: s.onEdgesChange, onConnect: s.onConnect, addNode: s.addNode, setSelectedNode: s.setSelectedNode, selectFixture: s.selectFixture, toggleFixtureSelection: s.toggleFixtureSelection })));
 
   const { project } = useReactFlow();
 
@@ -278,7 +279,7 @@ export default function AppShell({ routeMode }: AppShellProps = {}) {
     selectFixture,
     addToast, saveProject, currentProjectName,
     livePerformanceMode, setLivePerformanceMode,
-  } = useStore();
+  } = useStore(useShallow((s) => ({ appMode: s.appMode, setAppMode: s.setAppMode, proView: s.proView, setProView: s.setProView, designStep: s.designStep, setDesignStep: s.setDesignStep, isBottomPanelVisible: s.isBottomPanelVisible, setIsBottomPanelVisible: s.setIsBottomPanelVisible, isDesignRailCollapsed: s.isDesignRailCollapsed, setIsDesignRailCollapsed: s.setIsDesignRailCollapsed, isRightPanelVisible: s.isRightPanelVisible, setIsRightPanelVisible: s.setIsRightPanelVisible, activeRightTab: s.activeRightTab, setActiveRightTab: s.setActiveRightTab, selectFixture: s.selectFixture, addToast: s.addToast, saveProject: s.saveProject, currentProjectName: s.currentProjectName, livePerformanceMode: s.livePerformanceMode, setLivePerformanceMode: s.setLivePerformanceMode })));
   // Groupe sélectionné sur le plan : la colonne de droite affiche son inspecteur au lieu des Looks.
   const selectedStageGroup = useStore((s) => s.selectedStageGroup);
   const setSelectedStageGroup = useStore((s) => s.setSelectedStageGroup);

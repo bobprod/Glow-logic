@@ -3,6 +3,7 @@
 import React from "react";
 import { SlidersHorizontal, Music, X, Crosshair, PanelBottom, PanelBottomClose } from "lucide-react";
 import useStore from "../../store/useStore";
+import { useShallow } from "zustand/react/shallow";
 
 // Outils timeline. Les handlers restent dans MacroTimeline : on lui envoie des commandes via le store.
 //   variant "timeline" : AUTO, AUDIO, FOLLOW, rendus dans l'en-tête de la timeline (MacroTimeline).
@@ -16,7 +17,7 @@ export default function TimelineToolsGroup({ variant = "topbar" }: { variant?: "
     setTimelineFollowPlayhead,
     timelineAudioName,
     requestTimelineCommand,
-  } = useStore();
+  } = useStore(useShallow((s) => ({ isTimelineVisible: s.isTimelineVisible, setIsTimelineVisible: s.setIsTimelineVisible, timelineFollowPlayhead: s.timelineFollowPlayhead, setTimelineFollowPlayhead: s.setTimelineFollowPlayhead, timelineAudioName: s.timelineAudioName, requestTimelineCommand: s.requestTimelineCommand })));
 
   // AUTO / AUDIO : les handlers vivent dans MacroTimeline ; on lui envoie la commande
   // et on ouvre la timeline pour que le résultat soit visible.
