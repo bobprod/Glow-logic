@@ -1,0 +1,182 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<title>Wireframe — Widget COB LED 13CH</title>
+<style>
+  :root { --bg:#0b0d10; --panel:#14171c; --line:#2a2f37; --txt:#c9d1d9; --mute:#6b7480; --acc:#5fd3e6; --warn:#e3b341; --note:#f2cc60; }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--bg); color:var(--txt); font:13px/1.45 system-ui, "Segoe UI", sans-serif; padding:24px; }
+  h1 { font-size:18px; margin:0 0 4px; }
+  h2 { font-size:14px; margin:28px 0 10px; color:var(--acc); text-transform:uppercase; letter-spacing:.06em; }
+  p.lead { color:var(--mute); margin:0 0 18px; }
+  .screens { display:flex; gap:24px; flex-wrap:wrap; align-items:flex-start; }
+  .screen { width:300px; }
+  .screen > .cap { font-size:12px; color:var(--mute); margin-bottom:6px; }
+  .tiroir { background:var(--panel); border:1px solid var(--line); border-radius:8px; padding:12px; position:relative; }
+  .tiroir-head { display:flex; justify-content:space-between; align-items:center; border-bottom:1px solid var(--line); padding-bottom:8px; margin-bottom:10px; }
+  .tiroir-head b { font-size:13px; }
+  .tag { font-size:10px; color:var(--mute); border:1px solid var(--line); padding:1px 6px; border-radius:4px; }
+  .row { display:flex; align-items:center; gap:8px; height:30px; }
+  .lbl { width:88px; flex-shrink:0; font-weight:600; color:#e6edf3; font-size:12px; }
+  .bar { flex:1; height:6px; background:#222831; border-radius:3px; position:relative; }
+  .bar i { position:absolute; left:0; top:0; bottom:0; background:var(--acc); border-radius:3px; opacity:.7; }
+  .knob { position:absolute; top:-4px; width:14px; height:14px; border-radius:50%; background:#e6edf3; margin-left:-7px; }
+  .val { width:44px; text-align:right; font-family:ui-monospace, Consolas, monospace; color:var(--acc); font-size:11px; }
+  .dmx { width:54px; text-align:right; font-family:ui-monospace, Consolas, monospace; color:var(--mute); font-size:10px; }
+  .chips { display:flex; gap:6px; flex:1; }
+  .chip { width:18px; height:18px; border-radius:50%; border:1px solid #3a414b; }
+  .chip.on { outline:2px solid var(--acc); outline-offset:2px; }
+  .sel { flex:1; background:#0e1116; border:1px solid var(--line); border-radius:5px; padding:3px 6px; font-size:12px; color:#e6edf3; }
+  .btn { border:1px solid var(--line); background:#1b2028; color:#e6edf3; border-radius:5px; padding:3px 8px; font-size:11px; font-weight:600; }
+  .btn.on { border-color:var(--acc); color:var(--acc); }
+  .sep { border-top:1px solid #1f242c; margin:8px 0; }
+  .fold { border:1px dashed #2f3640; border-radius:6px; padding:6px 8px; margin:4px 0; color:var(--mute); font-size:12px; }
+  .fold-open { border:1px solid #2f3640; border-radius:6px; padding:6px 8px; margin:4px 0; }
+  .eff { display:flex; align-items:center; gap:6px; height:34px; }
+  .eff .lbl { width:76px; }
+  .readout { margin-top:8px; background:#0e1116; border:1px solid var(--line); border-radius:6px; padding:6px 8px; font-family:ui-monospace, Consolas, monospace; font-size:10.5px; color:var(--mute); }
+  .readout b { color:#e6edf3; font-weight:600; }
+  .pin { position:absolute; width:20px; height:20px; border-radius:50%; background:var(--note); color:#000; font-weight:700; font-size:11px; display:flex; align-items:center; justify-content:center; box-shadow:0 0 0 2px var(--bg); }
+  .notes { width:100%; max-width:920px; }
+  .notes ol { padding-left:20px; margin:0; }
+  .notes li { margin:6px 0; }
+  .flag { color:var(--warn); font-weight:600; }
+  table { border-collapse:collapse; width:100%; max-width:920px; font-size:12px; }
+  td, th { border:1px solid var(--line); padding:6px 8px; text-align:left; vertical-align:top; }
+  th { background:#161b22; color:#e6edf3; }
+  .stripe { height:4px; border-radius:2px; background:linear-gradient(90deg,#222831 0%,var(--acc) 50%,#222831 100%); }
+</style>
+</head>
+<body>
+
+<h1>Wireframe — Widget COB LED 13CH</h1>
+<p class="lead">Basse fidélité, pour valider la structure avant tout code. Tiroir latéral, une colonne, valeurs DMX visibles. Les numéros jaunes renvoient aux annotations en bas de page.</p>
+
+<h2>États du widget</h2>
+<div class="screens">
+
+  <!-- ÉTAT 1 : repos -->
+  <div class="screen">
+    <div class="cap">A. Repos — Face 1 (même profil que Face 2 : commande groupée)</div>
+    <div class="tiroir">
+      <div class="tiroir-head"><b>COB LED 13CH · Face 1</b><span class="tag">2 projecteurs</span></div>
+
+      <div class="row"><span class="lbl">Blanc chaud</span><div class="bar"><i style="width:40%"></i><span class="knob" style="left:40%"></span></div><span class="val">40%</span><span class="dmx">102</span></div>
+      <div class="row"><span class="lbl">Blanc froid</span><div class="bar"><i style="width:0%"></i><span class="knob" style="left:0%"></span></div><span class="val">0%</span><span class="dmx">0</span></div>
+      <span class="pin" style="left:-10px;top:88px">1</span>
+
+      <div class="sep"></div>
+
+      <div class="row"><span class="lbl">Couleur</span>
+        <div class="chips">
+          <span class="chip" style="background:#fff"></span><span class="chip" style="background:#f33"></span><span class="chip" style="background:#f80"></span><span class="chip" style="background:#fe3"></span><span class="chip" style="background:#3c3"></span><span class="chip" style="background:#3cc"></span><span class="chip" style="background:#36f"></span>
+        </div>
+      </div>
+      <span class="pin" style="left:-10px;top:166px">2</span>
+
+      <div class="fold">▸ Réglage fin RVB (R · V · B)</div>
+      <span class="pin" style="left:-10px;top:200px">3</span>
+
+      <div class="row"><span class="lbl">Intensité</span><div class="bar"><i style="width:100%"></i><span class="knob" style="left:100%"></span></div><span class="val">100%</span><span class="dmx">255</span></div>
+      <div class="row"><span class="lbl">Strobe</span><div class="bar"><i style="width:0%"></i><span class="knob" style="left:0%"></span></div><span class="val">Arrêté</span><span class="dmx">0</span></div>
+
+      <div class="sep"></div>
+
+      <div class="eff"><span class="lbl">Effet COB</span><select class="sel"><option>Aucun</option></select><button class="btn">Avant</button><span class="val">—</span></div>
+      <span class="pin" style="left:-10px;top:352px">4</span>
+      <div class="eff"><span class="lbl">Effet RVB</span><select class="sel"><option>Aucun</option></select><button class="btn">Avant</button><span class="val">—</span></div>
+
+      <div class="readout"><b>Envoyé (CH1–CH13)</b><br>
+        CH1 255 · CH2 000 · CH3 102 · CH4 000 · CH5 000 · CH6 000<br>
+        CH7 000 · CH8 000 · CH9 000 · CH10 000 · CH11 000 · CH12 000 · CH13 000
+      </div>
+      <span class="pin" style="left:-10px;top:440px">5</span>
+    </div>
+  </div>
+
+  <!-- ÉTAT 2 : effet COB choisi, sens et vitesse -->
+  <div class="screen">
+    <div class="cap">B. Effet COB actif — sélection et sens</div>
+    <div class="tiroir">
+      <div class="tiroir-head"><b>COB LED 13CH · Face 1</b><span class="tag">2 projecteurs</span></div>
+
+      <div class="row"><span class="lbl">Blanc chaud</span><div class="bar"><i style="width:0%"></i><span class="knob" style="left:0%"></span></div><span class="val">0%</span><span class="dmx">0</span></div>
+      <div class="row"><span class="lbl">Blanc froid</span><div class="bar"><i style="width:0%"></i><span class="knob" style="left:0%"></span></div><span class="val">0%</span><span class="dmx">0</span></div>
+
+      <div class="sep"></div>
+      <div class="row"><span class="lbl">Couleur</span><div class="chips"><span class="chip on" style="background:#36f"></span><span class="chip" style="background:#fff"></span></div></div>
+
+      <div class="sep"></div>
+      <div class="eff"><span class="lbl">Effet COB</span><select class="sel"><option>Effet 4 · 32–40 (pas 9)</option></select></div>
+      <div class="eff" style="padding-left:84px"><button class="btn on">Avant ▲</button><span class="stripe" style="flex:1"></span><span class="val">64</span></div>
+      <span class="pin" style="left:-10px;top:200px">6</span>
+      <div class="row" style="padding-left:84px;font-size:11px;color:var(--mute)">Vitesse : 0–127 = avant, 128–255 = arrière (fiche)</div>
+      <span class="pin" style="left:-10px;top:240px">7</span>
+
+      <div class="eff" style="margin-top:6px"><span class="lbl">Effet RVB</span><select class="sel"><option>Aucun</option></select></div>
+
+      <div class="readout"><b>Envoyé</b><br>CH10 040 · CH11 064 (avant, vitesse 64)</div>
+    </div>
+  </div>
+
+  <!-- ÉTAT 3 : mode son -->
+  <div class="screen">
+    <div class="cap">C. Mode son — sensibilité, effets remplacés</div>
+    <div class="tiroir">
+      <div class="tiroir-head"><b>COB LED 13CH · Face 1</b><span class="tag">mode son</span></div>
+
+      <div class="row"><span class="lbl">Intensité</span><div class="bar"><i style="width:100%"></i><span class="knob" style="left:100%"></span></div><span class="val">100%</span><span class="dmx">255</span></div>
+
+      <div class="sep"></div>
+      <div class="eff"><span class="lbl">Effet COB</span><select class="sel"><option>Mode son</option></select></div>
+      <div class="row"><span class="lbl">Sensibilité</span><div class="bar"><i style="width:60%"></i><span class="knob" style="left:60%"></span></div><span class="val">01–15</span><span class="dmx">153</span></div>
+      <span class="pin" style="left:-10px;top:188px">8</span>
+
+      <div class="readout"><b>Envoyé</b><br>CH10 250 (mode son) · CH11 153 (sensibilité)</div>
+      <div class="fold" style="margin-top:10px">Mode son : pas de vitesse, le sens n'a pas d'effet. Les couleurs restent contrôlées.</div>
+    </div>
+  </div>
+
+</div>
+
+<h2>Structure de la colonne (ordre de lecture)</h2>
+<table>
+  <tr><th>Ordre</th><th>Bloc</th><th>Contenu</th><th>Canaux</th><th>Pourquoi cet ordre</th></tr>
+  <tr><td>1</td><td>Blancs</td><td>Blanc chaud, blanc froid (curseurs groupés)</td><td>CH3+CH5 · CH4+CH6</td><td>Réglage le plus fréquent en régie.</td></tr>
+  <tr><td>2</td><td>Couleur</td><td>Pastilles rapides. Elles remettent les blancs à 0 avant R, V, B</td><td>CH4, CH6 → 0 · CH7–CH9</td><td>Une couleur ne doit jamais être délavée par un blanc résiduel.</td></tr>
+  <tr><td>3</td><td>Réglage fin RVB</td><td>Replié par défaut, trois curseurs R, V, B</td><td>CH7 · CH8 · CH9</td><td>Pour l'exception, pas pour le quotidien (progressive disclosure).</td></tr>
+  <tr><td>4</td><td>Intensité, strobe</td><td>Gradateur général, strobe (0 = arrêté)</td><td>CH1 · CH2</td><td>Contrôles globaux, toujours visibles.</td></tr>
+  <tr><td>5</td><td>Effets COB, RVB</td><td>Liste, sens, vitesse, sur deux lignes séparées</td><td>CH10–CH11 · CH12–CH13</td><td>Une ligne par effet : le sens et la vitesse restent liés à leur effet.</td></tr>
+  <tr><td>6</td><td>Valeurs envoyées</td><td>Lecture des valeurs DMX réelles, repliable</td><td>CH1–CH13</td><td>Rend visible ce que le projecteur reçoit. Source des erreurs de réglage.</td></tr>
+</table>
+
+<h2>Annotations</h2>
+<div class="notes">
+<ol>
+  <li><b>Curseurs groupés.</b> Un seul curseur par couleur de blanc, écrit sur les deux COB. La valeur affichée est celle du canal le plus haut, comme aujourd'hui.</li>
+  <li><b>Pastilles.</b> Elles envoient R, V, B et mettent les deux blancs à 0. Ce comportement est intentionnel : à garder, mais à rendre explicite (voir annotation 5).</li>
+  <li><b>Réglage fin replié.</b> Ouvert par clic. Il garde l'état ouvert pendant la session si l'utilisateur l'a ouvert.</li>
+  <li><b>Strobe.</b> <span class="flag">À confirmer :</span> la notice dit « au-dessus de 5 » (001–255 dans le menu), alors que le code traite 5 comme un strobe actif. Je propose 6 comme premier pas.</li>
+  <li><b>Valeurs envoyées (ajout).</b> Lecture seule, repliée. Elle affiche les valeurs DMX réelles, en clair. Demande : rendre visible la correction des pastilles et éviter les erreurs de sens.</li>
+  <li><b>Pas des effets COB.</b> <span class="flag">Conflit dans la notice :</span> l'Appendice 1 (table 10CH) donne un pas de <b>9</b> (5–13, 14–22, 23–31…, 25 effets, boucle 221–244, son 245–255). La page 13CH dit « 7 valeurs par effet ». Le code utilise 7. La table RGB 12CH, elle, donne bien un pas de 7. Hypothèse retenue pour la maquette : pas de 9 pour COB, pas de 7 pour RVB. À confirmer sur l'appareil.</li>
+  <li><b>Sens de la vitesse.</b> <span class="flag">Erreur dans le code :</span> la notice (CH11 et page Auto) dit « avant = 0–127, arrière = 128–255 ». <code>describeCobSpeed</code> fait l'inverse, avec un commentaire qui cite la fiche à tort. La maquette suit la notice. Le libellé « Avant ▲ » est explicite pour éviter une seconde inversion.</li>
+  <li><b>Mode son.</b> Il remplace le choix d'effet par « Mode son » (245–255). La sensibilité (CH11, 0–255, menu 01–15) apparaît à la place de la vitesse. Le bouton sens est masqué, pour éviter un réglage sans effet.</li>
+</ol>
+</div>
+
+<h2>Décisions à valider avant le code</h2>
+<table>
+  <tr><th>#</th><th>Question</th><th>Proposition</th><th>Statut</th></tr>
+  <tr><td>D1</td><td>Pas des effets COB : 7 ou 9</td><td>9 pour COB (table 10CH), 7 pour RVB (table 12CH)</td><td class="flag">Vérifier sur l'appareil</td></tr>
+  <tr><td>D2</td><td>Sens de la vitesse</td><td>Avant = 0–127, arrière = 128–255, comme la notice. Corriger <code>describeCobSpeed</code> et ses tests</td><td class="flag">Vérifier sur l'appareil (1 effet, les deux sens)</td></tr>
+  <tr><td>D3</td><td>Strobe, seuil</td><td>Premier pas à 6</td><td class="flag">À confirmer</td></tr>
+  <tr><td>D4</td><td>Sensibilité son</td><td>Exposée en mode son, 0–255 (ou 01–15)</td><td>Proposé</td></tr>
+  <tr><td>D5</td><td>Lecture des valeurs DMX</td><td>Ajouter le bloc repliable « Valeurs envoyées »</td><td>Proposé</td></tr>
+  <tr><td>D6</td><td>Les pastilles remettent les blancs à 0</td><td>Garder, et le dire dans l'interface (infobulle ou valeurs envoyées)</td><td>Proposé</td></tr>
+</table>
+
+<p class="lead" style="margin-top:24px">Non couvert par ce wireframe : le « clignotement » du widget (journal, point 4, toujours non identifié) et la vérification sur l'appareil réel. Aucun code n'a été modifié.</p>
+
+</body>
+</html>

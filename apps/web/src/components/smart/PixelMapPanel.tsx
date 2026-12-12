@@ -3,6 +3,7 @@
 import React, { useMemo, useRef } from "react";
 import { Grid3x3, Power, Sparkles, Type, ImageIcon, Video, X, Monitor } from "lucide-react";
 import useStore from "../../store/useStore";
+import { useShallow } from "zustand/react/shallow";
 import {
   DEFAULT_PIXELMAP_CONFIG,
   type PixelEffectType,
@@ -32,7 +33,14 @@ function hasRgbChannels(fixture: any): boolean {
 
 export default function PixelMapPanel(): React.JSX.Element {
   // Tolerant access: the slice may not be fully typed during isolated compilation.
-  const store = useStore() as any;
+  const store = useStore(
+    useShallow((s) => ({
+      pixelMap: s.pixelMap,
+      setPixelMapEnabled: s.setPixelMapEnabled,
+      setPixelMapConfig: s.setPixelMapConfig,
+      setProjectorOpen: s.setProjectorOpen,
+    })),
+  ) as any;
 
   const pixelMap: PixelMapState =
     (store?.pixelMap as PixelMapState) ?? { enabled: false, ...DEFAULT_PIXELMAP_CONFIG };

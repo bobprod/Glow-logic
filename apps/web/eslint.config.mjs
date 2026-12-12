@@ -24,6 +24,20 @@ const eslintConfig = defineConfig([
       "prefer-const": "warn",
     },
   },
+  {
+    // Phase 4 : interdit « useStore() » sans sélecteur (abonnement à tout le store, re-rendus inutiles).
+    // Utiliser useStore(useShallow((s) => ({ ... }))) ou useStore((s) => s.champ).
+    files: ["src/**/*.{ts,tsx}"],
+    rules: {
+      "no-restricted-syntax": [
+        "error",
+        {
+          selector: "CallExpression[callee.name='useStore'][arguments.length=0]",
+          message: "useStore() sans sélecteur : passer un sélecteur (useShallow pour un objet).",
+        },
+      ],
+    },
+  },
 ]);
 
 export default eslintConfig;

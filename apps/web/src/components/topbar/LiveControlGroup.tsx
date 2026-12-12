@@ -5,6 +5,7 @@ import { StopCircle, Sun, Gauge } from "lucide-react";
 import useStore from "../../store/useStore";
 import { socket } from "../../lib/socket";
 import { dmxToPercent } from "../../lib/dmxLevel";
+import { useShallow } from "zustand/react/shallow";
 
 // Zone centre, second bloc : Master et Vitesse (chacun avec son nom et sa valeur), puis BLACKOUT.
 export default function LiveControlGroup() {
@@ -16,7 +17,7 @@ export default function LiveControlGroup() {
     effectSpeed,
     setEffectSpeed,
     addToast,
-  } = useStore();
+  } = useStore(useShallow((s) => ({ smartBlackout: s.smartBlackout, setSmartBlackout: s.setSmartBlackout, masterDimmer: s.masterDimmer, setMasterDimmer: s.setMasterDimmer, effectSpeed: s.effectSpeed, setEffectSpeed: s.setEffectSpeed, addToast: s.addToast })));
 
   const handleBlackout = () => {
     const newState = !smartBlackout;

@@ -4,6 +4,7 @@ import React, { useEffect, useRef } from "react";
 import { Terminal, Trash2 } from "lucide-react";
 import useStore from "../../store/useStore";
 import type { AiInspectorLogType } from "../../store/slices/uiSlice";
+import { useShallow } from "zustand/react/shallow";
 
 const LOG_COLOR: Record<AiInspectorLogType, string> = {
   sys: "text-green-400",
@@ -14,7 +15,7 @@ const LOG_COLOR: Record<AiInspectorLogType, string> = {
 };
 
 export default function AiInspectorPanel() {
-  const { aiInspectorLogs, clearAiInspectorLogs } = useStore();
+  const { aiInspectorLogs, clearAiInspectorLogs } = useStore(useShallow((s) => ({ aiInspectorLogs: s.aiInspectorLogs, clearAiInspectorLogs: s.clearAiInspectorLogs })));
   const logEndRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {

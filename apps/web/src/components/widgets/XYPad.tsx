@@ -28,6 +28,13 @@ interface XYPadProps {
   size?: number;
   /** Whether to show labels */
   showLabels?: boolean;
+  /** Verrous P / T pilotés par l'appelant (sinon locaux au pad). */
+  lockPan?: boolean;
+  lockTilt?: boolean;
+  onLockPanChange?: (locked: boolean) => void;
+  onLockTiltChange?: (locked: boolean) => void;
+  /** Masque la ligne Centre / P / T sous le pad : l'appelant la place ailleurs. */
+  hideControls?: boolean;
 }
 
 export default function XYPad({
@@ -42,11 +49,20 @@ export default function XYPad({
   tiltChannel,
   size = 200,
   showLabels = true,
+  lockPan: lockPanProp,
+  lockTilt: lockTiltProp,
+  onLockPanChange,
+  onLockTiltChange,
+  hideControls = false,
 }: XYPadProps) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const [isDragging, setIsDragging] = useState(false);
-  const [lockPan, setLockPan] = useState(false);
-  const [lockTilt, setLockTilt] = useState(false);
+  const [localLockPan, setLocalLockPan] = useState(false);
+  const [localLockTilt, setLocalLockTilt] = useState(false);
+  const lockPan = lockPanProp ?? localLockPan;
+  const lockTilt = lockTiltProp ?? localLockTilt;
+  const setLockPan = (locked: boolean) => (onLockPanChange ? onLockPanChange(locked) : setLocalLockPan(locked));
+  const setLockTilt = (locked: boolean) => (onLockTiltChange ? onLockTiltChange(locked) : setLocalLockTilt(locked));
   const [fineMode, setFineMode] = useState(false);
   const [activePattern, setActivePattern] = useState<EffectType | null>(null);
   const [effectSpeed, setEffectSpeed] = useState(10);
@@ -472,6 +488,7 @@ export default function XYPad({
       )}
 
       {/* Controls */}
+      {!hideControls && (
       <div className="flex gap-1.5">
         <button
           onClick={resetCenter}
@@ -513,6 +530,7 @@ export default function XYPad({
           T
         </button>
       </div>
+      )}
     </div>
   );
 }

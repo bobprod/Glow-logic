@@ -1,13 +1,14 @@
 import { useEffect, useRef } from 'react';
 import useStore from '../../store/useStore';
 import { showAudioEngine } from '../../lib/ShowAudioEngine';
+import { useShallow } from "zustand/react/shallow";
 
 interface VideoProjectionWindowProps {
   onClose: () => void;
 }
 
 export default function VideoProjectionWindow({ onClose }: VideoProjectionWindowProps) {
-  const { playlist, currentTrackIndex, isPlaying } = useStore();
+  const { playlist, currentTrackIndex, isPlaying } = useStore(useShallow((s) => ({ playlist: s.playlist, currentTrackIndex: s.currentTrackIndex, isPlaying: s.isPlaying })));
   const currentTrack = playlist[currentTrackIndex];
   const popupRef = useRef<Window | null>(null);
   const videoRef = useRef<HTMLVideoElement | null>(null);

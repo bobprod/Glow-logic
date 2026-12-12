@@ -9,6 +9,7 @@
 // ─────────────────────────────────────────────────────────────────────────
 
 import React from 'react';
+import useStore from '../../store/useStore';
 
 type RightProps = {
   title: React.ReactNode;
@@ -18,7 +19,7 @@ type RightProps = {
 
 /** Tiroir droit ouvert : en-tête avec titre et bouton ▶, contenu scrollable. */
 export const DrawerRight = ({ title, onHide, children }: RightProps) => (
-  <div className="w-full md:w-[272px] md:min-w-[220px] md:max-w-[32vw] border-t md:border-t-0 md:border-l border-white/5 bg-[#0c0e12] flex flex-col z-40 relative h-[40dvh] md:h-full min-h-0 overflow-hidden shadow-2xl">
+  <div className="w-full md:w-[212px] md:min-w-[200px] md:max-w-[27vw] border-t md:border-t-0 md:border-l border-white/5 bg-[#0c0e12] flex flex-col z-40 relative h-[40dvh] md:h-full min-h-0 overflow-hidden shadow-2xl">
     <div className="flex items-center justify-between bg-[#07090e] border-b border-white/5 px-3 py-2 shrink-0">
       <h2 className="text-[10px] font-black uppercase tracking-widest text-slate-300">{title}</h2>
       <button
@@ -52,19 +53,26 @@ type BottomProps = {
 };
 
 /** Tiroir bas ouvert : hauteur identique à Programmer, onglet ▼ CONTROLES. */
-export const DrawerBottom = ({ onHide, children }: BottomProps) => (
-  <div className="h-[clamp(150px,28dvh,210px)] md:h-[clamp(168px,25vh,210px)] border-t border-white/5 bg-[#0a0c10] flex flex-col relative shrink-0 z-30 shadow-[0_-5px_25px_rgba(0,0,0,0.5)]">
-    <button
-      onClick={onHide}
-      type="button"
-      className="absolute -top-6 left-6 px-3 py-1.5 rounded-t-xl bg-[#0a0c10] border-t border-x border-white/5 text-[9px] font-black tracking-widest text-slate-500 hover:text-white transition-colors flex items-center gap-1.5 cursor-pointer z-50 shadow-[0_-3px_10px_rgba(0,0,0,0.3)] font-mono"
-      title="Masquer (Shift+Tab)"
-    >
-      <span>▼</span> CONTROLES
-    </button>
-    <div className="flex-1 overflow-hidden min-h-0">{children}</div>
-  </div>
-);
+export const DrawerBottom = ({ onHide, children }: BottomProps) => {
+  // Agrandi quand le contenu l'exige (onglet Direct d'une lyre : le pad Pan/Tilt doit tenir en entier).
+  const tall = useStore((s) => s.controlsDrawerTall);
+  const height = tall
+    ? 'h-[clamp(240px,38dvh,290px)] md:h-[clamp(240px,38vh,290px)]'
+    : 'h-[clamp(150px,28dvh,210px)] md:h-[clamp(168px,25vh,210px)]';
+  return (
+    <div className={`${height} border-t border-white/5 bg-[#0a0c10] flex flex-col relative shrink-0 z-30 shadow-[0_-5px_25px_rgba(0,0,0,0.5)]`}>
+      <button
+        onClick={onHide}
+        type="button"
+        className="absolute -top-6 left-6 px-3 py-1.5 rounded-t-xl bg-[#0a0c10] border-t border-x border-white/5 text-[9px] font-black tracking-widest text-slate-500 hover:text-white transition-colors flex items-center gap-1.5 cursor-pointer z-50 shadow-[0_-3px_10px_rgba(0,0,0,0.3)] font-mono"
+        title="Masquer (Shift+Tab)"
+      >
+        <span>▼</span> CONTROLES
+      </button>
+      <div className="flex-1 overflow-hidden min-h-0">{children}</div>
+    </div>
+  );
+};
 
 /** Poignée flottante qui rouvre le tiroir bas. Le parent doit être en `relative`. */
 export const DrawerBottomHandle = ({ onShow }: { onShow: () => void }) => (

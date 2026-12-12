@@ -1,0 +1,191 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<title>Wireframe : shell de contrôle partagé (option C)</title>
+<style>
+  :root { --ink:#1d1d1f; --mute:#6b6b70; --line:#b9b9be; --bg:#f4f4f5; --card:#ffffff; --accent:#2f6fdb; --warn:#c2410c; }
+  * { box-sizing: border-box; }
+  body { margin:0; padding:24px; font:14px/1.45 system-ui, sans-serif; color:var(--ink); background:#e9e9ec; }
+  h1 { font-size:20px; margin:0 0 4px; }
+  h2 { font-size:16px; margin:28px 0 8px; }
+  p.lead { color:var(--mute); margin:0 0 16px; max-width:900px; }
+  .note { font-size:12px; color:var(--mute); }
+  .frame { background:var(--bg); border:1px solid var(--line); border-radius:10px; padding:14px; margin-bottom:18px; }
+  .frame-title { font-weight:600; margin-bottom:2px; }
+  .frame-sub { font-size:12px; color:var(--mute); margin-bottom:10px; }
+
+  /* Sections: boîtes réutilisables */
+  .section { background:var(--card); border:1px dashed var(--line); border-radius:8px; padding:8px; min-width:0; }
+  .section-head { font-size:12px; font-weight:600; text-transform:uppercase; letter-spacing:.04em; color:var(--mute); margin-bottom:6px; display:flex; justify-content:space-between; }
+  .tag { font-size:10px; border:1px solid var(--line); border-radius:4px; padding:0 4px; color:var(--mute); text-transform:none; letter-spacing:0; }
+  .tag.cob { border-color:var(--accent); color:var(--accent); }
+  .tag.par { border-color:#2a8f5b; color:#2a8f5b; }
+  .box { height:22px; border:1px solid var(--line); border-radius:4px; background:#fafafa; margin:4px 0; font-size:11px; color:var(--mute); display:flex; align-items:center; padding:0 6px; }
+  .swatches { display:grid; grid-template-columns:repeat(4,1fr); gap:4px; }
+  .swatches span { height:18px; border-radius:4px; border:1px solid var(--line); background:#eee; }
+  .toggle { display:flex; gap:4px; }
+  .toggle span { flex:1; text-align:center; border:1px solid var(--line); border-radius:4px; font-size:11px; padding:2px 0; background:#fafafa; }
+  .toggle span.on { background:var(--accent); color:#fff; border-color:var(--accent); }
+  .slider { height:6px; background:#e3e3e6; border-radius:3px; margin:8px 2px; position:relative; }
+  .slider i { position:absolute; left:0; top:0; bottom:0; width:40%; background:var(--accent); border-radius:3px; }
+
+  /* Disposition A : tiroir bas */
+  .drawer-a { height:190px; width:468px; border:1px solid var(--line); border-radius:8px; background:var(--card); padding:8px; overflow:hidden; display:flex; flex-direction:column; }
+  .drawer-a .rowtitle { font-size:11px; color:var(--mute); margin-bottom:6px; }
+  .strip { display:flex; gap:8px; overflow-x:auto; flex:1; align-items:stretch; }
+  .strip > .section { flex:0 0 132px; display:flex; flex-direction:column; }
+  .strip > .section .body { flex:1; overflow:hidden; }
+  .scroll-hint { font-size:11px; color:var(--warn); margin-top:4px; }
+
+  /* Disposition B : panneau large */
+  .panel-b { display:grid; grid-template-columns:repeat(3, 1fr); gap:10px; background:var(--card); border:1px solid var(--line); border-radius:8px; padding:12px; }
+
+  /* Disposition C : fenêtre */
+  .window-c { background:var(--card); border:1px solid #888; border-radius:10px; box-shadow:0 8px 24px rgba(0,0,0,.18); max-width:720px; }
+  .window-c .bar { display:flex; justify-content:space-between; align-items:center; padding:8px 12px; border-bottom:1px solid var(--line); font-weight:600; }
+  .window-c .bar small { font-weight:400; color:var(--mute); }
+  .window-c .inner { padding:12px; display:grid; grid-template-columns:repeat(2, 1fr); gap:10px; }
+
+  table { border-collapse:collapse; width:100%; background:var(--card); font-size:13px; }
+  th, td { border:1px solid var(--line); padding:6px 8px; text-align:left; vertical-align:top; }
+  th { background:#f0f0f2; }
+  .ann { font-size:12px; color:var(--mute); }
+  .ann b { color:var(--ink); }
+  .pill { display:inline-block; font-size:11px; background:#eef3fc; color:#2f5fb8; border-radius:999px; padding:1px 8px; margin-right:4px; }
+</style>
+</head>
+<body>
+
+<h1>Shell de contrôle partagé : option C</h1>
+<p class="lead">
+  Un seul conteneur et des sections réutilisables. Chaque famille (PAR, COB, autres) compose ses sections.
+  Ce wireframe montre <b>le contenu</b> et <b>trois dispositions</b> possibles. Il ne tranche pas encore
+  dans quelles fenêtres le contrôle s'ouvre. Basse fidélité, sans code.
+</p>
+
+<h2>1. Les sections (blocs réutilisables)</h2>
+<p class="note">Chaque section a une seule responsabilité. Une section n'affiche que ce que sa famille expose.</p>
+
+<div class="frame">
+  <div style="display:grid; grid-template-columns:repeat(5, 1fr); gap:10px;">
+
+    <div class="section">
+      <div class="section-head">Couleur <span class="tag par">PAR</span><span class="tag cob">COB</span></div>
+      <div class="swatches">
+        <span></span><span></span><span></span><span></span>
+        <span></span><span></span><span></span><span></span>
+      </div>
+      <div class="box">Réglage fin ▸ (R V B replié)</div>
+      <div class="ann">Pastilles. COB : remet les blancs à 0 avant R V B.</div>
+    </div>
+
+    <div class="section">
+      <div class="section-head">Strobe <span class="tag par">PAR</span><span class="tag cob">COB</span></div>
+      <div class="slider"><i></i></div>
+      <div class="ann">COB : seuil minimal à décider (D3).</div>
+    </div>
+
+    <div class="section">
+      <div class="section-head">Effet <span class="tag cob">COB</span></div>
+      <div class="box">◂ Effet 05 ▸</div>
+      <div class="box">Effet RGB ◂ Aucun ▸</div>
+      <div class="ann">Liste COB : 34 effets. Pas à valider (D1).</div>
+    </div>
+
+    <div class="section">
+      <div class="section-head">Vitesse <span class="tag cob">COB</span></div>
+      <div class="toggle"><span class="on">Avant</span><span>Arrière</span></div>
+      <div class="slider"><i></i></div>
+      <div class="ann">Sens selon la notice (D2).</div>
+    </div>
+
+    <div class="section">
+      <div class="section-head">Son <span class="tag cob">COB</span></div>
+      <div class="box">Mode son : actif</div>
+      <div class="slider"><i></i></div>
+      <div class="ann">Sensibilité, visible seulement en mode son (D4).</div>
+    </div>
+
+  </div>
+</div>
+
+<h2>2. Composition par famille</h2>
+<table>
+  <thead><tr><th>Famille</th><th>Sections affichées</th><th>Remarque</th></tr></thead>
+  <tbody>
+    <tr><td><b>PAR LED</b></td><td><span class="pill">Couleur</span><span class="pill">Strobe</span></td><td>Pas d'effet ni de vitesse. Les blancs/ambre/UV restent dans Couleur si présents.</td></tr>
+    <tr><td><b>COB 13CH</b></td><td><span class="pill">Couleur</span><span class="pill">Strobe</span><span class="pill">Effet</span><span class="pill">Vitesse</span><span class="pill">Son</span></td><td>Seule famille avec Effet, Vitesse et Son. C'est la raison de la section dédiée.</td></tr>
+    <tr><td><b>Autres familles</b></td><td>Selon leurs modules (profil)</td><td>Même principe : une section existe ou n'existe pas. Pas de nouveau composant.</td></tr>
+  </tbody>
+</table>
+
+<h2>3. Disposition A : tiroir bas (150–210 px)</h2>
+<p class="note">Contrainte réelle de CONTROLES. Les sections sont en <b>colonnes</b> qui défilent horizontalement, jamais empilées.</p>
+<div class="frame">
+  <div class="frame-title">Patch, tiroir bas, COB sélectionné</div>
+  <div class="frame-sub">468 × 190 px. Défilement horizontal interne.</div>
+  <div class="drawer-a">
+    <div class="rowtitle">Projecteur 03 · COB 13CH · mode son inactif</div>
+    <div class="strip">
+      <div class="section"><div class="section-head">Couleur</div><div class="swatches"><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span></div><div class="box">Réglage fin ▸</div></div>
+      <div class="section"><div class="section-head">Strobe</div><div class="slider"><i></i></div></div>
+      <div class="section"><div class="section-head">Effet</div><div class="box">◂ Effet 05 ▸</div><div class="box">RGB ◂ Aucun ▸</div></div>
+      <div class="section"><div class="section-head">Vitesse</div><div class="toggle"><span class="on">Avant</span><span>Arrière</span></div><div class="slider"><i></i></div></div>
+      <div class="section"><div class="section-head">Son</div><div class="box">Mode son : off</div></div>
+    </div>
+    <div class="scroll-hint">Défilement horizontal si l'écran est étroit. Une section entière reste lisible.</div>
+  </div>
+</div>
+
+<h2>4. Disposition B : panneau large</h2>
+<p class="note">Même contenu, sections en grille. Pour une fenêtre plus grande (Programmer ou panneau dédié).</p>
+<div class="frame">
+  <div class="frame-title">Panneau large, COB sélectionné</div>
+  <div class="frame-sub">Grille 3 colonnes. Hauteur libre.</div>
+  <div class="panel-b">
+    <div class="section"><div class="section-head">Couleur</div><div class="swatches"><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span></div><div class="box">Réglage fin ▸ (R V B)</div></div>
+    <div class="section"><div class="section-head">Strobe</div><div class="slider"><i></i></div></div>
+    <div class="section"><div class="section-head">Effet</div><div class="box">◂ Effet 05 ▸</div><div class="box">RGB ◂ Aucun ▸</div></div>
+    <div class="section"><div class="section-head">Vitesse</div><div class="toggle"><span class="on">Avant</span><span>Arrière</span></div><div class="slider"><i></i></div></div>
+    <div class="section"><div class="section-head">Son</div><div class="box">Mode son : off</div></div>
+    <div class="section"><div class="section-head">Valeurs envoyées</div><div class="ann">CH1 à CH13, repliable (D5)</div></div>
+  </div>
+</div>
+
+<h2>5. Disposition C : fenêtre flottante</h2>
+<p class="note">Même contenu, dans une fenêtre qui peut s'ouvrir depuis n'importe quel écran. Le contenu ne change pas.</p>
+<div class="frame">
+  <div class="frame-title">Fenêtre, PAR LED sélectionné</div>
+  <div class="frame-sub">Seulement Couleur et Strobe, la famille ne fournit pas le reste.</div>
+  <div class="window-c">
+    <div class="bar">PAR 12 · Projecteur 07 <small>× fermer</small></div>
+    <div class="inner">
+      <div class="section"><div class="section-head">Couleur <span class="tag par">PAR</span></div><div class="swatches"><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span></div><div class="box">Réglage fin ▸</div></div>
+      <div class="section"><div class="section-head">Strobe <span class="tag par">PAR</span></div><div class="slider"><i></i></div></div>
+    </div>
+  </div>
+</div>
+
+<h2>6. Décisions et points ouverts</h2>
+<table>
+  <thead><tr><th>#</th><th>Sujet</th><th>Proposition</th><th>Statut</th></tr></thead>
+  <tbody>
+    <tr><td>S1</td><td>Contenu vs conteneur</td><td>Le shell ne connaît pas les fenêtres. Il reçoit une famille et une disposition.</td><td class="ann">À valider</td></tr>
+    <tr><td>S2</td><td>Sections</td><td>Couleur, Strobe, Effet, Vitesse, Son. Une section est affichée seulement si la famille l'expose.</td><td class="ann">À valider</td></tr>
+    <tr><td>S3</td><td>Tiroir bas</td><td>Sections en colonnes, défilement horizontal interne, hauteur fixe 190 px (dans 150–210 px).</td><td class="ann">À valider</td></tr>
+    <tr><td>D1</td><td>Pas des effets COB</td><td>9 (table 10CH) ou 7 (texte 13CH). À vérifier sur l'appareil.</td><td class="ann">Ouvert</td></tr>
+    <tr><td>D2</td><td>Sens de la vitesse</td><td>Avant 128–255, arrière 0–127 selon la notice. Le code actuel est inversé : correction après validation.</td><td class="ann">Ouvert</td></tr>
+    <tr><td>D3</td><td>Seuil du strobe</td><td>Minimum 5 dans le code, « above 5 » dans la notice.</td><td class="ann">Ouvert</td></tr>
+    <tr><td>D4</td><td>Sensibilité son</td><td>Visible seulement en mode son.</td><td class="ann">Ouvert</td></tr>
+    <tr><td>D5</td><td>Valeurs envoyées</td><td>Bloc repliable en panneau large ou fenêtre, absent du tiroir bas.</td><td class="ann">À valider</td></tr>
+    <tr><td>Q1</td><td>Fenêtres d'ouverture</td><td>Non tranché. Le shell est prêt pour Patch, Programmer, Placer, Séquencer et un panneau au clic.</td><td class="ann">En attente</td></tr>
+  </tbody>
+</table>
+
+<p class="note" style="margin-top:16px;">
+  Fichier de travail, rien de committé. Les tiroirs partagés (<code>DesignDrawers.tsx</code>) ne doivent pas être modifiés sans vérifier Patch et Programmer.
+</p>
+
+</body>
+</html>

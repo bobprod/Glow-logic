@@ -1,0 +1,228 @@
+<!DOCTYPE html>
+<html lang="fr" translate="no">
+<head>
+<meta charset="utf-8">
+<title>Wireframe — Groupe de lyres et sélection mixte</title>
+<style>
+  :root { --bg:#0b0d10; --panel:#14171c; --dev:#191d23; --line:#2a2f37; --txt:#c9d1d9; --mute:#6b7480; --acc:#5fd3e6; --warn:#e3b341; --note:#f2cc60; --ok:#3fb68b; }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--bg); color:var(--txt); font:13px/1.45 system-ui,"Segoe UI",sans-serif; padding:24px; }
+  h1 { font-size:18px; margin:0 0 4px; }
+  h2 { font-size:14px; margin:30px 0 10px; color:var(--acc); text-transform:uppercase; letter-spacing:.06em; }
+  p.lead { color:var(--mute); margin:0 0 14px; max-width:900px; }
+  .cap { font-size:12px; color:var(--mute); margin:0 0 6px; }
+
+  /* Tiroir : même cadre que PAR / COB */
+  .drawer { width:960px; background:var(--panel); border:1px solid var(--line); border-radius:8px; position:relative; margin-bottom:6px; }
+  .head { display:flex; align-items:center; gap:8px; padding:8px 12px; border-bottom:1px solid var(--line); font-size:12px; }
+  .head b { font-size:13px; color:#e6edf3; }
+  .tag { font-size:10px; border:1px solid var(--line); padding:1px 7px; border-radius:999px; color:var(--mute); }
+  .tag.ok { color:var(--ok); border-color:#245e49; }
+  .field { background:#0e1116; border:1px solid var(--line); border-radius:5px; padding:2px 8px; font-family:ui-monospace,Consolas,monospace; font-size:11px; color:#e6edf3; }
+  .sp { flex:1; }
+  .tabs { display:flex; gap:2px; padding:0 12px; border-bottom:1px solid var(--line); }
+  .tabs span { padding:7px 14px; font-size:12px; color:var(--mute); }
+  .tabs span.on { color:var(--acc); font-weight:700; box-shadow:inset 0 -2px 0 var(--acc); }
+  .tabs .sp { padding:0; }
+  .inten { display:flex; align-items:center; gap:10px; padding:8px 12px; border-bottom:1px solid var(--line); }
+  .inten .lbl { font-size:12px; font-weight:600; color:#e6edf3; width:62px; }
+  .bar { flex:1; height:6px; background:#222831; border-radius:3px; position:relative; }
+  .bar i { position:absolute; left:0; top:0; bottom:0; background:var(--acc); border-radius:3px; opacity:.75; }
+  .bar b { position:absolute; top:-4px; width:14px; height:14px; border-radius:50%; background:#e6edf3; margin-left:-7px; }
+  .val { font-family:ui-monospace,Consolas,monospace; color:var(--acc); font-size:11px; min-width:40px; text-align:right; }
+  .btn { border:1px solid var(--line); background:#1b2028; color:#e6edf3; border-radius:5px; padding:4px 10px; font-size:11px; font-weight:600; white-space:nowrap; }
+  .btn.on { border-color:var(--acc); color:var(--acc); background:#10262b; }
+  .btn.big { min-height:44px; padding:0 16px; display:flex; align-items:center; gap:6px; }
+  .btn.dash { border-style:dashed; color:var(--mute); }
+  .btn.pwr { border-color:#245e49; color:var(--ok); background:#0f221b; }
+
+  /* Corps : « devices » côte à côte, comme une chaîne d'effets Ableton */
+  .body { display:flex; gap:10px; padding:10px 12px; align-items:stretch; }
+  .dev { background:var(--dev); border:1px solid var(--line); border-radius:6px; display:flex; flex-direction:column; min-width:0; }
+  .dev-t { font-size:10px; letter-spacing:.09em; text-transform:uppercase; color:var(--mute); padding:5px 10px; border-bottom:1px solid var(--line); display:flex; justify-content:space-between; }
+  .dev-b { padding:10px; flex:1; }
+  .dev.ghost { opacity:.45; border-style:dashed; }
+
+  /* Pad XY */
+  .padwrap { display:flex; gap:10px; }
+  .pad { width:170px; height:170px; background:#0e1116; border:1px solid var(--line); border-radius:6px; position:relative;
+         background-image:linear-gradient(#1c222a 1px,transparent 1px),linear-gradient(90deg,#1c222a 1px,transparent 1px); background-size:42.5px 42.5px; }
+  .pad .cross { position:absolute; left:50%; top:50%; width:16px; height:16px; margin:-8px; border:2px solid var(--acc); border-radius:50%; background:#10262b; }
+  .vs { width:6px; height:170px; background:#222831; border-radius:3px; position:relative; }
+  .vs i { position:absolute; left:0; right:0; bottom:0; height:50%; background:var(--acc); opacity:.75; border-radius:3px; }
+  .hs { width:170px; height:6px; background:#222831; border-radius:3px; position:relative; margin:10px 0 0; }
+  .hs i { position:absolute; top:0; bottom:0; left:0; width:50%; background:var(--acc); opacity:.75; border-radius:3px; }
+  .ro { font-family:ui-monospace,Consolas,monospace; font-size:11px; color:var(--mute); margin-top:8px; }
+  .ro b { color:var(--acc); font-weight:600; }
+
+  /* Mémoires de position */
+  .mem { display:grid; grid-template-columns:repeat(4,1fr); gap:6px; }
+  .mem .btn { min-height:44px; text-align:center; display:flex; align-items:center; justify-content:center; }
+  .row { display:flex; align-items:center; gap:8px; min-height:34px; }
+  .row .lbl { width:78px; font-size:12px; font-weight:600; color:#e6edf3; flex-shrink:0; }
+  .hint { color:var(--mute); font-size:11px; margin-top:6px; }
+
+  /* Roue de couleur / gobo */
+  .slots { display:grid; grid-template-columns:repeat(8,1fr); gap:6px; }
+  .slot { height:44px; border:1px solid #3a414b; border-radius:6px; display:flex; align-items:center; justify-content:center; font-size:10px; color:#e6edf3; background:#0e1116; }
+  .slot.on { outline:2px solid var(--acc); outline-offset:2px; }
+
+  .info { border-top:1px solid var(--line); padding:5px 12px; font-size:11px; color:var(--mute); background:#10131a; border-radius:0 0 8px 8px; }
+
+  .pin { position:absolute; width:20px; height:20px; border-radius:50%; background:var(--note); color:#000; font-weight:700; font-size:11px; display:flex; align-items:center; justify-content:center; box-shadow:0 0 0 2px var(--bg); z-index:2; }
+  .notes { max-width:960px; }
+  .notes ol { padding-left:20px; margin:0; }
+  .notes li { margin:7px 0; }
+  .flag { color:var(--warn); font-weight:600; }
+  table { border-collapse:collapse; max-width:960px; width:100%; font-size:12px; }
+  td, th { border:1px solid var(--line); padding:6px 8px; text-align:left; vertical-align:top; }
+  th { background:#161b22; color:#e6edf3; }
+</style>
+</head>
+<body>
+
+<h1>Wireframe — Groupe de lyres et sélection mixte</h1>
+<p class="lead">Le shell choisit tout seul le widget selon ce que tu sélectionnes. Tu n'as rien à régler : tu cliques des projecteurs ou un groupe, et le tiroir affiche les bons contrôles.</p>
+
+<h2>0 · Le shell appelle le bon widget</h2>
+<table>
+  <tr><th>Tu sélectionnes</th><th>Le tiroir affiche</th></tr>
+  <tr><td>1 PAR</td><td>Widget PAR : Couleur, Effet (existant)</td></tr>
+  <tr><td>1 COB</td><td>Widget COB : Couleur, Effet (existant)</td></tr>
+  <tr><td>1 lyre</td><td>Widget lyre : Direct, Look, Effet</td></tr>
+  <tr><td><b>Un groupe de lyres</b> (ou 2 lyres cliquées)</td><td>Le même widget lyre, plus une ligne « qui est sélectionné » et le bouton Miroir. <b>Voir 1.</b></td></tr>
+  <tr><td><b>Un mélange</b> (PAR + COB + lyres)</td><td>Un widget commun, plus court : Couleur, Effet. Des pastilles pour viser une famille. <b>Voir 2.</b></td></tr>
+  <tr><td>Un laser ou de la pyro dans la sélection</td><td>Ils sont exclus des commandes groupées (sécurité, comme aujourd'hui)</td></tr>
+</table>
+
+<h2>1 · Groupe de lyres</h2>
+<p class="cap">Même widget que pour une seule lyre. Seuls l'en-tête et le bloc Direction changent, parce qu'on pilote plusieurs lyres à la fois.</p>
+<div class="drawer">
+  <span class="pin" style="left:-10px;top:10px">1</span>
+  <div class="head">
+    <b>Groupe Face</b><span class="tag ok">2 lyres</span>
+    <span class="sp"></span>
+    <span class="btn on">Lyre 1 ✓</span><span class="btn on">Lyre 2 ✓</span>
+    <span class="btn">···</span>
+  </div>
+  <div class="tabs"><span class="on">Direct</span><span>Look</span><span>Effet</span><span class="sp"></span><span class="btn">Réduire ▾</span></div>
+  
+  <div class="inten">
+    <span class="lbl">Intensité</span>
+    <div class="bar"><i style="width:80%"></i><b style="left:80%"></b></div>
+    <span class="val">80%</span><span class="btn">0</span><span class="btn">50</span><span class="btn">100</span>
+    <span class="btn big pwr">⏻ Éteindre</span>
+  </div>
+  <div class="body">
+
+    <div class="dev" style="width:330px;position:relative">
+      <span class="pin" style="left:-10px;top:-10px">2</span>
+      <div class="dev-t"><span>Direction</span><span>les 2 lyres</span></div>
+      <div class="dev-b">
+        <div class="padwrap">
+          <div>
+            <div class="pad"><div class="cross" style="left:35%;top:45%"></div><div class="cross" style="left:65%;top:45%;border-color:#e3b341;background:#2a2410"></div></div>
+            <div class="hs"><i></i></div>
+          </div>
+          <div class="vs"><i></i></div>
+          <div style="display:flex;flex-direction:column;justify-content:flex-end;gap:8px">
+            <span class="btn big on" style="justify-content:center">Miroir</span>
+            <span class="btn big" style="justify-content:center">Centrer</span>
+          </div>
+        </div>
+        <div class="ro">Pan <b>50%</b> &nbsp; Tilt <b>50%</b></div>
+        <div class="row" style="margin-top:4px"><span class="lbl" style="width:56px;color:var(--mute);font-weight:500;font-size:10px">VITESSE</span><div class="bar"><i style="width:70%"></i><b style="left:70%"></b></div><span class="val">70%</span></div>
+      </div>
+    </div>
+
+    <div class="dev" style="flex:1;position:relative">
+      <span class="pin" style="left:-10px;top:-10px">3</span>
+      <div class="dev-t"><span>Couleur</span><span>appliquée aux 2 lyres</span></div>
+      <div class="dev-b">
+        <div class="slots" style="grid-template-columns:repeat(4,1fr)">
+          <span class="slot on" style="background:#e6edf3;color:#000">Blanc</span><span class="slot" style="background:#7a1f1f;">Rouge</span><span class="slot" style="background:#7a4a14;">Orange</span><span class="slot" style="background:#6e6a14;">Jaune</span>
+          <span class="slot" style="background:#1f5f2f;">Vert</span><span class="slot" style="background:#14527a;">Bleu</span><span class="slot" style="background:#4a2a7a;">Violet</span><span class="slot">Demi</span>
+        </div>
+        <div style="height:14px;border-radius:7px;margin-top:12px;background:linear-gradient(90deg,#f00,#ff0,#0f0,#0ff,#00f,#f0f,#f00)"></div>
+        <div class="row" style="margin-top:6px"><span class="lbl" style="width:56px;color:var(--mute);font-weight:500;font-size:10px">LUMIN.</span><div class="bar"><i style="width:80%"></i><b style="left:80%"></b></div><span class="val">80%</span></div>
+      </div>
+    </div>
+
+  </div>
+  <div class="info">Le pad montre les 2 lyres (2 points). Miroir : la lyre de gauche et celle de droite bougent en symétrie. Cliquer « Lyre 2 ✓ » la retire de la sélection.</div>
+</div>
+
+<h2>2 · Sélection mixte (PAR + COB + lyres)</h2>
+<p class="cap">Ici on ne garde que ce que tous les projecteurs savent faire : la couleur et le strobe. Pour la direction ou le gobo, on clique la pastille « 2 Lyres » et le shell bascule sur le widget lyre.</p>
+<div class="drawer">
+  <span class="pin" style="left:-10px;top:10px">4</span>
+  <div class="head">
+    <b>Sélection</b><span class="tag">6 projecteurs</span>
+    <span class="sp"></span>
+    <span class="btn on">Tous (6)</span><span class="btn">2 PAR</span><span class="btn">2 COB</span><span class="btn">2 Lyres</span>
+    <span class="btn">···</span>
+  </div>
+  <div class="tabs"><span class="on">Couleur</span><span>Effet</span><span class="sp"></span><span class="btn">Réduire ▾</span></div>
+  
+  <div class="inten">
+    <span class="lbl">Intensité</span>
+    <div class="bar"><i style="width:80%"></i><b style="left:80%"></b></div>
+    <span class="val">80%</span><span class="btn">0</span><span class="btn">50</span><span class="btn">100</span>
+    <span class="btn big pwr">⏻ Éteindre</span>
+  </div>
+  <div class="body">
+
+    <div class="dev" style="flex:1;position:relative">
+      <span class="pin" style="left:-10px;top:-10px">5</span>
+      <div class="dev-t"><span>Couleur commune</span><span>chaque projecteur la rend à sa façon</span></div>
+      <div class="dev-b">
+        <div style="height:16px;border-radius:8px;background:linear-gradient(90deg,#f00,#ff0,#0f0,#0ff,#00f,#f0f,#f00);position:relative"><b style="position:absolute;top:-3px;left:62%;width:22px;height:22px;border-radius:50%;background:#e6edf3;margin-left:-11px;box-shadow:0 0 0 2px #0b0d10"></b></div>
+        <div class="slots" style="grid-template-columns:repeat(8,1fr);margin-top:12px">
+          <span class="slot on" style="background:#e6edf3;color:#000">Blanc</span><span class="slot" style="background:#7a1f1f;">Rouge</span><span class="slot" style="background:#7a4a14;">Orange</span><span class="slot" style="background:#6e6a14;">Jaune</span>
+          <span class="slot" style="background:#1f5f2f;">Vert</span><span class="slot" style="background:#14527a;">Bleu</span><span class="slot" style="background:#4a2a7a;">Violet</span><span class="slot" style="background:#7a2a5a;">Rose</span>
+        </div>
+        <div class="row" style="margin-top:6px"><span class="lbl" style="width:56px;color:var(--mute);font-weight:500;font-size:10px">LUMIN.</span><div class="bar"><i style="width:80%"></i><b style="left:80%"></b></div><span class="val">80%</span></div>
+      </div>
+    </div>
+
+    <div class="dev" style="width:300px;position:relative">
+      <span class="pin" style="left:-10px;top:-10px">6</span>
+      <div class="dev-t"><span>Ce qui se passe</span></div>
+      <div class="dev-b">
+        <div class="row"><span class="tag">PAR</span><span style="font-size:11px;color:var(--mute)">couleur exacte</span></div>
+        <div class="row"><span class="tag">COB</span><span style="font-size:11px;color:var(--mute)">couleur exacte, blancs à 0</span></div>
+        <div class="row"><span class="tag">Lyre</span><span style="font-size:11px;color:var(--mute)">case la plus proche de la roue</span></div>
+        <div class="hint">Direction et gobo : seulement pour les lyres. Clique « 2 Lyres ».</div>
+      </div>
+    </div>
+
+  </div>
+  <div class="info">Cliquer « 2 PAR », « 2 COB » ou « 2 Lyres » réduit la sélection à cette famille et ouvre son widget complet.</div>
+</div>
+
+<div class="drawer" style="margin-top:14px">
+  <div class="tabs"><span>Couleur</span><span class="on">Effet</span><span class="sp"></span><span class="btn">Réduire ▾</span></div>
+  <div class="body">
+    <div class="dev" style="flex:1;position:relative">
+      <span class="pin" style="left:-10px;top:-10px">7</span>
+      <div class="dev-t"><span>Strobe</span><span>les 6 projecteurs</span></div>
+      <div class="dev-b">
+        <div class="row"><span class="btn big on">Off</span><span class="btn big">Lent</span><span class="btn big">Moyen</span><span class="btn big">Rapide</span>
+          <div class="bar" style="margin-left:10px"><i style="width:0%"></i><b style="left:0%"></b></div><span class="val">0 Hz</span></div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<h2>Notes</h2>
+<div class="notes">
+<ol>
+  <li><b>Groupe de lyres</b> : exactement le widget d'une lyre. Ajouts : le nom du groupe, les 2 lyres en pastilles (on peut en retirer une), les 2 points sur le pad, et le bouton Miroir (qui n'existe que dans ce cas).</li>
+  <li><b>Sélection mixte</b> : seulement Couleur et Effet, ce que tous les types ont en commun. Le widget te dit en une ligne ce que chaque famille fera.</li>
+  <li><b>Pastilles de famille</b> : elles existent déjà dans le Programmer. Ici elles servent de raccourci pour passer d'un widget mixte à un widget complet.</li>
+  <li><b>Rien à régler pour toi</b> : le widget affiché ne dépend que de la sélection.</li>
+</ol>
+</div>
+
+</body>
+</html>

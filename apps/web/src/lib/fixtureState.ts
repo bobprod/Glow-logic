@@ -181,9 +181,12 @@ export function renderFixture(fixture: RenderFixture, state: FixtureState, optio
         r *= k; g *= k; b *= k;
       }
       // 2. Extraction du blanc : la part commune à R,V,B passe sur le canal blanc.
-      if (channelOf(fixture, "white") && state.params?.white === undefined) {
+      // Tous les canaux blancs (COB chaud + froid, etc.) : sinon les blancs non écrits gardent
+      // une valeur précédente et un bleu sort avec du blanc chaud en plus.
+      const whiteChannels = fixture.channels.filter((c) => c.type === "white");
+      if (whiteChannels.length && state.params?.white === undefined) {
         const w = Math.min(r, g, b);
-        set("white", w);
+        for (const ch of whiteChannels) put(ch.channel, w);
         r -= w; g -= w; b -= w;
       }
       set("red", r); set("green", g); set("blue", b);

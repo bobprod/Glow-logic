@@ -36,6 +36,7 @@ export type FixtureCategoryId =
   | "uv"
   | "conventional"
   | "gobo_projector"
+  | "cob"
   // Effets (armement)
   | "laser"
   | "smoke"
@@ -82,6 +83,12 @@ export const FIXTURE_CATEGORIES: Record<FixtureCategoryId, FixtureCategory> = {
     id: "scanner", label: "Scanner", group: "movement", safety: "normal",
     icon: "ScanLine", moving: true,
     keywords: ["scanner", "scan", "miroir", "mirror"],
+  },
+  cob: {
+    id: "cob", label: "COB LED", group: "static", safety: "normal",
+    icon: "Lightbulb",
+    // « cob » seul ne doit pas attraper « cobalt » : on exige un mot entier (voir inferFixtureCategory).
+    keywords: ["cob", "cob led", "chip on board"],
   },
   par_led: {
     id: "par_led", label: "PAR / Wash LED", group: "static", safety: "normal",
@@ -170,7 +177,7 @@ const NAME_INFERENCE_ORDER: FixtureCategoryId[] = [
   "laser", "pyro", "co2", "hazer", "smoke", "fan",
   "uv", "scanner", "lyre_beam", "lyre_wash", "lyre_spot",
   "strobe", "blinder", "gobo_projector", "led_bar",
-  "conventional", "par_led", "video",
+  "cob", "conventional", "par_led", "video",
 ];
 
 // ─── Accès ────────────────────────────────────────────────────────────────
@@ -196,6 +203,13 @@ export function isHazard(id: FixtureCategoryId): boolean {
 //   1. mots-clés dans le nom (le plus fiable, ordre de priorité ci-dessus) ;
 //   2. signature des canaux (pan+tilt ⇒ tête mobile, RGB ⇒ wash LED, dimmer seul
 //      ⇒ projecteur trad.) en repli quand le nom ne tranche pas.
+// Mot-clé « cob » : mot entier seulement (sinon « cobalt » devient un COB). Les autres mots-clés
+// gardent leur comparaison par sous-chaîne d'origine.
+function matchesKeyword(haystack: string, keyword: string): boolean {
+  if (keyword === "cob") return /(^|[^a-z])cob([^a-z]|$)/.test(haystack);
+  return haystack.includes(keyword);
+}
+
 // Retourne toujours une catégorie (au pire "generic").
 export function inferFixtureCategory(
   name: string,
@@ -206,7 +220,7 @@ export function inferFixtureCategory(
   // 1) Inférence par nom, dans l'ordre de priorité.
   for (const id of NAME_INFERENCE_ORDER) {
     const cat = FIXTURE_CATEGORIES[id];
-    if (cat.keywords.some((kw) => kw && haystack.includes(kw))) {
+    if (cat.keywords.some((kw) => kw && matchesKeyword(haystack, kw))) {
       return id;
     }
   }
@@ -229,6 +243,9 @@ export function inferFixtureCategory(
     return "lyre_beam";
   }
   if (hasStrobeOnly) return "strobe";
+  // COB : plusieurs canaux blancs (chaud + froid) et un canal d'effet « macro ».
+  const whiteCount = (channelTypes || []).filter((t) => (t || "").toLowerCase() === "white").length;
+  if (whiteCount >= 2 && types.has("macro") && !hasMovement) return "cob";
   if (hasColor) return "par_led";
   if (types.has("dimmer") && types.size <= 2) return "conventional";
 

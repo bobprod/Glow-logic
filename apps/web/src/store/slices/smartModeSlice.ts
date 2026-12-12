@@ -311,11 +311,18 @@ export function normalizeFixtureRecord(fixture: any): PatchedFixture {
  */
 export function overlayPatchAddresses(fixtures: PatchedFixture[], nodes: any[] | undefined): PatchedFixture[] {
     if (!Array.isArray(nodes) || nodes.length === 0) return fixtures;
-    const byFixtureId = new Map<number, { universe?: number; startAddress?: number }>();
+    // Le patch (nœuds) est la source unique : numéro DMX, univers et nom. Programmer, Séquenceur et
+    // Perform lisent cette liste, donc un nom changé dans le Patch s'affiche partout.
+    const byFixtureId = new Map<number, { universe?: number; startAddress?: number; name?: string }>();
     for (const node of nodes) {
         const data = node?.data;
         if (!data || typeof data.fixtureId !== "number") continue;
-        byFixtureId.set(data.fixtureId, { universe: Number(data.universe) || undefined, startAddress: Number(data.startAddress) || undefined });
+        const name = String(data.fixtureName ?? data.label ?? "").trim();
+        byFixtureId.set(data.fixtureId, {
+            universe: Number(data.universe) || undefined,
+            startAddress: Number(data.startAddress) || undefined,
+            name: name || undefined,
+        });
     }
     let changed = false;
     const next = fixtures.map((fixture) => {
@@ -323,9 +330,10 @@ export function overlayPatchAddresses(fixtures: PatchedFixture[], nodes: any[] |
         if (!patch) return fixture;
         const universe = patch.universe ?? fixture.universe;
         const startAddress = patch.startAddress ?? fixture.startAddress;
-        if (universe === fixture.universe && startAddress === fixture.startAddress && startAddress === fixture.start_address) return fixture;
+        const name = patch.name ?? fixture.name;
+        if (name === fixture.name && universe === fixture.universe && startAddress === fixture.startAddress && startAddress === fixture.start_address) return fixture;
         changed = true;
-        return { ...fixture, universe, startAddress, start_address: startAddress };
+        return { ...fixture, name, universe, startAddress, start_address: startAddress };
     });
     return changed ? next : fixtures;
 }

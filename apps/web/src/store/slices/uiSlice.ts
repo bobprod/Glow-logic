@@ -6,7 +6,7 @@ export type AiInspectorLogType = 'sys' | 'ai' | 'warn' | 'osc' | 'info';
 // Les 5 étapes du pipeline DESIGN (4 guidées + 1 échappatoire experts).
 // Étapes du mode DESIGN : Patch (qu'ai-je ?), Programmer (où et quelle ambiance ?), Séquencer (dans quel ordre ?).
 // L'étape « place » a été fusionnée dans Programmer ; les sauvegardes qui la contiennent sont migrées (useStore.ts).
-export type DesignStep = 'patch' | 'program' | 'sequence' | 'advanced';
+export type DesignStep = 'patch' | 'program' | 'sequence';
 
 export type AiInspectorLogEntry = {
     id: number;
@@ -21,6 +21,9 @@ let showLockBeforeLivePerformance = false;
 export interface UISlice {
     smartSidebarPanel: 'widgets' | 'inspector' | 'aiInspector' | 'aiLight';
     setSmartSidebarPanel: (panel: 'widgets' | 'inspector' | 'aiInspector' | 'aiLight') => void;
+    // Tiroir du bas : agrandi quand le contenu en a besoin (pad Pan/Tilt d'une lyre). Posé par ControlsDrawer.
+    controlsDrawerTall: boolean;
+    setControlsDrawerTall: (tall: boolean) => void;
     openTool: 'diagnostic' | 'preflight' | 'recovery' | null;
     setOpenTool: (tool: 'diagnostic' | 'preflight' | 'recovery' | null) => void;
     appMode: 'smart' | 'creator';
@@ -28,10 +31,14 @@ export interface UISlice {
     proView: 'canvas' | 'visualizer' | 'patch';
     setProView: (view: 'canvas' | 'visualizer' | 'patch') => void;
     // Pipeline guidé du mode DESIGN : l'ordre réel de préparation d'un show.
-    // patch (déclarer les fixtures) → place (les positionner) → program (créer
-    // des scènes) → sequence (les ordonner) → advanced (graphe nodal).
+    // patch (déclarer les fixtures) → program (les placer et créer des scènes)
+    // → sequence (les ordonner).
     designStep: DesignStep;
     setDesignStep: (step: DesignStep) => void;
+    // Nombre de projecteurs du Patch en conflit de numéro : tenu à jour par PatchPanel,
+    // lu par la garde d'AppShell (goToDesignStep) avant de quitter l'étape Patch.
+    patchConflictCount: number;
+    setPatchConflictCount: (count: number) => void;
     isTimelineVisible: boolean;
     setIsTimelineVisible: (visible: boolean) => void;
     isSidebarVisible: boolean;
@@ -94,6 +101,8 @@ export interface UISlice {
 export const createUISlice: StateCreator<UISlice, [], [], UISlice> = (set) => ({
     smartSidebarPanel: 'widgets',
     setSmartSidebarPanel: (panel) => set({ smartSidebarPanel: panel }),
+    controlsDrawerTall: false,
+    setControlsDrawerTall: (tall) => set((state) => (state.controlsDrawerTall === tall ? state : { controlsDrawerTall: tall })),
     openTool: null,
     setOpenTool: (tool) => set({ openTool: tool }),
     appMode: 'smart',
@@ -103,6 +112,8 @@ export const createUISlice: StateCreator<UISlice, [], [], UISlice> = (set) => ({
     designStep: 'patch',
     // designStep pilote la zone Design seule ; proView (vue Manuel/Smart) reste indépendant.
     setDesignStep: (step) => set({ designStep: step }),
+    patchConflictCount: 0,
+    setPatchConflictCount: (count) => set({ patchConflictCount: count }),
     // Valeurs de départ identiques côté serveur et navigateur (sinon erreur d'hydratation).
     // Sur téléphone, AppShell replie la timeline, la sidebar et le tiroir CONTROLES au montage.
     isTimelineVisible: true,

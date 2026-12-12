@@ -3,10 +3,11 @@
 import React from "react";
 import { FolderOpen } from "lucide-react";
 import useStore from "../../store/useStore";
+import { useShallow } from "zustand/react/shallow";
 
 // Nom du projet courant ; ouvre le gestionnaire de projet.
 export default function ProjectButton({ onOpen }: { onOpen: () => void }) {
-  const { currentProjectName } = useStore();
+  const { currentProjectName } = useStore(useShallow((s) => ({ currentProjectName: s.currentProjectName })));
 
   return (
     <button

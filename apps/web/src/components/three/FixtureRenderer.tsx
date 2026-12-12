@@ -11,6 +11,7 @@ import SparkFixture from "./fixtures/SparkFixture";
 import useStore from "../../store/useStore";
 import { stagePlanToWorld, type StageGridPosition } from "../../lib/stagePlanMapping";
 import * as THREE from "three";
+import { useShallow } from "zustand/react/shallow";
 
 export type SimulatedFixtureType = "par" | "movinghead" | "bar" | "strobe" | "spark";
 
@@ -34,7 +35,7 @@ export function guessFixtureType(
 }
 
 export default function FixtureRenderer({ nodes }: { nodes: Node[] }) {
-  const { selectedFixtureId, selectedFixtureIds, selectedNode, selectFixture, toggleFixtureSelection, setSelectedNode, fixtures: patchedFixtures } = useStore();
+  const { selectedFixtureId, selectedFixtureIds, selectedNode, selectFixture, toggleFixtureSelection, setSelectedNode, fixtures: patchedFixtures } = useStore(useShallow((s) => ({ selectedFixtureId: s.selectedFixtureId, selectedFixtureIds: s.selectedFixtureIds, selectedNode: s.selectedNode, selectFixture: s.selectFixture, toggleFixtureSelection: s.toggleFixtureSelection, setSelectedNode: s.setSelectedNode, fixtures: s.fixtures })));
 
   const fixtures = useMemo(() => {
     return nodes.filter((n) => n.type === "fixtureNode" || n.type === "dmxOutput");

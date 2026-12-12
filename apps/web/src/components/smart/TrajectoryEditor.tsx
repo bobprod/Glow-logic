@@ -12,6 +12,7 @@ import {
 } from "../../lib/trajectoryGenerator";
 import type { AutomationEasing } from "../../store/slices/timelineSlice";
 import type { DmxChannel, PatchedFixture } from "../../types/dmx";
+import { useShallow } from "zustand/react/shallow";
 
 type Props = {
   fixture: PatchedFixture;
@@ -71,7 +72,7 @@ export default function TrajectoryEditor({ fixture, panChannel, tiltChannel, pan
   const rafRef = useRef<number | null>(null);
   const testRafRef = useRef<number | null>(null);
   const drawingRef = useRef(false);
-  const { bpm, playheadMs, getOrCreateAutomationTrack, recordKeyframeBatch, addToast } = useStore();
+  const { bpm, playheadMs, getOrCreateAutomationTrack, recordKeyframeBatch, addToast } = useStore(useShallow((s) => ({ bpm: s.bpm, playheadMs: s.playheadMs, getOrCreateAutomationTrack: s.getOrCreateAutomationTrack, recordKeyframeBatch: s.recordKeyframeBatch, addToast: s.addToast })));
 
   const [shape, setShape] = useState<TrajectoryShape>("circle");
   const [center, setCenter] = useState<TrajectoryPoint>({ pan: panValue || 127, tilt: tiltValue || 127 });

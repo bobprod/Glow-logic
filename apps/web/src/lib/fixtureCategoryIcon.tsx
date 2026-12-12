@@ -44,6 +44,7 @@ const CATEGORY_ICONS: Record<FixtureCategoryId, LucideIcon> = {
   lyre_beam: Flashlight,
   scanner: ScanLine,
   par_led: Lightbulb,
+  cob: Lightbulb,
   led_bar: AlignJustify,
   strobe: Zap,
   blinder: SunMedium,

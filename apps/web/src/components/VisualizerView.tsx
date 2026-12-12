@@ -11,6 +11,7 @@ import { hasDemoRig, installDemoRig, removeDemoRig } from "../lib/demoRigInstall
 import { stagePlanToWorld } from "../lib/stagePlanMapping";
 import { CAMERA_VIEWS, cameraViewFor, sceneBoundsFromPoints, type CameraViewId, type Vec3 } from "../lib/cameraPresets";
 import type { NodeData } from "../types/nodes";
+import { useShallow } from "zustand/react/shallow";
 
 // Position 3D d'une fixture : même repli que FixtureRenderer (grille par défaut si pas de gridPosition).
 function fixturePositions(nodes: { id: string; type?: string; data: unknown }[], patched: { nodeId?: unknown; id?: unknown; gridPosition?: unknown }[]): Vec3[] {
@@ -36,7 +37,7 @@ export default function VisualizerView() {
     addToast,
     fetchFixtures,
     fixtures: patchedFixtures,
-  } = useStore();
+  } = useStore(useShallow((s) => ({ laserArmed: s.laserArmed, nodes: s.nodes, previewMode: s.previewMode, pyroArmed: s.pyroArmed, setPreviewMode: s.setPreviewMode, addToast: s.addToast, fetchFixtures: s.fetchFixtures, fixtures: s.fixtures })));
   const [rigBusy, setRigBusy] = useState(false);
   const [viewRequest, setViewRequest] = useState<CameraViewRequest | null>(null);
   const [activeView, setActiveView] = useState<CameraViewId>("iso");

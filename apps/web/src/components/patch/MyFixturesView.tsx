@@ -4,7 +4,7 @@
 // un état en mots simples, les gestes Allumer / Éteindre / C'est le bon / Corriger.
 // Les étapes (Ajouter, Vérifier, Placer) sont en haut, les deux boutons d'étape en bas de colonne.
 import React from 'react';
-import { AlertTriangle, ArrowRight, CheckCircle2, Plus, Power, Target, Trash2, Wand2 } from 'lucide-react';
+import { AlertTriangle, ArrowRight, CheckCircle2, Pencil, Plus, Power, PowerOff, Target, Trash2, Wand2 } from 'lucide-react';
 
 export type FixtureCard = {
   nodeId: string;
@@ -18,8 +18,12 @@ export type FixtureCard = {
 
 type Props = {
   cards: FixtureCard[];
-  onLocate: (nodeId: string) => void;
-  onUnlight: (nodeId: string) => void;
+  /** Un seul bouton Allumer / Éteindre par projecteur : bascule (tactile ou souris). */
+  onToggleLight: (nodeId: string) => void;
+  /** Renommer un projecteur (ex. « Phase 2 » → « COB 2 »). */
+  onRename?: (nodeId: string, name: string) => void;
+  /** Projecteurs actuellement allumés (le bouton affiche alors Éteindre). */
+  litIds?: Set<string>;
   onVerify: (nodeId: string) => void;
   onFix: (nodeId: string) => void;
   onRemove: (nodeId: string) => void;
@@ -51,11 +55,59 @@ function Steps({ cards }: { cards: FixtureCard[] }) {
   );
 }
 
-function Card({ card, selected, onSelect, onLocate, onUnlight, onVerify, onFix, onRemove }: {
+// Nom du projecteur : texte + petite icône crayon. Clic sur le crayon → champ d'édition.
+// Entrée ou perte de focus enregistre, Échap annule. Le clic ne sélectionne pas la carte.
+function NameField({ name, onRename }: { name: string; onRename: (next: string) => void }) {
+  const [editing, setEditing] = React.useState(false);
+  const [draft, setDraft] = React.useState(name);
+  const start = (e: React.MouseEvent | React.KeyboardEvent) => { e.stopPropagation(); setDraft(name); setEditing(true); };
+  const commit = () => {
+    setEditing(false);
+    const clean = draft.trim();
+    if (clean && clean !== name) onRename(clean);
+  };
+  if (editing) {
+    return (
+      <input
+        autoFocus
+        value={draft}
+        maxLength={40}
+        onChange={(e) => setDraft(e.target.value)}
+        onClick={(e) => e.stopPropagation()}
+        onKeyDown={(e) => {
+          e.stopPropagation();
+          if (e.key === 'Enter') commit();
+          if (e.key === 'Escape') setEditing(false);
+        }}
+        onBlur={commit}
+        aria-label="Nom du projecteur"
+        className="min-w-0 flex-1 rounded-md border border-cyan-400/50 bg-black/40 px-1.5 py-0.5 text-[13px] font-bold text-white focus:outline-none"
+      />
+    );
+  }
+  return (
+    <>
+      <span className="text-white font-bold text-[13px] leading-tight truncate min-w-0 flex-1" title={name}>{name}</span>
+      <button
+        type="button"
+        onClick={start}
+        aria-label={`Renommer ${name}`}
+        title="Renommer"
+        className="shrink-0 -my-2.5 -mx-1 p-2.5 text-slate-500 hover:text-cyan-300 touch-manipulation"
+      >
+        <Pencil className="w-3 h-3" />
+      </button>
+    </>
+  );
+}
+
+function Card({ card, selected, lit, onSelect, onToggleLight, onRename, onVerify, onFix, onRemove }: {
   card: FixtureCard;
   selected: boolean;
+  lit: boolean;
   onSelect?: (nodeId: string) => void;
-} & Pick<Props, 'onLocate' | 'onUnlight' | 'onVerify' | 'onFix' | 'onRemove'>) {
+  onRename?: (nodeId: string, name: string) => void;
+} & Pick<Props, 'onToggleLight' | 'onVerify' | 'onFix' | 'onRemove'>) {
   const status = card.conflict
     ? { label: 'Conflit', cls: 'bg-red-500/15 text-red-300', border: 'border-red-500/40', tip: "Même numéro qu'un autre projecteur" }
     : card.verified
@@ -68,68 +120,68 @@ function Card({ card, selected, onSelect, onLocate, onUnlight, onVerify, onFix, 
       onClick={() => onSelect?.(card.nodeId)}
       className={`relative group shrink-0 rounded-xl border ${status.border} ${selected ? 'ring-1 ring-cyan-400/70 bg-white/[0.05]' : 'bg-white/[0.02]'} p-2.5 flex flex-col gap-2 cursor-pointer`}
     >
-      <div className="flex items-center gap-1.5">
-        <span className="text-white font-bold text-[13px] leading-tight truncate min-w-0 flex-1" title={card.name}>{card.name}</span>
-        {!card.verified && !card.conflict && (
-          <button
-            type="button"
-            onClick={(e) => { e.stopPropagation(); onVerify(card.nodeId); }}
-            className="shrink-0 flex items-center gap-1 px-2 py-0.5 rounded-lg border border-emerald-500/30 text-emerald-300 text-[11px] font-bold hover:bg-emerald-500/10 transition-colors"
-            title="Valider : c'est bien ce projecteur qui s'est allumé"
-          >
-            <CheckCircle2 className="w-3 h-3" /> C'est le bon
-          </button>
-        )}
+      {/* Ligne 1 : nom (avec crayon) et état */}
+      <div className="flex items-center gap-2">
+        <NameField name={card.name} onRename={(next) => onRename?.(card.nodeId, next)} />
+        <span title={status.tip} className={`shrink-0 px-2 py-0.5 rounded-full text-[11px] font-bold ${status.cls}`}>{status.label}</span>
+      </div>
+      {/* Ligne 2 : univers et adresses, corbeille discrète à droite */}
+      <div className="flex items-center gap-2 text-[11px]">
+        <span className="flex-1 text-slate-500 tabular-nums">Univers {card.universe} · {card.startAddress}–{end}</span>
         <button
           type="button"
           onClick={(e) => { e.stopPropagation(); onRemove(card.nodeId); }}
           aria-label={`Retirer ${card.name} du patch`}
           title="Retirer du patch (Ctrl+Z pour annuler)"
-          className="shrink-0 opacity-0 group-hover:opacity-100 focus:opacity-100 p-0.5 rounded text-slate-500 hover:text-red-400 transition-opacity"
+          className="shrink-0 -my-2 -mr-2 p-2 rounded text-slate-600 hover:text-red-400 transition-colors touch-manipulation"
         >
           <Trash2 className="w-3.5 h-3.5" />
         </button>
       </div>
-      <div className="flex items-center gap-2 text-[11px]">
-        <span title={status.tip} className={`px-2 py-0.5 rounded-full font-bold ${status.cls}`}>{status.label}</span>
-        <span className="text-slate-500 tabular-nums">Univers {card.universe} · {card.startAddress}–{end}</span>
-      </div>
-      <div className="flex gap-1.5">
-        {card.conflict ? (
-          <button
-            type="button"
-            onClick={(e) => { e.stopPropagation(); onFix(card.nodeId); }}
-            className="flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-white text-black text-xs font-bold hover:bg-slate-200 transition-colors"
-          >
-            <Wand2 className="w-3.5 h-3.5" /> Corriger
-          </button>
-        ) : (
-          <>
-            <button
-              type="button"
-              onClick={(e) => { e.stopPropagation(); onLocate(card.nodeId); }}
-              className="flex items-center gap-1.5 px-2.5 py-1 rounded-lg border border-white/15 text-slate-200 text-xs font-bold hover:bg-white/5 transition-colors"
-              title="Allumer ce projecteur (il reste allumé jusqu'à Éteindre)"
-            >
-              <Target className="w-3.5 h-3.5" /> Allumer
-            </button>
-            <button
-              type="button"
-              onClick={(e) => { e.stopPropagation(); onUnlight(card.nodeId); }}
-              className="flex items-center gap-1.5 px-2.5 py-1 rounded-lg border border-white/15 text-slate-300 text-xs font-bold hover:bg-white/5 transition-colors"
-              title="Éteindre ce projecteur"
-            >
-              <Power className="w-3.5 h-3.5" /> Éteindre
-            </button>
-          </>
-        )}
-      </div>
+      {/* Action principale : pleine largeur, 56 px. Allumer / Éteindre bascule ; Corriger en conflit. */}
+      {card.conflict ? (
+        <button
+          type="button"
+          onClick={(e) => { e.stopPropagation(); onFix(card.nodeId); }}
+          className="flex h-14 w-full items-center justify-center gap-2 rounded-xl bg-white text-base font-extrabold text-black hover:bg-slate-200 transition-colors touch-manipulation"
+        >
+          <Wand2 className="w-4 h-4" /> Corriger
+        </button>
+      ) : (
+        <button
+          type="button"
+          onClick={(e) => { e.stopPropagation(); onToggleLight(card.nodeId); }}
+          aria-pressed={lit}
+          title={lit ? 'Éteindre ce projecteur' : 'Allumer ce projecteur (il reste allumé jusqu\'à Éteindre)'}
+          className={`flex h-14 w-full select-none touch-manipulation items-center justify-center gap-2 rounded-xl border text-base font-extrabold transition-colors ${
+            lit
+              ? 'border-emerald-400/50 bg-emerald-500/15 text-emerald-200 hover:bg-emerald-500/25'
+              : 'border-white/15 bg-white/[0.03] text-slate-200 hover:bg-white/10'
+          }`}
+        >
+          <span key={lit ? 'on' : 'off'} className="flex items-center gap-2">
+            {lit ? <PowerOff className="h-5 w-5" /> : <Power className="h-5 w-5" />}
+            {lit ? 'Éteindre' : 'Allumer'}
+          </span>
+        </button>
+      )}
+      {/* Validation : sous l'action principale, seulement avant « Prêt » et hors conflit */}
+      {!card.verified && !card.conflict && (
+        <button
+          type="button"
+          onClick={(e) => { e.stopPropagation(); onVerify(card.nodeId); }}
+          title="Valider : c'est bien ce projecteur qui s'est allumé"
+          className="flex h-11 w-full touch-manipulation items-center justify-center gap-2 rounded-xl border border-dashed border-emerald-500/50 text-sm font-bold text-emerald-300 hover:bg-emerald-500/10 transition-colors"
+        >
+          <CheckCircle2 className="h-4 w-4" /> C'est le bon
+        </button>
+      )}
     </div>
   );
 }
 
 export default function MyFixturesView({
-  cards, onLocate, onUnlight, onVerify, onFix, onRemove, onAdd, onStartCheck, onNext, selectedId, onSelect, children,
+  cards, onToggleLight, onRename, litIds, onVerify, onFix, onRemove, onAdd, onStartCheck, onNext, selectedId, onSelect, children,
 }: Props) {
   const conflicts = cards.filter((c) => c.conflict).length;
   const toCheck = cards.some((c) => !c.verified && !c.conflict);
@@ -151,7 +203,7 @@ export default function MyFixturesView({
           </div>
         )}
         {cards.map((card) => (
-          <Card key={card.nodeId} card={card} selected={selectedId === card.nodeId} onSelect={onSelect} onLocate={onLocate} onUnlight={onUnlight} onVerify={onVerify} onFix={onFix} onRemove={onRemove} />
+          <Card key={card.nodeId} card={card} selected={selectedId === card.nodeId} lit={litIds?.has(card.nodeId) ?? false} onSelect={onSelect} onToggleLight={onToggleLight} onRename={onRename} onVerify={onVerify} onFix={onFix} onRemove={onRemove} />
         ))}
         <button
           type="button"

@@ -15,13 +15,14 @@ import StatusGroup from "./topbar/StatusGroup";
 import TimelineToolsGroup from "./topbar/TimelineToolsGroup";
 import ToolsMenu from "./topbar/ToolsMenu";
 import GlobalLibraryWindow from "./ui/GlobalLibraryWindow";
+import { useShallow } from "zustand/react/shallow";
 
 // Barre du haut, assemblée à partir de ses groupes :
 //   gauche  : ModeGroup (logo, PERFORM / DESIGN, LIVE)
 //   centre  : TempoGroup (BPM, SYNC) puis LiveControlGroup (Master, Vitesse, Fondu, BLACKOUT)
 //   droite  : ToolsMenu (⋯, avec Projet courant) ; Statut ouvre StatusGroup + TimelineToolsGroup
 export default function TopBar() {
-  const { appMode, setAppMode, setProView, setDesignStep } = useStore();
+  const { appMode, setAppMode, setProView, setDesignStep } = useStore(useShallow((s) => ({ appMode: s.appMode, setAppMode: s.setAppMode, setProView: s.setProView, setDesignStep: s.setDesignStep })));
 
   const [isLibraryOpen, setIsLibraryOpen] = useState(false);
   const pathname = usePathname();

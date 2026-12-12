@@ -19,6 +19,7 @@ import {
 import useStore from "../../store/useStore";
 import { useOfflineReadiness } from "../../hooks/useOfflineReadiness";
 import { formatOfflineAge } from "./topBarUtils";
+import { useShallow } from "zustand/react/shallow";
 
 const HOTKEYS_LINES = [
   "Maj+Espace / B → Blackout",
@@ -54,7 +55,7 @@ export default function ToolsMenu({
     saveProject,
     addToast,
     currentProjectName,
-  } = useStore();
+  } = useStore(useShallow((s) => ({ appMode: s.appMode, setOpenTool: s.setOpenTool, saveProject: s.saveProject, addToast: s.addToast, currentProjectName: s.currentProjectName })));
   const offline = useOfflineReadiness();
   const [open, setOpen] = useState(false);
   const [showHotkeys, setShowHotkeys] = useState(false);

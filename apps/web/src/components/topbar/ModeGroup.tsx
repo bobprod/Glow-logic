@@ -3,6 +3,7 @@
 import React from "react";
 import { Settings, Play, PanelLeftClose, PanelLeft } from "lucide-react";
 import useStore from "../../store/useStore";
+import { useShallow } from "zustand/react/shallow";
 
 // Zone gauche : logo (retour dashboard), sÃ©lecteur de mode PERFORM / DESIGN.
 export default function ModeGroup({ goHome }: { goHome: () => void }) {
@@ -14,7 +15,7 @@ export default function ModeGroup({ goHome }: { goHome: () => void }) {
     setProView,
     setDesignStep,
     setLivePerformanceMode,
-  } = useStore();
+  } = useStore(useShallow((s) => ({ appMode: s.appMode, setAppMode: s.setAppMode, isSidebarVisible: s.isSidebarVisible, setIsSidebarVisible: s.setIsSidebarVisible, setProView: s.setProView, setDesignStep: s.setDesignStep, setLivePerformanceMode: s.setLivePerformanceMode })));
 
   return (
     <div className="flex items-center gap-2 shrink-0">

@@ -6,6 +6,7 @@ import { socket } from "../../lib/socket";
 import { API_BASE } from "../../lib/config";
 import DmxStatusBadge from "../smart/DmxStatusBadge";
 import HazardArmButton from "../HazardArmButton";
+import { useShallow } from "zustand/react/shallow";
 
 // Zone droite : armement LASER / PYRO, pastille Sorties (DMX), état du backend et scène active.
 export default function StatusGroup({ onOpenSettings }: { onOpenSettings: () => void }) {
@@ -17,7 +18,7 @@ export default function StatusGroup({ onOpenSettings }: { onOpenSettings: () => 
     setLaserArmed,
     setPyroArmed,
     addToast,
-  } = useStore();
+  } = useStore(useShallow((s) => ({ appMode: s.appMode, previewMode: s.previewMode, smartPads: s.smartPads, smartActiveScene: s.smartActiveScene, setLaserArmed: s.setLaserArmed, setPyroArmed: s.setPyroArmed, addToast: s.addToast })));
   const [backendConnected, setBackendConnected] = useState(false);
   const previousSafetyRef = useRef<{ laserArmed: boolean; pyroArmed: boolean } | null>(null);
   const activeSceneName = smartPads.find((pad) => pad.qlcWidget === smartActiveScene)?.name || "-";

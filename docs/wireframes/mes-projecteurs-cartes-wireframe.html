@@ -1,0 +1,102 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<title>Wireframe : cartes « Mes projecteurs » (tactile)</title>
+<style>
+  body { margin: 0; font-family: system-ui, sans-serif; background: #090b0e; color: #cbd5e1; padding: 24px; }
+  h1 { font-size: 16px; color: #fff; margin: 0 0 4px; }
+  p.note { font-size: 12px; color: #64748b; margin: 0 0 20px; max-width: 760px; }
+  .states { display: flex; gap: 20px; flex-wrap: wrap; align-items: flex-start; }
+  .label { font-size: 11px; font-weight: 700; color: #94a3b8; margin-bottom: 6px; }
+  .col { width: 300px; }
+  .card { border: 1px solid rgba(255,255,255,.10); border-radius: 14px; background: rgba(255,255,255,.02); padding: 12px; display: flex; flex-direction: column; gap: 10px; position: relative; }
+  .card.sel { box-shadow: 0 0 0 1px rgba(34,211,238,.7); background: rgba(255,255,255,.05); }
+  .top { display: flex; align-items: center; gap: 8px; }
+  .name { color: #fff; font-weight: 700; font-size: 14px; flex: 1; }
+  .pill { font-size: 11px; font-weight: 700; padding: 3px 8px; border-radius: 999px; }
+  .ok { background: rgba(16,185,129,.15); color: #6ee7b7; }
+  .todo { background: rgba(245,158,11,.15); color: #fcd34d; }
+  .bad { background: rgba(239,68,68,.15); color: #fca5a5; }
+  .meta { font-size: 11px; color: #64748b; }
+  /* Bouton principal : pleine largeur, 56 px de haut (zone tactile confortable). */
+  .big { height: 56px; border-radius: 12px; display: flex; align-items: center; justify-content: center; gap: 10px; font-size: 16px; font-weight: 800; border: 1px solid; }
+  .on { background: rgba(16,185,129,.18); color: #a7f3d0; border-color: rgba(52,211,153,.55); }
+  .off { background: rgba(255,255,255,.04); color: #e2e8f0; border-color: rgba(255,255,255,.18); }
+  .fix { background: #fff; color: #000; border-color: #fff; }
+  /* Validation : pleine largeur, sous le bouton principal, seulement avant le « Prêt ». */
+  .verify { height: 44px; border-radius: 10px; border: 1px dashed rgba(52,211,153,.5); color: #6ee7b7; display: flex; align-items: center; justify-content: center; font-weight: 700; font-size: 13px; }
+  .hint { font-size: 10px; color: #475569; text-align: center; }
+  .x { position: absolute; top: 8px; right: 8px; font-size: 12px; color: #475569; }
+  .legend { margin-top: 26px; font-size: 12px; max-width: 760px; line-height: 1.6; }
+  .legend b { color: #e2e8f0; }
+</style>
+</head>
+<body>
+
+<h1>Cartes « Mes projecteurs » : un grand bouton, utilisable au doigt</h1>
+<p class="note">Colonne de droite de l'écran Patch. Le bouton principal prend toute la largeur et sa hauteur est de 56 px. « C'est le bon » passe sous le bouton principal, à la place du mot « Univers » qui se trouvait en haut. Les états restent les mêmes : À vérifier, Prêt, Conflit.</p>
+
+<div class="states">
+
+  <div class="col">
+    <div class="label">1. À vérifier, éteint</div>
+    <div class="card">
+      <div class="top"><span class="name">Face 1</span><span class="pill todo">À vérifier</span></div>
+      <div class="meta">Univers 1 · 15–27</div>
+      <div class="big off">⏻ Allumer</div>
+      <div class="verify">✓ C'est le bon</div>
+      <div class="x">🗑</div>
+    </div>
+    <div class="hint">Toucher « Allumer » : le projecteur s'allume, le bouton devient vert.</div>
+  </div>
+
+  <div class="col">
+    <div class="label">2. À vérifier, allumé</div>
+    <div class="card sel">
+      <div class="top"><span class="name">Face 1</span><span class="pill todo">À vérifier</span></div>
+      <div class="meta">Univers 1 · 15–27</div>
+      <div class="big on">⏼ Éteindre</div>
+      <div class="verify">✓ C'est le bon</div>
+      <div class="x">🗑</div>
+    </div>
+    <div class="hint">Carte sélectionnée (liseré cyan) : le tiroir du bas suit ce projecteur.</div>
+  </div>
+
+  <div class="col">
+    <div class="label">3. Prêt (vérifié)</div>
+    <div class="card">
+      <div class="top"><span class="name">Face 2</span><span class="pill ok">Prêt</span></div>
+      <div class="meta">Univers 1 · 28–40</div>
+      <div class="big off">⏻ Allumer</div>
+      <div class="x">🗑</div>
+    </div>
+    <div class="hint">« C'est le bon » disparaît une fois validé : il ne reste que le bouton principal.</div>
+  </div>
+
+  <div class="col">
+    <div class="label">4. Conflit (même numéro)</div>
+    <div class="card">
+      <div class="top"><span class="name">LED Par 1</span><span class="pill bad">Conflit</span></div>
+      <div class="meta">Univers 1 · 8–14 · même numéro qu'un autre</div>
+      <div class="big fix">✦ Corriger</div>
+      <div class="x">🗑</div>
+    </div>
+    <div class="hint">En conflit, « Corriger » remplace le bouton Allumer : pas de lumière tant que le conflit n'est pas réglé.</div>
+  </div>
+
+</div>
+
+<div class="legend">
+  <b>Règles proposées</b><br>
+  • <b>Un seul bouton principal</b> par carte, pleine largeur, 56 px : Allumer (gris) ou Éteindre (vert). Il bascule.<br>
+  • <b>« C'est le bon »</b> : bouton secondaire sous le principal, en pointillés. Il n'apparaît qu'avant la validation.<br>
+  • <b>Une zone tactile d'au moins 44 px</b> partout, avec une marge de 8 px entre deux boutons.<br>
+  • <b>Le clic ne sélectionne pas la carte</b> (sauf sur le nom ou la zone libre de la carte).<br>
+  • <b>La corbeille</b> reste en haut à droite, petite et discrète.<br>
+  • <b>Ordre de lecture</b> : nom et état, univers et adresses, action principale, validation.<br><br>
+  <b>Question pour toi</b> : « C'est le bon » en pleine largeur (comme ci-dessus), ou une petite pastille à côté de l'état ?
+</div>
+
+</body>
+</html>

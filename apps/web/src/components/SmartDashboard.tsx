@@ -57,6 +57,7 @@ import { DEFAULT_WIDGETS } from "../store/slices/smartModeSlice";
 import { clearHistory } from "../store/history";
 import { dmxToPercent } from "../lib/dmxLevel";
 
+import { useShallow } from "zustand/react/shallow";
 const ZONE_MAP: Record<string, { pageId: number; widgetId: number }> = {
   Master: { pageId: 1, widgetId: 1 },
   Stage: { pageId: 1, widgetId: 2 },
@@ -245,7 +246,7 @@ export default function SmartDashboard() {
     midiLearnMode,
     setMidiLearnMode,
     midiMappings,
-  } = useStore();
+  } = useStore(useShallow((s) => ({ smartActiveScene: s.smartActiveScene, smartZoneValues: s.smartZoneValues, setSmartZoneValue: s.setSmartZoneValue, smartZoneMappings: s.smartZoneMappings, setSmartZoneMapping: s.setSmartZoneMapping, smartPads: s.smartPads, bpm: s.bpm, addToast: s.addToast, createShowSnapshot: s.createShowSnapshot, refreshShowSnapshots: s.refreshShowSnapshots, restoreShowSnapshot: s.restoreShowSnapshot, showSnapshots: s.showSnapshots, saveProject: s.saveProject, currentProjectName: s.currentProjectName, fixtures: s.fixtures, fetchFixtures: s.fetchFixtures, smartEditMode: s.smartEditMode, setSmartEditMode: s.setSmartEditMode, smartWidgets: s.smartWidgets, updateSmartWidget: s.updateSmartWidget, setSmartWidgets: s.setSmartWidgets, showLock: s.showLock, setShowLock: s.setShowLock, openTool: s.openTool, setOpenTool: s.setOpenTool, masterDimmer: s.masterDimmer, vjShaderMode: s.vjShaderMode, setVjShaderMode: s.setVjShaderMode, vjShaderIntensity: s.vjShaderIntensity, setVjShaderIntensity: s.setVjShaderIntensity, projectionActive: s.projectionActive, setProjectionActive: s.setProjectionActive, resolumeHost: s.resolumeHost, setResolumeHost: s.setResolumeHost, resolumePort: s.resolumePort, setResolumePort: s.setResolumePort, resolumeLayer: s.resolumeLayer, setResolumeLayer: s.setResolumeLayer, resolumeClip: s.resolumeClip, setResolumeClip: s.setResolumeClip, resolumeOpacity: s.resolumeOpacity, setResolumeOpacity: s.setResolumeOpacity, groupLevels: s.groupLevels, groupMaxIntensity: s.groupMaxIntensity, dmxGroups: s.dmxGroups, masterVolume: s.masterVolume, setMasterVolume: s.setMasterVolume, playlist: s.playlist, currentTrackIndex: s.currentTrackIndex, isPlaying: s.isPlaying, setIsPlaying: s.setIsPlaying, setCurrentTrackIndex: s.setCurrentTrackIndex, isSidebarVisible: s.isSidebarVisible, proView: s.proView, midiLearnMode: s.midiLearnMode, setMidiLearnMode: s.setMidiLearnMode, midiMappings: s.midiMappings })));
   const offlineReadiness = useOfflineReadiness();
   useSmartHotkeys();
 

@@ -15,6 +15,7 @@ import {
 } from "lucide-react";
 import useStore from "@/store/useStore";
 import type { SmartPad } from "@/store/useStore";
+import { useShallow } from "zustand/react/shallow";
 
 const CHASERS_STORAGE_KEY = "glow-logic-chasers";
 
@@ -33,7 +34,7 @@ interface Chaser {
 }
 
 export default function ChaserTrackPanel() {
-  const { smartPads, triggerSmartPad, bpm, addClip, clips, addToast } = useStore();
+  const { smartPads, triggerSmartPad, bpm, addClip, clips, addToast } = useStore(useShallow((s) => ({ smartPads: s.smartPads, triggerSmartPad: s.triggerSmartPad, bpm: s.bpm, addClip: s.addClip, clips: s.clips, addToast: s.addToast })));
 
   const [chasers, setChasers] = useState<Chaser[]>([]);
   // Les chasers survivent au rechargement (stockage du navigateur). `hydrated` évite d'écraser
