@@ -6,10 +6,13 @@
 // côte à côte, un seul défilement vertical.
 // Sélection multiple : intersection des modules (voir lib/controlProfiles).
 
-import React, { useEffect, useMemo, useRef, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import { ChevronDown, Power, PowerOff } from "lucide-react";
 import useStore from "../../store/useStore";
 import { dmxEngine } from "../../lib/dmxEngine";
+import { subscribeDmxStore } from "../../lib/dmxLiveStore";
+import { fixtureLight } from "../../lib/fixtureLightEngine";
+import { lightChannelsOfFixture } from "../../lib/fixtureLight";
 import { isMirroredChannel, symmetricPanValues } from "../../lib/symmetry";
 import { getCategory, type FixtureCategoryId } from "../../lib/fixtureCategories";
 import {
@@ -55,8 +58,6 @@ const QUICK_COLORS: Array<[number, number, number]> = [
   [255, 255, 255], [255, 51, 51], [255, 136, 0], [255, 238, 51], [51, 204, 51], [51, 204, 204],
 ];
 
-const ZERO_TYPES = ["dimmer", "intensity", "red", "green", "blue", "white", "amber", "uv"];
-
 function plural(label: string, count: number) {
   return count > 1 ? `${count} ${label}s` : `${count} ${label}`;
 }
@@ -97,10 +98,21 @@ export default function ControlsDrawer({ fixtures: fixturesProp, selectedIds: fo
     if (!selectedFixtureId && selectedFixtureIds.length === 0 && fixtures[0]?.nodeId) selectFixture(fixtures[0].nodeId);
   }, [fixtures, forced, selectedFixtureId, selectedFixtureIds.length, selectFixture, selectedStageGroup]);
 
-  // Relit les valeurs DMX 5 fois par seconde : les curseurs suivent les autres sources (MIDI, scènes).
+  // Se redessine quand une valeur DMX change (MIDI, scènes, autre écran), au plus 10 fois par seconde :
+  // les curseurs suivent les autres sources sans relire en boucle quand rien ne bouge.
   useEffect(() => {
-    const timer = setInterval(() => setTick((value) => value + 1), 200);
-    return () => clearInterval(timer);
+    let pending: ReturnType<typeof setTimeout> | null = null;
+    const unsubscribe = subscribeDmxStore(() => {
+      if (pending) return;
+      pending = setTimeout(() => {
+        pending = null;
+        setTick((value) => value + 1);
+      }, 100);
+    });
+    return () => {
+      unsubscribe();
+      if (pending) clearTimeout(pending);
+    };
   }, []);
 
   const ids = forcedIds ?? (selectedFixtureIds.length > 0 ? selectedFixtureIds : selectedFixtureId ? [selectedFixtureId] : []);
@@ -238,27 +250,13 @@ export default function ControlsDrawer({ fixtures: fixturesProp, selectedIds: fo
   const dimmerRange = dimmer ? channelRange(dimmer) : { min: 0, max: 255 };
   const dimmerPercent = dimmer && reference ? toPercent(valueAt(reference, dimmer), dimmerRange) : 0;
 
-  // Allumé = intensité > 0 (ou, sans gradateur, une couleur non nulle).
-  const lit = dimmer ? dimmerPercent > 0 : ZERO_TYPES.some((type) => valueOfTypes([type]) > 0);
-  // Valeurs d'avant extinction, par projecteur de référence : Allumer les restaure.
-  const offSnapshot = useRef<Record<string, Record<string, number>>>({});
+  // Allumer / Éteindre : la même logique que la carte « Mes projecteurs » et l'inspecteur (lib/fixtureLight).
+  // Éteindre met à 0 tous les canaux de lumière de chaque projecteur commandé et retient les valeurs ;
+  // Allumer les rend. « Allumé » = au moins un projecteur commandé est allumé.
+  const lightChannels = (targets.length > 0 ? targets : reference ? [reference] : []).map((target) => lightChannelsOfFixture(target));
+  const lit = lightChannels.some((channels) => fixtureLight.isLit(channels));
   const toggleLight = () => {
-    if (!reference) return;
-    const key = String(reference.nodeId);
-    if (lit) {
-      const snap: Record<string, number> = {};
-      ZERO_TYPES.forEach((type) => { const v = valueOfTypes([type]); if (v > 0) snap[type] = v; });
-      offSnapshot.current[key] = snap;
-      ZERO_TYPES.forEach((type) => send([type], 0));
-      return;
-    }
-    const snap = offSnapshot.current[key];
-    if (snap && Object.keys(snap).length > 0) {
-      Object.entries(snap).forEach(([type, value]) => send([type], value));
-    } else if (dimmer) {
-      send(["dimmer", "intensity"], fromPercent(100, dimmerRange));
-    }
-    delete offSnapshot.current[key];
+    lightChannels.forEach((channels) => (lit ? fixtureLight.lightOff(channels) : fixtureLight.lightOn(channels)));
   };
   const hasRgb = Boolean(reference && findChannelOf(reference, ["red"]) && findChannelOf(reference, ["green"]) && findChannelOf(reference, ["blue"]));
 

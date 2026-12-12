@@ -9,6 +9,8 @@ import { Wand2, Plus, Grid3X3, CheckCircle2, AlertTriangle, X, Trash2, Lightbulb
 import FixturesPage from './FixturesPage';
 import { dmxEngine } from '../lib/dmxEngine';
 import { subscribeDmxStore } from '../lib/dmxLiveStore';
+import { fixtureLight } from '../lib/fixtureLightEngine';
+import { lightChannelsOf, type LightChannel } from '../lib/fixtureLight';
 import FixtureProfileBuilder from './ui/FixtureProfileBuilder';
 import PatchEditor from './smart/PatchEditor';
 import MyFixturesView, { type FixtureCard } from './patch/MyFixturesView';
@@ -19,7 +21,7 @@ import { normalizeFixtureRecord, overlayPatchAddresses } from '../store/slices/s
 import { missingFixtureNodes, orphanFixtureNodeIds, legacyPlaceholderNodeIds } from '../lib/patchSync';
 import GuidedCheck from './patch/GuidedCheck';
 import { planAddresses } from '../lib/addressPlan';
-import { COLORS, PatchedFixture, LibraryFixture, FixtureGroup, LicenseSnapshot, SavedVenueProfile, FixtureTemplateId, AssistantDmxCommand, AssistantShowProfileId, AssistantControlSurfaceId, AssistantVenueProfileId, ASSISTANT_VENUE_PROFILES, ASSISTANT_CONTROL_SURFACES, ASSISTANT_SHOW_PROFILES, BEGINNER_GOALS, BEGINNER_FIXTURE_TEMPLATES, DEFAULT_GROUPS, PendingPatch, DmxChannelDefinition, findRelativeChannel } from './patch/patchPanelData';
+import { COLORS, PatchedFixture, LibraryFixture, FixtureGroup, LicenseSnapshot, SavedVenueProfile, FixtureTemplateId, AssistantDmxCommand, AssistantShowProfileId, AssistantControlSurfaceId, AssistantVenueProfileId, ASSISTANT_VENUE_PROFILES, ASSISTANT_CONTROL_SURFACES, ASSISTANT_SHOW_PROFILES, BEGINNER_GOALS, BEGINNER_FIXTURE_TEMPLATES, DEFAULT_GROUPS, PendingPatch, DmxChannelDefinition } from './patch/patchPanelData';
 import { UniverseGrid } from './patch/UniverseGrid';
 const ControlsDrawer = React.lazy(() => import('./smart/ControlsDrawer'));
 
@@ -249,73 +251,60 @@ export default function PatchPanel() {
     return valid(saved?.channels);
   };
 
-  // Allumer / éteindre un projecteur pour le repérer : dimmer, rouge, vert, bleu, blanc à fond.
-  // « hold » : reste allumé jusqu'à Éteindre. Sinon (vérification guidée) : s'éteint seul au bout de 3 secondes.
-  // On garde la toute première valeur d'avant, même si on clique plusieurs fois.
-  const locateRestore = React.useRef(new Map<string, { previous: number; timer?: number }>());
-  // Allumé = lu dans les valeurs DMX vivantes (même source que le tiroir), jamais dans un état séparé
-  // qui pouvait se désynchroniser quand on éteignait depuis le tiroir.
+  // Canaux de lumière d'un projecteur du patch (gradateur, couleurs, blancs) : même logique que le tiroir.
+  // Sans liste de canaux connue, on suppose un gradateur sur le canal 1 (ancien comportement de repli).
+  const lightChannelsFor = (nodeId: string): LightChannel[] => {
+    const fx = patchedFixtures.find((p) => p.nodeId === nodeId);
+    if (!fx) return [];
+    const found = lightChannelsOf(channelDefsFor(nodeId), fx.universe, fx.startAddress);
+    return found.length > 0 ? found : [{ universe: fx.universe, address: fx.startAddress, type: 'dimmer' }];
+  };
+  // Allumé = lu dans les valeurs DMX vivantes (même source que le tiroir), jamais dans un état séparé.
   const [liveTick, setLiveTick] = React.useState(0);
   React.useEffect(() => subscribeDmxStore(() => setLiveTick((n) => n + 1)), []);
-  const isFixtureLit = (nodeId: string) => {
-    const found = locateChannelsFor(nodeId);
-    if (!found) return false;
-    const { fx, channels } = found;
-    const dimmer = findRelativeChannel(channelDefsFor(nodeId), ['dimmer', 'intensity', 'master']);
-    const lit = dimmer ? [fx.startAddress + Number(dimmer) - 1] : channels;
-    return lit.some((absolute) => dmxEngine.getChannel(fx.universe, absolute) > 0);
-  };
+  const isFixtureLit = (nodeId: string) => fixtureLight.isLit(lightChannelsFor(nodeId));
+  // Un seul bouton Allumer / Éteindre, partagé avec le tiroir : allumer rend les valeurs d'avant (lib/fixtureLight).
   const toggleLight = (nodeId: string) => {
-    if (isFixtureLit(nodeId)) unlightFixture(nodeId);
-    else locateFixture(nodeId, true);
-  };
-  const locateChannelsFor = (nodeId: string) => {
     const fx = patchedFixtures.find((p) => p.nodeId === nodeId);
-    if (!fx) return null;
-    const defs = channelDefsFor(nodeId);
-    const rel = (terms: string[]) => findRelativeChannel(defs, terms);
-    const wanted: number[] = [];
-    [rel(['dimmer', 'intensity', 'master']), rel(['red']), rel(['green']), rel(['blue']), rel(['white'])]
-      .forEach((c) => { if (c) wanted.push(Number(c)); });
-    if (wanted.length === 0) wanted.push(1);
-    return { fx, channels: wanted.map((c) => fx.startAddress + c - 1) };
-  };
-  const unlightFixture = (nodeId: string, quiet = false) => {
-    const found = locateChannelsFor(nodeId);
-    if (!found) return;
-    const { fx, channels } = found;
-    channels.forEach((absolute) => {
-      const key = `${fx.universe}:${absolute}`;
-      const active = locateRestore.current.get(key);
-      if (active?.timer) window.clearTimeout(active.timer);
-      dmxEngine.setChannel(fx.universe, absolute, active ? active.previous : 0);
-      locateRestore.current.delete(key);
+    if (!fx) return;
+    const channels = lightChannelsFor(nodeId);
+    if (fixtureLight.isLit(channels)) {
+      fixtureLight.lightOff(channels);
+      addToast({ type: 'info', message: `${fx.name} éteint` });
+      return;
+    }
+    fixtureLight.lightOn(channels);
+    addToast({
+      type: socketReady ? 'info' : 'warning',
+      message: `${fx.name} allumé`,
+      detail: socketReady
+        ? 'Il reste allumé : cliquez sur Éteindre pour le couper.'
+        : "Le backend DMX n'est pas connecté : rien ne s'allumera.",
     });
-    if (!quiet) addToast({ type: 'info', message: `${fx.name} éteint` });
   };
-  const locateFixture = (nodeId: string, hold = false) => {
-    const found = locateChannelsFor(nodeId);
-    if (!found) return;
-    const { fx, channels } = found;
-    channels.forEach((absolute) => {
-      const key = `${fx.universe}:${absolute}`;
-      const active = locateRestore.current.get(key);
-      const previous = active ? active.previous : dmxEngine.getChannel(fx.universe, absolute);
+  // Repérage (vérification guidée) : tout à fond 3 secondes, puis les valeurs d'avant reviennent.
+  // On garde la toute première valeur d'avant, même si on clique plusieurs fois.
+  const pulseRestore = React.useRef(new Map<string, { previous: number; timer?: number }>());
+  const pulseFixture = (nodeId: string) => {
+    const fx = patchedFixtures.find((p) => p.nodeId === nodeId);
+    if (!fx) return;
+    lightChannelsFor(nodeId).forEach(({ universe, address }) => {
+      const key = `${universe}:${address}`;
+      const active = pulseRestore.current.get(key);
+      const previous = active ? active.previous : dmxEngine.getChannel(universe, address);
       if (active?.timer) window.clearTimeout(active.timer);
-      dmxEngine.setChannel(fx.universe, absolute, 255);
-      const timer = hold
-        ? undefined
-        : window.setTimeout(() => {
-            dmxEngine.setChannel(fx.universe, absolute, previous);
-            locateRestore.current.delete(key);
-          }, 3000);
-      locateRestore.current.set(key, { previous, timer });
+      dmxEngine.setChannel(universe, address, 255);
+      const timer = window.setTimeout(() => {
+        dmxEngine.setChannel(universe, address, previous);
+        pulseRestore.current.delete(key);
+      }, 3000);
+      pulseRestore.current.set(key, { previous, timer });
     });
     addToast({
       type: socketReady ? 'info' : 'warning',
       message: `${fx.name} allumé`,
       detail: socketReady
-        ? (hold ? 'Il reste allumé : cliquez sur Éteindre pour le couper.' : `Regardez la scène (U${fx.universe} · CH ${fx.startAddress}).`)
+        ? `Regardez la scène (U${fx.universe} · CH ${fx.startAddress}).`
         : "Le backend DMX n'est pas connecté : rien ne s'allumera.",
     });
   };
@@ -904,7 +893,7 @@ export default function PatchPanel() {
       {checkQueue && (
         <GuidedCheck
           queue={checkQueue}
-          onLocate={(nodeId) => locateFixture(nodeId)}
+          onLocate={(nodeId) => pulseFixture(nodeId)}
           onVerify={verifyFixture}
           onClose={() => setCheckQueue(null)}
         />
@@ -1602,24 +1591,40 @@ export default function PatchPanel() {
             ? { label: 'Prêt', cls: 'bg-emerald-500/15 text-emerald-300' }
             : { label: 'À vérifier', cls: 'bg-amber-500/15 text-amber-300' };
         const groupNames = fixtureGroups.filter((g) => sel.fixtureId !== undefined && g.fixtureIds.includes(sel.fixtureId)).map((g) => g.name);
-        const record = libraryFixtures.find((lf) => sel.fixtureId !== undefined && lf.id === sel.fixtureId);
         // Le widget pilote le VRAI numéro du patch (pas celui de la fiche enregistrée).
-        const testFixture = normalizeFixtureRecord({
-          ...(record ?? {}),
-          id: sel.fixtureId ?? 9999,
-          fixtureId: sel.fixtureId,
-          nodeId: sel.nodeId,
-          name: sel.name,
-          universe: sel.universe,
-          startAddress: sel.startAddress,
-          start_address: sel.startAddress,
-          channels: chDefs,
-        });
+        const buildDrawerFixture = (p: typeof sel) => {
+          const rec = libraryFixtures.find((lf) => p.fixtureId !== undefined && lf.id === p.fixtureId);
+          return normalizeFixtureRecord({
+            ...(rec ?? {}),
+            id: p.fixtureId ?? 9999,
+            fixtureId: p.fixtureId,
+            nodeId: p.nodeId,
+            name: p.name,
+            universe: p.universe,
+            startAddress: p.startAddress,
+            start_address: p.startAddress,
+            channels: p === sel ? chDefs : channelDefsFor(p.nodeId),
+          });
+        };
+        // Le tiroir suit toute la sélection (Ctrl/Maj+clic) ; le projecteur cliqué en dernier reste la référence.
+        const drawerPatched = [
+          sel,
+          ...selectedFixtureIds
+            .filter((id) => id !== sel.nodeId)
+            .map((id) => patchedFixtures.find((f) => f.nodeId === id))
+            .filter((f): f is typeof sel => Boolean(f)),
+        ];
+        const drawerFixtures = drawerPatched.map(buildDrawerFixture);
         // Champs propres au Patch : ils vont dans le slot de la bande commune.
         const patchFields = (
           <div className="flex items-center gap-2 flex-wrap font-sans">
             <span className="text-white font-bold text-[13px] truncate max-w-[160px]" title={sel.name}>{sel.name}</span>
             <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${status.cls}`}>{status.label}</span>
+            {drawerPatched.length > 1 && (
+              <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-cyan-500/15 text-cyan-300" title="Les réglages du tiroir s'appliquent à toute la sélection">
+                {drawerPatched.length} projecteurs sélectionnés
+              </span>
+            )}
             <label className="flex items-center gap-1 text-[11px] text-slate-400">
               Univers
               <select
@@ -1676,7 +1681,7 @@ export default function PatchPanel() {
               </button>
               {patchMenuOpen && (
                 <div className="absolute right-0 top-full mt-1 z-50 w-40 rounded-lg border border-white/10 bg-[#12141A] p-1 shadow-2xl">
-                  <button type="button" onClick={() => { setPatchMenuOpen(false); locateFixture(sel.nodeId, true); }} className="w-full text-left rounded-md px-2 py-1.5 text-[11px] font-bold text-slate-200 hover:bg-white/5">Allumer</button>
+                  <button type="button" onClick={() => { setPatchMenuOpen(false); toggleLight(sel.nodeId); }} className="w-full text-left rounded-md px-2 py-1.5 text-[11px] font-bold text-slate-200 hover:bg-white/5">{isFixtureLit(sel.nodeId) ? 'Éteindre' : 'Allumer'}</button>
                   <button type="button" onClick={() => { setPatchMenuOpen(false); duplicateFixture(sel); }} className="w-full text-left rounded-md px-2 py-1.5 text-[11px] font-bold text-slate-200 hover:bg-white/5">Dupliquer</button>
                   <button type="button" onClick={() => { setPatchMenuOpen(false); removeFromPatch(sel); }} className="w-full text-left rounded-md px-2 py-1.5 text-[11px] font-bold text-red-400 hover:bg-red-500/10">Retirer du patch</button>
                 </div>
@@ -1687,7 +1692,7 @@ export default function PatchPanel() {
         return (
           <DrawerBottom onHide={() => setIsBottomPanelVisible(false)}>
             <React.Suspense fallback={<div className="h-full flex items-center justify-center text-slate-500 text-xs">Chargement…</div>}>
-              <ControlsDrawer fixtures={[testFixture]} selectedIds={[testFixture.nodeId ?? sel.nodeId]} headerSlot={patchFields} />
+              <ControlsDrawer fixtures={drawerFixtures} selectedIds={drawerPatched.map((p) => p.nodeId)} headerSlot={patchFields} />
             </React.Suspense>
           </DrawerBottom>
         );

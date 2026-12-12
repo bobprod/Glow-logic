@@ -103,3 +103,20 @@ Wireframes : `docs/wireframes/lyre-widget-wireframe.html` et `docs/wireframes/se
 - **Couleur commune** : RVB exact pour PAR/COB (COB : blancs à 0), case la plus proche de la roue pour une lyre (`lib/lyreWheel.ts`).
 - **Hauteur du tiroir bas** : passe de 210 à 320 px (au plus) seulement sur l’onglet Direct d’une lyre ; l’en-tête est sur deux lignes fixes (champs + onglets, puis Intensité + 0/50/100 + Allumer) ; les formes de mouvement du pad (Cercle, 8, Sweep, Random) sont retirées de Direct, elles reviendront dans Effet (phase 2) (`controlsDrawerTall` dans `uiSlice`, lu par `DrawerBottom`).
 - **À valider sur le matériel** : calibrage de la roue (8 crans provisoires), valeurs de strobe génériques (Lent 60, Moyen 140, Rapide 230), et que Allumer ouvre bien le shutter d'une lyre.
+
+## 2026-12-12 : un seul Allumer / Éteindre (phase 1)
+
+Avant : trois boutons qui ne faisaient pas la même chose (carte « Mes projecteurs » : tout à 255, mémoire dans
+`locateRestore` ; tiroir : mise à zéro avec `offSnapshot` ; inspecteur : mise à zéro sans mémoire). Les deux mémoires ne
+se partageaient pas et la carte gardait un état « allumé » à part.
+
+Décisions :
+- **Allumer retrouve les valeurs d'avant.** Sans mémoire : gradateur à fond ; si aucune couleur n'est allumée, les couleurs
+  principales aussi (sinon le projecteur reste noir). Éteindre met à 0 tous les canaux de lumière (les deux blancs d'un COB inclus).
+- **« Allumé » est lu dans le DMX vivant**, jamais dans un état séparé : gradateur > 0, sinon une couleur > 0.
+- Logique pure dans `lib/fixtureLight.ts` (testée : `tests/fixtureLight.test.ts`), instance partagée branchée sur le moteur
+  dans `lib/fixtureLightEngine.ts`. Carte, tiroir et inspecteur l'utilisent tous.
+- Le tiroir se redessine sur les changements DMX (`subscribeDmxStore`, au plus 10 fois par seconde) au lieu d'un `setInterval` de 200 ms.
+- Le **repérage** de la vérification guidée (tout à fond 3 secondes, puis retour) reste un geste à part : `pulseFixture` dans PatchPanel.
+
+À valider sur les vraies lyres : Allumer ouvre-t-il le shutter (le strobe/shutter n'est pas dans les canaux de lumière).

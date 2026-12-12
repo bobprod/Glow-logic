@@ -7,6 +7,8 @@ import ColorPicker from "../widgets/ColorPicker";
 import TrajectoryEditor from "./TrajectoryEditor";
 import useStore from "../../store/useStore";
 import { dmxEngine } from "../../lib/dmxEngine";
+import { fixtureLight } from "../../lib/fixtureLightEngine";
+import { lightChannelsOfFixture } from "../../lib/fixtureLight";
 import { isMirroredChannel, symmetricPanValues } from "../../lib/symmetry";
 import { simplifyKeyframes, type KeyframePoint } from "../../lib/simplifyKeyframes";
 import { socket } from "../../lib/socket";
@@ -294,8 +296,18 @@ export default function FixtureInspectorPanel({ fixtureId, layout, focusId }: Fi
     });
   };
 
+  // Éteint chaque projecteur commandé avec la logique commune (lib/fixtureLight) : les valeurs d'avant
+  // sont retenues, donc « Allumer » du tiroir ou de la carte les rend.
   const blackout = () => {
-    ["dimmer", "intensity", "red", "green", "blue", "white", "amber", "uv"].forEach((type) => sendChannel(type, 0));
+    const cleared: Record<string, number> = {};
+    targets.forEach((target) => {
+      const channels = lightChannelsOfFixture(target);
+      fixtureLight.lightOff(channels);
+      target.channels.forEach((channel) => {
+        if (channels.some((light) => light.address === absChannel(target, channel))) cleared[`${target.nodeId}-${channel.channel}`] = 0;
+      });
+    });
+    setValues((previous) => ({ ...previous, ...cleared }));
   };
 
   return (
