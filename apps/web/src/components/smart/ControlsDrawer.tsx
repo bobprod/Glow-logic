@@ -318,6 +318,26 @@ export default function ControlsDrawer({ fixtures: fixturesProp, selectedIds: fo
     <LyreWheelPicker value={valueAt(reference, wheelChannel)} onPickSlot={(index) => send(["color_wheel", "color"], wheelValueOfSlot(index))} />
   ) : null);
 
+  const lightButton =
+    targets.length > 0 ? (
+      <button
+        type="button"
+        onClick={toggleLight}
+        aria-pressed={lit}
+        title={lit ? "Éteindre : intensité et couleurs à zéro" : "Allumer : retrouve les valeurs d'avant l'extinction"}
+        aria-label={lit ? "Éteindre" : "Allumer"}
+        className={`flex h-7 w-7 touch-manipulation select-none items-center justify-center rounded-lg border transition-colors ${
+          lit
+            ? "border-emerald-400/50 bg-emerald-500/15 text-emerald-200 hover:bg-emerald-500/25"
+            : "border-white/15 bg-white/[0.03] text-slate-300 hover:bg-white/10"
+        }`}
+      >
+        <span key={lit ? "on" : "off"} className="flex items-center">
+          {lit ? <PowerOff className="h-3.5 w-3.5" /> : <Power className="h-3.5 w-3.5" />}
+        </span>
+      </button>
+    ) : null;
+
   return (
     <div className="flex h-full min-h-0 flex-col bg-[#090b0e] text-slate-300">
       {/* Bande de commandes : toujours visible, sur deux lignes fixes.
@@ -411,14 +431,22 @@ export default function ControlsDrawer({ fixtures: fixturesProp, selectedIds: fo
         )}
 
         {SHELL_V3 ? (
-          <ShellTabs
-            shell={shell}
-            onSelect={setShellTab}
-            overflowOpen={overflowOpen}
-            onOverflow={setOverflowOpen}
-            onToggleCollapse={() => setCollapsedOverride(!shell.collapsed)}
-          />
-        ) : plan.modules.length > 1 && (
+          <div className="ml-auto flex shrink-0 items-center gap-2">
+            {/* Un seul bouton : allumé → Éteindre (mémorise les valeurs), éteint → Allumer (les restaure).
+                Sur la ligne du haut, à côté des onglets : la ligne d'intensité reste libre pour le curseur. */}
+            <ShellTabs
+              shell={shell}
+              onSelect={setShellTab}
+              overflowOpen={overflowOpen}
+              onOverflow={setOverflowOpen}
+              onToggleCollapse={() => setCollapsedOverride(!shell.collapsed)}
+            />
+            {lightButton}
+          </div>
+        ) : (
+          <>
+            {lightButton}
+            {plan.modules.length > 1 && (
           <div className="flex shrink-0 items-center gap-0.5" role="tablist" aria-label="Modules de contrôle">
             {plan.modules.map((module) => (
               <button
@@ -435,6 +463,8 @@ export default function ControlsDrawer({ fixtures: fixturesProp, selectedIds: fo
               </button>
             ))}
           </div>
+            )}
+          </>
         )}
       </div>
 
@@ -468,26 +498,6 @@ export default function ControlsDrawer({ fixtures: fixturesProp, selectedIds: fo
               ))}
             </div>
           </>
-        )}
-
-        {/* Un seul bouton : allumé → Éteindre (mémorise les valeurs), éteint → Allumer (les restaure). */}
-        {targets.length > 0 && (
-          <button
-            type="button"
-            onClick={toggleLight}
-            aria-pressed={lit}
-            title={lit ? "Éteindre : intensité et couleurs à zéro" : "Allumer : retrouve les valeurs d'avant l'extinction"}
-            className={`flex min-h-[44px] min-w-[44px] touch-manipulation select-none items-center justify-center gap-1.5 rounded-lg border px-3 text-[11px] font-bold transition-colors ${
-              lit
-                ? "border-emerald-400/50 bg-emerald-500/15 text-emerald-200 hover:bg-emerald-500/25"
-                : "border-white/15 bg-white/[0.03] text-slate-300 hover:bg-white/10"
-            }`}
-          >
-            <span key={lit ? "on" : "off"} className="flex items-center gap-1.5">
-              {lit ? <PowerOff className="h-4 w-4" /> : <Power className="h-4 w-4" />}
-              {lit ? "Éteindre" : "Allumer"}
-            </span>
-          </button>
         )}
 
         {/* Couleurs rapides : seulement quand le module Couleur (qui a déjà les présets) n'est pas ouvert. */}
@@ -737,10 +747,11 @@ function ShellTabs({
         type="button"
         onClick={onToggleCollapse}
         aria-expanded={!shell.collapsed}
-        className="ml-auto rounded-md border border-white/10 px-2 py-0.5 text-[11px] font-bold text-slate-400 hover:bg-white/5"
+        className="ml-auto flex h-7 w-7 items-center justify-center rounded-md border border-white/10 text-slate-400 hover:bg-white/5"
         title={shell.collapsed ? "Ouvrir les réglages" : "Réduire les réglages"}
+        aria-label={shell.collapsed ? "Ouvrir les réglages" : "Réduire les réglages"}
       >
-        {shell.collapsed ? "Ouvrir ▴" : "Réduire ▾"}
+        <ChevronDown className={`h-3.5 w-3.5 transition-transform ${shell.collapsed ? "rotate-180" : ""}`} />
       </button>
     </div>
   );

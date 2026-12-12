@@ -6,6 +6,7 @@
 // Écrit canal par canal sur chaque projecteur du même profil et mode.
 
 import React, { useState } from "react";
+import { ArrowLeft, ArrowRight } from "lucide-react";
 import { dmxEngine } from "../../lib/dmxEngine";
 import { absChannel } from "../../lib/fixtureChannels";
 import {
@@ -126,10 +127,11 @@ function EffectRow({
         type="button"
         disabled={!speedChannel}
         onClick={() => write(speedChannel, encodeCobSpeed(!forward, speed))}
-        aria-label={`${label} : sens`}
-        className="rounded-md border border-white/10 bg-black/30 px-2 py-0.5 text-[11px] font-bold text-slate-300 hover:text-white disabled:opacity-30"
+        aria-label={`${label} : sens ${forward ? "avant" : "arrière"}`}
+        title={forward ? "Sens avant" : "Sens arrière"}
+        className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md border border-white/10 bg-black/30 text-slate-300 hover:text-white disabled:opacity-30"
       >
-        {forward ? "Avant" : "Arrière"}
+        {forward ? <ArrowRight className="h-3.5 w-3.5" /> : <ArrowLeft className="h-3.5 w-3.5" />}
       </button>
       <input
         type="range"

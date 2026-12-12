@@ -75,6 +75,20 @@ const GUIDED_STEPS: { key: DesignStep; n: number; label: string; sub: string }[]
 ];
 const GUIDED_ORDER: DesignStep[] = GUIDED_STEPS.map((s) => s.key);
 
+// Passage d'étape unique (rail, Suivant, Tab) : quitter le Patch est refusé tant qu'un numéro est en conflit.
+function goToDesignStep(step: DesignStep) {
+  const state = useStore.getState();
+  if (state.designStep === "patch" && step !== "patch" && state.patchConflictCount > 0) {
+    state.addToast({
+      type: "warning",
+      message: "Corrigez les numéros en conflit avant de passer à l'étape suivante",
+      detail: "Deux projecteurs ont le même numéro : cliquez sur Corriger.",
+    });
+    return;
+  }
+  state.setDesignStep(step);
+}
+
 interface AppShellProps {
   routeMode?: "smart" | "creator";
 }
@@ -306,7 +320,7 @@ export default function AppShell({ routeMode }: AppShellProps = {}) {
           // En Design, Tab avance dans les étapes réellement affichées (designStep).
           const currentIdx = GUIDED_ORDER.indexOf(designStep);
           const nextIdx = (currentIdx + 1) % GUIDED_ORDER.length;
-          setDesignStep(GUIDED_ORDER[nextIdx]);
+          goToDesignStep(GUIDED_ORDER[nextIdx]);
         }
       }
 
@@ -329,7 +343,6 @@ export default function AppShell({ routeMode }: AppShellProps = {}) {
   }, [
     appMode,
     designStep,
-    setDesignStep,
     isBottomPanelVisible,
     setIsBottomPanelVisible,
     setIsRightPanelVisible,
@@ -443,7 +456,7 @@ export default function AppShell({ routeMode }: AppShellProps = {}) {
                 return (
                   <button
                     key={step.key}
-                    onClick={() => setDesignStep(step.key)}
+                    onClick={() => goToDesignStep(step.key)}
                     title={`${step.label} : ${step.sub}`}
                     aria-current={isActive ? "step" : undefined}
                     className={`flex items-center gap-2 rounded-lg ${isDesignRailCollapsed ? "md:justify-center md:px-0" : ""} px-2 py-1.5 text-left text-xs tracking-wide transition-all cursor-pointer border ${
@@ -476,7 +489,7 @@ export default function AppShell({ routeMode }: AppShellProps = {}) {
                 {/* Bouton Suivant → (masqué sur Séquencer) */}
                 {nextStep && (
                   <button
-                    onClick={() => setDesignStep(nextStep)}
+                    onClick={() => goToDesignStep(nextStep)}
                     title="Étape suivante"
                     aria-label="Étape suivante"
                     className="flex items-center justify-center gap-1.5 rounded-lg border border-purple-500/30 bg-purple-500/10 px-2 py-1.5 text-xs font-bold tracking-wide text-purple-300 transition-all hover:bg-purple-500/20 cursor-pointer"

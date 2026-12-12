@@ -35,6 +35,10 @@ export interface UISlice {
     // → sequence (les ordonner).
     designStep: DesignStep;
     setDesignStep: (step: DesignStep) => void;
+    // Nombre de projecteurs du Patch en conflit de numéro : tenu à jour par PatchPanel,
+    // lu par la garde d'AppShell (goToDesignStep) avant de quitter l'étape Patch.
+    patchConflictCount: number;
+    setPatchConflictCount: (count: number) => void;
     isTimelineVisible: boolean;
     setIsTimelineVisible: (visible: boolean) => void;
     isSidebarVisible: boolean;
@@ -108,6 +112,8 @@ export const createUISlice: StateCreator<UISlice, [], [], UISlice> = (set) => ({
     designStep: 'patch',
     // designStep pilote la zone Design seule ; proView (vue Manuel/Smart) reste indépendant.
     setDesignStep: (step) => set({ designStep: step }),
+    patchConflictCount: 0,
+    setPatchConflictCount: (count) => set({ patchConflictCount: count }),
     // Valeurs de départ identiques côté serveur et navigateur (sinon erreur d'hydratation).
     // Sur téléphone, AppShell replie la timeline, la sidebar et le tiroir CONTROLES au montage.
     isTimelineVisible: true,

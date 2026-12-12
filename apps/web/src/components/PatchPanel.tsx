@@ -5,7 +5,7 @@ import useStore from '../store/useStore';
 import { API_BASE } from '../lib/config';
 import { socket } from '../lib/socket';
 import { useRouter } from 'next/navigation';
-import { Wand2, Plus, Grid3X3, CheckCircle2, AlertTriangle, X, Trash2, Lightbulb } from 'lucide-react';
+import { Wand2, Plus, Grid3X3, CheckCircle2, AlertTriangle, X, Trash2, Lightbulb, Hash } from 'lucide-react';
 import FixturesPage from './FixturesPage';
 import { dmxEngine } from '../lib/dmxEngine';
 import { subscribeDmxStore } from '../lib/dmxLiveStore';
@@ -410,6 +410,11 @@ export default function PatchPanel() {
       startAddress: fx.startAddress, totalChannels: fx.totalChannels, conflict, verified,
     };
   });
+  // Signale le nombre de conflits à la garde de l'étape (AppShell) : on ne quitte pas le Patch avec un conflit.
+  const patchConflictTotal = patchCards.filter((c) => c.conflict).length;
+  useEffect(() => {
+    useStore.getState().setPatchConflictCount(patchConflictTotal);
+  }, [patchConflictTotal]);
   const assistantTemplateDefinition = BEGINNER_FIXTURE_TEMPLATES[assistantTemplate];
   const assistantFirstAddress = findNextFreeAddress(assistantTemplateDefinition.channels.length, assistantUniverse);
   const assistantLastAddress = assistantFirstAddress + assistantTemplateDefinition.channels.length * assistantCount - 1;
@@ -1647,12 +1652,12 @@ export default function PatchPanel() {
                   const newAddr = Math.max(1, Math.min(maxAddress, parseInt(e.target.value, 10) || 1));
                   updateNodeData(sel.nodeId, { startAddress: newAddr });
                 }}
-                className="w-14 bg-black/60 border border-white/10 rounded px-1 py-0.5 text-center text-white text-[11px] font-bold focus:outline-none focus:border-cyan-500/60"
+                className="w-10 bg-black/60 border border-white/10 rounded px-1 py-0.5 text-center text-white text-[11px] font-bold focus:outline-none focus:border-cyan-500/60"
               />
               <span className="text-slate-500 tabular-nums">à {sel.startAddress + sel.totalChannels - 1}</span>
             </label>
-            <button type="button" onClick={() => moveToFreeAddress(sel, 'refaite')} className="px-2 py-0.5 rounded-lg bg-cyan-500/10 hover:bg-cyan-500/20 text-cyan-400 border border-cyan-500/20 text-[11px] font-bold whitespace-nowrap" title="Trouver automatiquement un numéro libre">
-              Numéro libre
+            <button type="button" onClick={() => moveToFreeAddress(sel, 'refaite')} className="flex h-7 w-7 items-center justify-center rounded-lg bg-cyan-500/10 hover:bg-cyan-500/20 text-cyan-400 border border-cyan-500/20" title="Trouver automatiquement un numéro libre" aria-label="Trouver un numéro libre">
+              <Hash className="w-3.5 h-3.5" />
             </button>
             {groupNames.map((name) => (
               <span key={name} className="px-2 py-0.5 rounded bg-cyan-500/10 text-cyan-400 text-[10px] font-bold">{name}</span>

@@ -138,6 +138,9 @@ export default function LyreDirect({
   colorSlot: React.ReactNode;
   midi?: boolean;
 }) {
+  // Verrous P / T : état partagé entre le pad et la ligne de boutons (avant le return conditionnel).
+  const [lockPan, setLockPan] = React.useState(false);
+  const [lockTilt, setLockTilt] = React.useState(false);
   const pan = findChannelOf(reference, ["pan"]);
   const tilt = findChannelOf(reference, ["tilt"]);
   if (!pan || !tilt) return <>{colorSlot}</>;
@@ -161,8 +164,14 @@ export default function LyreDirect({
             onTiltFineChange={tiltFine ? (value) => send(["tilt_fine"], value) : undefined}
             // Pas de panChannel / tiltChannel : le pad n'affiche pas ses formes de mouvement (Cercle, 8, Sweep, Random).
             // Wireframe validé : le mouvement auto est retiré de Direct, il reviendra dans Effet (phase 2).
-            size={130}
+            size={108}
             showLabels={false}
+            // Centre / P / T : rangés sous Vitesse (à côté de Centrer), pas sous le pad.
+            hideControls
+            lockPan={lockPan}
+            lockTilt={lockTilt}
+            onLockPanChange={setLockPan}
+            onLockTiltChange={setLockTilt}
           />
           <div className="flex min-w-[132px] flex-col justify-between gap-2 text-[11px]">
             <div className="flex flex-wrap items-center gap-x-3 gap-y-1 font-mono text-slate-400">
@@ -206,6 +215,28 @@ export default function LyreDirect({
                 className="min-h-[44px] touch-manipulation rounded-lg border border-white/15 px-3 text-[11px] font-bold text-slate-300 hover:bg-white/5"
               >
                 Centrer
+              </button>
+              <button
+                type="button"
+                onClick={() => setLockPan(!lockPan)}
+                aria-pressed={lockPan}
+                title="Verrouiller Pan"
+                className={`min-h-[44px] touch-manipulation rounded-lg border px-3 text-[11px] font-bold ${
+                  lockPan ? "border-red-500/40 bg-red-500/10 text-red-300" : "border-white/15 text-slate-300 hover:bg-white/5"
+                }`}
+              >
+                P
+              </button>
+              <button
+                type="button"
+                onClick={() => setLockTilt(!lockTilt)}
+                aria-pressed={lockTilt}
+                title="Verrouiller Tilt"
+                className={`min-h-[44px] touch-manipulation rounded-lg border px-3 text-[11px] font-bold ${
+                  lockTilt ? "border-red-500/40 bg-red-500/10 text-red-300" : "border-white/15 text-slate-300 hover:bg-white/5"
+                }`}
+              >
+                T
               </button>
             </div>
           </div>
