@@ -67,8 +67,8 @@ export function stepLayout(step: DesignStep, appMode: AppModeName = "creator"): 
       return withDrawers({ ...NONE, stage: "plan" }, "looks", "controls");
     case "sequence":
       return { ...NONE, timeline: "fill" };
-    case "advanced":
     default:
+      // Étape inconnue (ancienne sauvegarde) : rien à afficher ; le rehydratage la ramène à Programmer.
       return { ...NONE };
   }
 }

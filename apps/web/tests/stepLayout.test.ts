@@ -41,7 +41,7 @@ check("Séquencer : timeline en grand, sans plan ni tiroirs", () => {
 });
 
 check("Mode Smart (Perform) : la timeline reste en bandeau bas", () => {
-  for (const step of ["patch", "program", "sequence", "advanced"] as const) {
+  for (const step of ["patch", "program", "sequence"] as const) {
     assert.equal(stepLayout(step, "smart").timeline, "dock", step);
   }
 });

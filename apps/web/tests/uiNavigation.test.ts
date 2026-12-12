@@ -36,11 +36,11 @@ check("setDesignStep ne modifie pas proView", () => {
   assert.equal(h.state.proView, "visualizer", "proView ne doit pas suivre l'étape Design");
 });
 
-check("setDesignStep('advanced') ne force pas proView='canvas'", () => {
+check("setDesignStep('sequence') ne force pas proView='canvas'", () => {
   const h = makeSlice();
   h.state.setProView("patch");
-  h.state.setDesignStep("advanced");
-  assert.equal(h.state.designStep, "advanced");
+  h.state.setDesignStep("sequence");
+  assert.equal(h.state.designStep, "sequence");
   assert.equal(h.state.proView, "patch");
 });
 

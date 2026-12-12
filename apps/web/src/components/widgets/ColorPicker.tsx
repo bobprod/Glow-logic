@@ -28,6 +28,13 @@ interface ColorPickerProps {
   /** Optional white channel */
   white?: number;
   onWhiteChange?: (v: number) => void;
+  /** Libellé du premier blanc (ex. « WC » pour blanc chaud sur un COB) */
+  whiteLabel?: string;
+  /** Optional second white (ex. blanc froid d'un COB) */
+  coolWhite?: number;
+  onCoolWhiteChange?: (v: number) => void;
+  /** Remplace l'écriture R/V/B des pastilles et curseurs (ex. remettre les blancs à 0 sur un COB) */
+  onColorApply?: (r: number, g: number, b: number) => void;
   /** Optional amber channel */
   amber?: number;
   onAmberChange?: (v: number) => void;
@@ -113,6 +120,10 @@ export default function ColorPicker({
   onBlueChange,
   white,
   onWhiteChange,
+  whiteLabel,
+  coolWhite,
+  onCoolWhiteChange,
+  onColorApply,
   amber,
   onAmberChange,
   uv,
@@ -142,11 +153,15 @@ export default function ColorPicker({
 
   const applyColor = useCallback(
     (r: number, g: number, b: number) => {
+      if (onColorApply) {
+        onColorApply(r, g, b);
+        return;
+      }
       onRedChange(r);
       onGreenChange(g);
       onBlueChange(b);
     },
-    [onRedChange, onGreenChange, onBlueChange]
+    [onColorApply, onRedChange, onGreenChange, onBlueChange]
   );
 
   const handleHueChange = useCallback(
@@ -343,7 +358,7 @@ export default function ColorPicker({
           {onWhiteChange && white !== undefined && (
             <div className="bg-[#0a0c10] rounded-lg p-1.5 border border-white/5">
               <div className="flex items-center justify-between mb-1">
-                <span className="text-[9px] font-bold text-slate-200">W</span>
+                <span className="text-[9px] font-bold text-slate-200">{whiteLabel ?? "W"}</span>
                 <span className="text-[9px] text-slate-400 font-mono">
                   {white}
                 </span>
@@ -356,6 +371,25 @@ export default function ColorPicker({
                 onChange={(e) => onWhiteChange(parseInt(e.target.value))}
                 className="w-full h-1 appearance-none bg-black rounded-full cursor-pointer"
                 style={{ accentColor: "#f8fafc" }}
+              />
+            </div>
+          )}
+          {onCoolWhiteChange && coolWhite !== undefined && (
+            <div className="bg-[#0a0c10] rounded-lg p-1.5 border border-white/5">
+              <div className="flex items-center justify-between mb-1">
+                <span className="text-[9px] font-bold text-sky-200">WF</span>
+                <span className="text-[9px] text-slate-400 font-mono">
+                  {coolWhite}
+                </span>
+              </div>
+              <input
+                type="range"
+                min="0"
+                max="255"
+                value={coolWhite}
+                onChange={(e) => onCoolWhiteChange(parseInt(e.target.value))}
+                className="w-full h-1 appearance-none bg-black rounded-full cursor-pointer"
+                style={{ accentColor: "#bae6fd" }}
               />
             </div>
           )}

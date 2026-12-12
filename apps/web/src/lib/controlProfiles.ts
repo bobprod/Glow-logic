@@ -21,6 +21,7 @@ export type ControlModuleId =
   | "gobo"
   | "optics"
   | "strobe"
+  | "cob"
   | "arming"
   | "advanced";
 
@@ -31,9 +32,13 @@ export const MODULE_LABELS: Record<ControlModuleId, string> = {
   gobo: "Gobos",
   optics: "Optiques",
   strobe: "Strobe",
+  cob: "COB",
   arming: "Sécurité",
   advanced: "Avancé",
 };
+
+// Canaux que le module COB pilote lui-même (effets et son) : ils ne doivent pas aussi apparaître dans « Avancé ».
+export const COB_COVERED_TYPES = new Set(["macro", "sound"]);
 
 // Canaux (types) qui rendent un module utile. « any-of » : un seul suffit.
 const MODULE_CHANNELS: Record<ControlModuleId, string[] | null> = {
@@ -43,6 +48,7 @@ const MODULE_CHANNELS: Record<ControlModuleId, string[] | null> = {
   gobo: ["gobo"],
   optics: ["prism", "focus", "zoom"],
   strobe: ["strobe", "shutter", "speed"],
+  cob: ["white", "macro"],
   arming: null, // toujours disponible pour une famille à armer
   advanced: null, // calculé : canaux non couverts par les autres modules
 };
@@ -64,6 +70,7 @@ export const FAMILY_PROFILES: Record<FixtureCategoryId, ControlModuleId[]> = {
   lyre_beam: ["movement", "colorWheel", "gobo", "optics", "strobe", "advanced"],
   scanner: ["movement", "colorWheel", "gobo", "strobe", "advanced"],
   par_led: ["color", "strobe", "advanced"],
+  cob: ["cob", "advanced"],
   led_bar: ["color", "strobe", "advanced"],
   strobe: ["strobe", "advanced"],
   blinder: ["color", "strobe", "advanced"],
@@ -104,7 +111,10 @@ export function modulesForFixture(fixture: FixtureLike): ControlModuleId[] {
   const types = new Set((fixture.channels ?? []).map((channel) => String(channel.type)));
   return FAMILY_PROFILES[family].filter((module) => {
     if (module === "arming") return isArmingRequired(family);
-    if (module === "advanced") return [...types].some((type) => !COVERED_TYPES.has(type));
+    if (module === "advanced") {
+      const cob = family === "cob";
+      return [...types].some((type) => !COVERED_TYPES.has(type) && !(cob && COB_COVERED_TYPES.has(type)));
+    }
     const needed = MODULE_CHANNELS[module];
     return needed ? needed.some((type) => types.has(type)) : true;
   });

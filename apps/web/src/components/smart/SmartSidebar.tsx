@@ -31,7 +31,7 @@ import { extractGdtfXml, parseGdtfDescription, toAppFixture } from "../../lib/gd
 import { DEFAULT_WIDGETS, type SmartWidgetType } from "../../store/slices/smartModeSlice";
 import OrchestratorController from "../OrchestratorController";
 import AiInspectorPanel from "./AiInspectorPanel";
-import FixtureInspectorPanel from "./FixtureInspectorPanel";
+import ControlsDrawer from "./ControlsDrawer";
 import SelectionPanel from "./SelectionPanel";
 import GroupInspectorPanel from "./GroupInspectorPanel";
 import { useShallow } from "zustand/react/shallow";
@@ -265,7 +265,8 @@ export default function SmartSidebar() {
             ) : selectedFixtureId ? (
               <div className="space-y-3">
                 <InspectorHeader title={selectedFixture?.name || "Projecteur"} onBack={closeInspector} />
-                <FixtureInspectorPanel fixtureId={selectedFixtureId} layout="sidebar" />
+                {/* Même composant de contrôle que le tiroir du Programmer, en colonne, avec le MIDI. */}
+                <ControlsDrawer midi />
               </div>
             ) : (
               <div className="flex min-h-[160px] flex-col items-center justify-center gap-3 rounded-xl border border-amber-500/15 bg-amber-500/[0.04] px-4 py-5 text-center">

@@ -1,0 +1,158 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<title>Wireframe v2 : shell à onglets, dock par mode, sélection multiple</title>
+<style>
+  :root { --ink:#1d1d1f; --mute:#6b6b70; --line:#b9b9be; --bg:#f4f4f5; --card:#fff; --accent:#2f6fdb; --warn:#c2410c; }
+  * { box-sizing:border-box; }
+  body { margin:0; padding:24px; font:14px/1.45 system-ui, sans-serif; color:var(--ink); background:#e9e9ec; }
+  h1 { font-size:20px; margin:0 0 4px; }
+  h2 { font-size:16px; margin:28px 0 8px; }
+  p.lead, .note { color:var(--mute); margin:0 0 12px; max-width:900px; }
+  .note { font-size:12px; }
+  .frame { background:var(--bg); border:1px solid var(--line); border-radius:10px; padding:14px; margin-bottom:18px; }
+  .frame-title { font-weight:600; }
+  .frame-sub { font-size:12px; color:var(--mute); margin:2px 0 10px; }
+
+  /* Canvas simulé */
+  .canvas { background:#fff; border:1px dashed var(--line); border-radius:8px; height:120px; display:flex; align-items:center; justify-content:center; color:var(--mute); font-size:12px; margin-bottom:8px; }
+  .dock { background:var(--card); border:1px solid var(--line); border-radius:8px; overflow:hidden; }
+  .dock.open { height:190px; display:flex; flex-direction:column; }
+  .dock.collapsed { height:34px; display:flex; align-items:center; justify-content:space-between; padding:0 10px; font-size:12px; color:var(--mute); }
+  .dock.collapsed b { color:var(--ink); }
+  .dock-head { display:flex; justify-content:space-between; align-items:center; padding:6px 10px; border-bottom:1px solid var(--line); font-size:12px; }
+  .badge { background:#eef3fc; color:#2f5fb8; border-radius:999px; padding:1px 8px; font-size:11px; margin-left:6px; }
+  .badge.warn { background:#fdf0e8; color:var(--warn); }
+  .tabs { display:flex; border-bottom:1px solid var(--line); }
+  .tabs span { flex:1; text-align:center; padding:6px 0; font-size:12px; color:var(--mute); border-right:1px solid var(--line); }
+  .tabs span:last-child { border-right:none; }
+  .tabs span.on { color:var(--accent); font-weight:600; background:#fafcff; box-shadow:inset 0 -2px 0 var(--accent); }
+  .tabs span.off { opacity:.45; }
+  .tab-body { padding:8px 10px; flex:1; display:grid; grid-template-columns:1fr 1fr; gap:8px; }
+  .cell { border:1px dashed var(--line); border-radius:6px; padding:6px; font-size:11px; color:var(--mute); }
+  .cell b { display:block; color:var(--ink); font-size:12px; margin-bottom:4px; }
+  .swatches { display:grid; grid-template-columns:repeat(4,1fr); gap:3px; }
+  .swatches span { height:14px; border-radius:3px; border:1px solid var(--line); background:#eee; }
+  .slider { height:6px; background:#e3e3e6; border-radius:3px; position:relative; margin:6px 0; }
+  .slider i { position:absolute; left:0; top:0; bottom:0; width:40%; background:var(--accent); border-radius:3px; }
+  .toggle { display:flex; gap:3px; }
+  .toggle span { flex:1; text-align:center; border:1px solid var(--line); border-radius:4px; font-size:10px; padding:2px 0; }
+  .toggle span.on { background:var(--accent); color:#fff; border-color:var(--accent); }
+  .empty { display:flex; align-items:center; justify-content:center; text-align:center; color:var(--warn); font-size:12px; padding:14px; }
+  .cta { font-size:11px; border:1px solid var(--accent); color:var(--accent); border-radius:4px; padding:2px 8px; background:#fff; }
+  .pill { display:inline-block; font-size:11px; background:#eef3fc; color:#2f5fb8; border-radius:999px; padding:1px 8px; margin-right:4px; }
+
+  table { border-collapse:collapse; width:100%; background:var(--card); font-size:13px; }
+  th, td { border:1px solid var(--line); padding:6px 8px; text-align:left; vertical-align:top; }
+  th { background:#f0f0f2; }
+  .row { display:grid; grid-template-columns:1fr 1fr; gap:14px; }
+  .mode { font-size:11px; font-weight:600; text-transform:uppercase; letter-spacing:.05em; color:var(--mute); margin-bottom:4px; }
+</style>
+</head>
+<body>
+
+<h1>Shell v2 : onglets, dock par mode, sélection multiple</h1>
+<p class="lead">
+  Version retenue : option 1 (onglets). Le shell reçoit trois informations : <b>la sélection</b>, <b>le mode</b> (Design ou Perform) et <b>le dock</b> (bas par défaut). Le contenu ne change pas quand on change de fenêtre.
+  Basse fidélité, sans code. Les fenêtres Patch, Programmer et Séquencer utilisent le même dock.
+</p>
+
+<h2>1. Design : dock ouvert, onglets</h2>
+<div class="frame">
+  <div class="frame-title">Patch (ou Programmer, Séquencer), COB sélectionné</div>
+  <div class="frame-sub">Dock en bas, hauteur 190 px. Un seul onglet visible à la fois.</div>
+  <div class="canvas">Zone de travail (plan, patch, séquence)</div>
+  <div class="dock open">
+    <div class="dock-head"><span><b>Projecteur 03</b> · COB 13CH <span class="badge">1 fixture</span></span><span>▾ réduire</span></div>
+    <div class="tabs"><span class="on">Couleur</span><span>Effet</span><span>Mouvement</span><span>Valeurs</span></div>
+    <div class="tab-body">
+      <div class="cell"><b>Couleur</b><div class="swatches"><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span></div>Réglage fin ▸ (R V B replié)</div>
+      <div class="cell"><b>Strobe</b><div class="slider"><i></i></div>Seuil minimal à décider (D3)</div>
+    </div>
+  </div>
+  <p class="note" style="margin-top:8px;">Onglet Effet : liste de 34 effets, défilement dans l'onglet. Mouvement = Vitesse + Son. Valeurs = diagnostic, fermé par défaut.</p>
+</div>
+
+<h2>2. Perform : dock réduit par défaut</h2>
+<div class="row">
+  <div class="frame">
+    <div class="frame-title">Perform, dock réduit</div>
+    <div class="frame-sub">Une barre de 34 px. Un toucher ouvre le dock à 190 px.</div>
+    <div class="canvas">Zone de jeu (scènes, cues)</div>
+    <div class="dock collapsed"><span><b>Projecteur 03</b> · COB</span><span class="cta">Ouvrir ▴</span></div>
+  </div>
+  <div class="frame">
+    <div class="frame-title">Perform, dock ouvert</div>
+    <div class="frame-sub">Même onglets qu'en Design. Seule la position d'ouverture change.</div>
+    <div class="canvas">Zone de jeu (réduite)</div>
+    <div class="dock open" style="height:150px;">
+      <div class="dock-head"><span><b>Projecteur 03</b> · COB</span><span>▾ réduire</span></div>
+      <div class="tabs"><span class="on">Couleur</span><span>Effet</span><span>Mouvement</span><span>Valeurs</span></div>
+      <div class="tab-body"><div class="cell"><b>Couleur</b><div class="swatches"><span></span><span></span><span></span><span></span></div></div><div class="cell"><b>Strobe</b><div class="slider"><i></i></div></div></div>
+    </div>
+  </div>
+</div>
+
+<h2>3. Sélection multiple : la règle</h2>
+<p class="note">Règle : le dock affiche les <b>onglets communs</b> à toutes les familles sélectionnées. Les réglages propres à une famille n'apparaissent que si la sélection est homogène.</p>
+
+<div class="row">
+  <div class="frame">
+    <div class="frame-title">Cas 1 : PAR + COB sélectionnés</div>
+    <div class="frame-sub">Onglets communs : Couleur, Strobe. Effet, Mouvement, Valeurs disparaissent.</div>
+    <div class="dock open" style="height:170px;">
+      <div class="dock-head"><span><b>2 fixtures</b> <span class="badge">PAR + COB</span></span><span>▾</span></div>
+      <div class="tabs"><span class="on">Couleur</span><span>Strobe</span><span class="off">Effet</span><span class="off">…</span></div>
+      <div class="tab-body"><div class="cell"><b>Couleur</b><div class="swatches"><span></span><span></span><span></span><span></span></div>Appliqué aux deux</div><div class="cell"><b>Strobe</b><div class="slider"><i></i></div>Seuil COB (D3)</div></div>
+    </div>
+    <p class="note" style="margin-top:8px;">Les onglets grisés (Effet…) sont visibles mais inactifs avec un tooltip : « Disponible si la sélection ne contient que des COB ». Ça évite la surprise de « où est passé Effet ? ».</p>
+  </div>
+
+  <div class="frame">
+    <div class="frame-title">Cas 2 : aucune section commune</div>
+    <div class="frame-sub">Exemple : deux familles sans rien en commun (cas rare, à confirmer).</div>
+    <div class="dock open" style="height:170px;">
+      <div class="dock-head"><span><b>3 fixtures</b> <span class="badge warn">mixte</span></span><span>▾</span></div>
+      <div class="tabs"><span class="off">Couleur</span><span class="off">Effet</span><span class="off">…</span><span class="on">Valeurs</span></div>
+      <div class="tab-body" style="grid-template-columns:1fr;">
+        <div class="empty">Aucun réglage commun à ces trois fixtures.<br>Sélectionne une seule famille pour accéder à ses réglages.</div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="frame">
+  <div class="frame-title">Cas 3 : fixtures mixtes, action sur un seul</div>
+  <div class="frame-sub">Un clic sur une fixture isole son dock. Un clic dans le vide revient à la sélection.</div>
+  <div class="note">Décision à prendre : la sélection courante prime sur la dernière fixture touchée. Proposition : la sélection courante.</div>
+</div>
+
+<h2>4. Le dock et le shell</h2>
+<table>
+  <thead><tr><th>Élément</th><th>Rôle</th><th>Changement par rapport à aujourd'hui</th></tr></thead>
+  <tbody>
+    <tr><td>Wrapper de dock</td><td>Gère la position, l'ouverture et l'état réduit par mode.</td><td>Nouveau composant autour de CONTROLES. <code>DesignDrawers.tsx</code> n'est pas modifié.</td></tr>
+    <tr><td>Shell</td><td>Reçoit sélection, mode, dock. Calcule les onglets communs.</td><td>Remplace l'affichage par modules fixes.</td></tr>
+    <tr><td>Onglets</td><td>Couleur, Effet, Mouvement, Valeurs. Strobe dans Couleur.</td><td>Onglets absents si la sélection n'en a aucun en commun.</td></tr>
+    <tr><td>État réduit</td><td>Mémorisé par mode (Design ouvert, Perform réduit).</td><td>Nouvel état à tester.</td></tr>
+  </tbody>
+</table>
+
+<h2>5. Décisions et points ouverts</h2>
+<table>
+  <thead><tr><th>#</th><th>Sujet</th><th>Proposition</th><th>Statut</th></tr></thead>
+  <tbody>
+    <tr><td>V1</td><td>Onglets</td><td>Couleur, Effet, Mouvement, Valeurs (option 1).</td><td>Retenu</td></tr>
+    <tr><td>V2</td><td>Dock par mode</td><td>Bas en Design et Perform. Perform réduit par défaut.</td><td>À valider</td></tr>
+    <tr><td>V3</td><td>Sélection multiple</td><td>Onglets communs seulement. Onglets absents grisés avec tooltip.</td><td>À valider</td></tr>
+    <tr><td>V4</td><td>Sélection mixte sans commun</td><td>Message « aucun réglage commun ».</td><td>À valider</td></tr>
+    <tr><td>V5</td><td>Clic sur fixture vs sélection</td><td>La sélection courante prime.</td><td>À valider</td></tr>
+    <tr><td>V6</td><td>Perform sur écran large</td><td>Dock droit possible, à tester sur l'écran réel.</td><td>Ouvert</td></tr>
+    <tr><td>D3</td><td>Seuil du strobe COB</td><td>Minimum 5 dans le code, « above 5 » dans la notice.</td><td>Ouvert</td></tr>
+  </tbody>
+</table>
+
+<p class="note" style="margin-top:16px;">Fichier de travail, rien de committé. Remplace la structure à sections séparées de <code>controls-shell-wireframe.html</code>.</p>
+</body>
+</html>

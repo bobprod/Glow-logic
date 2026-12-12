@@ -1,23 +1,8 @@
 "use client";
 
-import React, { useRef, useCallback, useState, useEffect } from "react";
-import ReactFlow, {
-  Background,
-  Controls,
-  ReactFlowProvider,
-  useReactFlow,
-} from "reactflow";
-import "reactflow/dist/style.css";
+import React, { useState, useEffect } from "react";
 import useStore from "../store/useStore";
 import type { DesignStep } from "../store/slices/uiSlice";
-import DmxOutputNode from "./nodes/DmxOutputNode";
-import SliderNode from "./nodes/SliderNode";
-import PadNode from "./nodes/PadNode";
-import AudioInNode from "./nodes/AudioInNode";
-import ArtNetOutNode from "./nodes/ArtNetOutNode";
-import LfoNode from "./nodes/LfoNode";
-import ColorPickerNode from "./nodes/ColorPickerNode";
-import FixtureNode from "./nodes/FixtureNode";
 
 import { Suspense, lazy } from "react";
 import { Settings2, Check, ArrowRight, Wand2, X, PanelLeftClose, PanelLeftOpen } from "lucide-react";
@@ -48,21 +33,6 @@ const LooksPanel = lazy(() => import("./smart/LooksPanel"));
 const GroupInspectorPanel = lazy(() => import("./smart/GroupInspectorPanel"));
 const PatchPanel = lazy(() => import("./PatchPanel"));
 const OrchestratorController = lazy(() => import("./OrchestratorController"));
-
-// Custom node types
-const nodeTypes = {
-  dmxOutput: DmxOutputNode,
-  sliderInput: SliderNode,
-  padInput: PadNode,
-  audioIn: AudioInNode,
-  artnetOut: ArtNetOutNode,
-  lfoInput: LfoNode,
-  colorPicker: ColorPickerNode,
-  fixtureNode: FixtureNode,
-};
-
-let idCounter = 10;
-const getId = () => `node-${idCounter++}`;
 
 // Liste compacte des groupes (lettre A-H, couleur, nom, nombre de projecteurs) au-dessus des Looks.
 // Chaque entrée ouvre l'inspecteur du groupe ; évite de chercher la pastille sur le plan.
@@ -97,171 +67,13 @@ function GroupsQuickList({
   );
 }
 
-// Pipeline guidé du MODE DESIGN : 4 étapes numérotées + une échappatoire "Avancé".
+// Pipeline guidé du MODE DESIGN : 3 étapes numérotées (Patch, Programmer, Séquencer).
 const GUIDED_STEPS: { key: DesignStep; n: number; label: string; sub: string }[] = [
   { key: "patch", n: 1, label: "Patch", sub: "Qu'ai-je ?" },
   { key: "program", n: 2, label: "Programmer", sub: "Où et quelle ambiance ?" },
   { key: "sequence", n: 3, label: "Séquencer", sub: "Dans quel ordre ?" },
 ];
 const GUIDED_ORDER: DesignStep[] = GUIDED_STEPS.map((s) => s.key);
-
-function FlowCanvas() {
-  const reactFlowWrapper = useRef<HTMLDivElement>(null);
-  const {
-    nodes,
-    edges,
-    onNodesChange,
-    onEdgesChange,
-    onConnect,
-    addNode,
-    setSelectedNode,
-    selectFixture,
-    toggleFixtureSelection,
-  } = useStore(useShallow((s) => ({ nodes: s.nodes, edges: s.edges, onNodesChange: s.onNodesChange, onEdgesChange: s.onEdgesChange, onConnect: s.onConnect, addNode: s.addNode, setSelectedNode: s.setSelectedNode, selectFixture: s.selectFixture, toggleFixtureSelection: s.toggleFixtureSelection })));
-
-  const { project } = useReactFlow();
-
-  // Drop zone highlight state
-  const [isDragOver, setIsDragOver] = useState(false);
-
-  const onDragOver = useCallback((event: React.DragEvent) => {
-    event.preventDefault();
-    event.dataTransfer.dropEffect = "move";
-    setIsDragOver(true);
-  }, []);
-
-  const onDragLeave = useCallback(() => {
-    setIsDragOver(false);
-  }, []);
-
-  const onDrop = useCallback(
-    (event: React.DragEvent) => {
-      event.preventDefault();
-      setIsDragOver(false);
-
-      const reactFlowBounds = reactFlowWrapper.current?.getBoundingClientRect();
-      const rawData = event.dataTransfer.getData("application/reactflow");
-
-      if (!rawData || !reactFlowBounds) return;
-
-       
-      const parsedData = JSON.parse(rawData) as { type: string; label: string; [key: string]: any };
-
-      // ✅ FIX: use `project()` to convert screen coords → ReactFlow canvas coords
-      const position = project({
-        x: event.clientX - reactFlowBounds.left,
-        y: event.clientY - reactFlowBounds.top,
-      });
-
-      // Snap to a 20px grid for clean alignment
-      position.x = Math.round(position.x / 20) * 20;
-      position.y = Math.round(position.y / 20) * 20;
-
-      // Build data payload per node type
-       
-      const data: any = { label: parsedData.label };
-      if (parsedData.type === "sliderInput" || parsedData.type === "padInput") {
-        data.value = 0;
-      }
-      if (parsedData.type === "dmxOutput") {
-        data.universe = 1;
-        data.channel = 1;
-      }
-      if (parsedData.type === "artnetOut") {
-        data.universe = 1;
-      }
-      if (parsedData.type === "lfoInput") {
-        data.freq = 0.5;
-        data.depth = 255;
-        data.offset = 0;
-        data.wave = "sine";
-        data.universe = 1;
-        data.channel = 1;
-      }
-      if (parsedData.type === "colorPicker") {
-        data.hex = "#ff0000";
-        data.universe = 1;
-        data.rCh = 1;
-        data.gCh = 2;
-        data.bCh = 3;
-      }
-      if (parsedData.type === "fixtureNode") {
-        data.fixtureId    = parsedData.fixtureId;
-        data.fixtureName  = parsedData.fixtureName || parsedData.label;
-        data.manufacturer = parsedData.manufacturer;
-        data.totalChannels = parsedData.totalChannels;
-        data.startAddress = parsedData.startAddress ?? 1;
-        data.universe     = parsedData.universe ?? 1;
-        data.channels     = [];  // chargés par le composant via API
-        data.modes        = [];
-      }
-
-      addNode({ id: getId(), type: parsedData.type, position, data });
-    },
-    [project, addNode],
-  );
-
-  return (
-    <div
-      className={`flex-1 h-full relative transition-all duration-300 bg-[#0A0A0C] ${isDragOver ? "ring-2 ring-cyan-500/40 ring-inset shadow-[inset_0_0_50px_rgba(6,182,212,0.1)]" : ""}`}
-      ref={reactFlowWrapper}
-    >
-      {/* Premium Radial Vignette Overlay */}
-      <div className="absolute inset-0 pointer-events-none bg-[radial-gradient(circle_at_center,rgba(0,0,0,0)_0%,rgba(0,0,0,0.4)_100%)] z-10" />
-
-      {/* Drop zone hint banner */}
-      {isDragOver && (
-        <div className="absolute inset-0 z-20 pointer-events-none flex items-center justify-center">
-          <div className="bg-cyan-950/40 border-2 border-dashed border-cyan-500/60 rounded-2xl px-10 py-5 text-cyan-400 font-bold text-lg shadow-[0_0_30px_rgba(6,182,212,0.2)] backdrop-blur-md animate-pulse">
-            ⬇ Déposer ici pour créer le nœud
-          </div>
-        </div>
-      )}
-
-      <ReactFlow
-        nodes={nodes}
-        edges={edges}
-        onNodesChange={onNodesChange}
-        onEdgesChange={onEdgesChange}
-        onConnect={onConnect}
-        nodeTypes={nodeTypes}
-        onInit={() => console.log("✅ Flow initialisé")}
-        onDrop={onDrop}
-        onDragOver={onDragOver}
-        onDragLeave={onDragLeave}
-        onNodeClick={(event, node) => {
-          setSelectedNode(node);
-          if (node.type === "fixtureNode" || node.type === "dmxOutput") {
-            // Shift/Ctrl/Cmd → sélection additive partagée (multi-fixtures).
-            const additive = Boolean(event.shiftKey || event.ctrlKey || event.metaKey);
-            if (additive) {
-              toggleFixtureSelection(node.id, true);
-            } else {
-              selectFixture(node.id);
-            }
-          } else {
-            selectFixture(null);
-          }
-        }}
-        snapToGrid
-        snapGrid={[20, 20]}
-        fitView
-        className="[&_.react-flow__pane]:cursor-crosshair"
-        minZoom={0.2}
-        maxZoom={2}
-        deleteKeyCode="Delete"
-        multiSelectionKeyCode="Shift"
-      >
-        <Background color="#1e293b" gap={24} size={2} className="opacity-60" />
-        <Controls
-          className="fill-white bg-black/60 backdrop-blur-md border border-white/10 shadow-[0_0_20px_rgba(0,0,0,0.5)] flex flex-col overflow-hidden rounded-lg mb-52 ml-4 [&>button]:border-b [&>button]:border-white/5 [&>button:hover]:bg-white/10 [&>button]:transition-colors"
-          showInteractive={false}
-        />
-      </ReactFlow>
-
-    </div>
-  );
-}
 
 interface AppShellProps {
   routeMode?: "smart" | "creator";
@@ -659,9 +471,9 @@ export default function AppShell({ routeMode }: AppShellProps = {}) {
                 );
               })}
 
-              {/* Bas du rail : bouton Suivant → (masqué sur sequence/advanced). L'armement laser/pyro est dans la barre du haut. */}
+              {/* Bas du rail : bouton Suivant → (masqué sur Séquencer, dernière étape). L'armement laser/pyro est dans la barre du haut. */}
               <div className="mt-auto flex flex-col gap-1.5">
-                {/* Bouton Suivant → (masqué sur sequence/advanced) */}
+                {/* Bouton Suivant → (masqué sur Séquencer) */}
                 {nextStep && (
                   <button
                     onClick={() => setDesignStep(nextStep)}
@@ -696,14 +508,7 @@ export default function AppShell({ routeMode }: AppShellProps = {}) {
                 {/* Séquencer : la timeline (montée plus bas, moteur toujours actif) s'affiche ici en grand. */}
                 {layout.timeline === "fill" && (
                   <div ref={setSequenceSlot} className="flex-1 flex flex-col overflow-hidden relative min-h-0" />
-                )}
-
-                {designStep === "advanced" && (
-                  <ReactFlowProvider>
-                    <FlowCanvas />
-                  </ReactFlowProvider>
-                )}
-              </div>
+                )}              </div>
 
               {/* Tiroir bas « Réglages » de Programmer. La position du projecteur sélectionné s'affiche dans sa barre d'en-tête. */}
               {layout.stage !== "none" && layout.bottomDrawer === "controls" && isBottomPanelVisible && (
