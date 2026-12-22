@@ -42,7 +42,7 @@ test("roue de couleurs : rouge à 15, blanc à 0", () => {
 });
 
 test("roue de couleurs pilote la couleur", () => {
-  const o = fixtureOutput({ dimmer: 255, color_wheel: 125 });
+  const o = fixtureOutput({ dimmer: 255, color_wheel: 55 });
   assert.equal(o.css, "rgb(0, 0, 255)");
 });
 

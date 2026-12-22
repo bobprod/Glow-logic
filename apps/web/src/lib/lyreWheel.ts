@@ -1,44 +1,76 @@
 // lyreWheel.ts — roue de couleur d'une lyre et niveaux de strobe communs.
 // PUR : aucune API navigateur, testable sous node.
 //
-// Une lyre n'a pas de mélange RVB : sa couleur est une roue à crans. Les 8 crans ci-dessous sont
-// PROVISOIRES : ils découpent la plage 0..255 en 8 zones égales, en attendant le calibrage de la
-// roue de chaque modèle sur le matériel réel (noms et valeurs à confirmer).
+// Roue de la lyre 12 canaux (canal 8 « Color »), relevée sur la lyre réelle (valeurs DMX) :
+//   0–9 Blanc · 10–19 Rouge · 20–29 Orange · 30–39 Jaune · 40–49 Vert
+//   50–59 Bleu · 60–69 Violet · 70–79 Cyan
+// Entre les couleurs pures, la roue fait des mélanges (80–159), relevés un par un :
+//   80–89 Blanc/rouge · 90–99 Rouge/orange · 100–109 Orange/jaune · 110–119 Jaune/vert
+//   120–129 Bleu/vert · 130–139 Magenta/bleu · 140–149 Cyan/magenta
+// 150–255 : auto-défilement (non proposé).
+// Les `rgb` ci-dessous ne servent qu'à l'affichage des pastilles et à trouver la couleur la plus proche.
 
 export interface WheelSlot {
   id: string;
   label: string;
-  /** Couleur de référence, pour l'affichage et pour trouver le cran le plus proche d'une teinte. */
+  /** Plage DMX de ce cran sur le canal de roue (bornes incluses). */
+  range: [number, number];
+  /** Couleur d'affichage de la pastille. */
   rgb: [number, number, number];
 }
 
+export interface WheelMix {
+  label: string;
+  range: [number, number];
+}
+
 export const WHEEL_SLOTS: readonly WheelSlot[] = [
-  { id: "white", label: "Blanc", rgb: [255, 255, 255] },
-  { id: "red", label: "Rouge", rgb: [255, 40, 40] },
-  { id: "orange", label: "Orange", rgb: [255, 140, 0] },
-  { id: "yellow", label: "Jaune", rgb: [255, 230, 40] },
-  { id: "green", label: "Vert", rgb: [40, 200, 60] },
-  { id: "cyan", label: "Cyan", rgb: [40, 200, 220] },
-  { id: "blue", label: "Bleu", rgb: [40, 70, 255] },
-  { id: "violet", label: "Violet", rgb: [150, 60, 220] },
+  { id: "white", label: "Blanc", range: [0, 9], rgb: [255, 255, 255] },
+  { id: "red", label: "Rouge", range: [10, 19], rgb: [255, 40, 40] },
+  { id: "orange", label: "Orange", range: [20, 29], rgb: [255, 140, 0] },
+  { id: "yellow", label: "Jaune", range: [30, 39], rgb: [255, 230, 40] },
+  { id: "green", label: "Vert", range: [40, 49], rgb: [40, 200, 60] },
+  { id: "blue", label: "Bleu", range: [50, 59], rgb: [40, 70, 255] },
+  { id: "violet", label: "Violet", range: [60, 69], rgb: [150, 60, 220] },
+  { id: "cyan", label: "Cyan", range: [70, 79], rgb: [40, 200, 220] },
 ];
 
-const ZONE = 32; // 256 / 8
+/** Mélanges observés entre deux couleurs pures (ni pastille, ni couleur pure). */
+export const WHEEL_MIXES: readonly WheelMix[] = [
+  { label: "Blanc / rouge", range: [80, 89] },
+  { label: "Rouge / orange", range: [90, 99] },
+  { label: "Orange / jaune", range: [100, 109] },
+  { label: "Jaune / vert", range: [110, 119] },
+  { label: "Bleu / vert", range: [120, 129] },
+  { label: "Magenta / bleu", range: [130, 139] },
+  { label: "Cyan / magenta", range: [140, 149] },
+];
 
 function clampDmx(value: number): number {
   if (!Number.isFinite(value)) return 0;
   return Math.max(0, Math.min(255, Math.round(value)));
 }
 
-/** Valeur DMX à envoyer pour choisir un cran : le milieu de sa zone. */
+/** Valeur DMX à envoyer pour choisir un cran : le milieu de sa plage. */
 export function wheelValueOfSlot(index: number): number {
-  const slot = Math.max(0, Math.min(WHEEL_SLOTS.length - 1, Math.round(index)));
-  return slot * ZONE + ZONE / 2;
+  const slot = WHEEL_SLOTS[Math.max(0, Math.min(WHEEL_SLOTS.length - 1, Math.round(index)))];
+  return Math.round((slot.range[0] + slot.range[1]) / 2);
 }
 
-/** Cran correspondant à une valeur DMX lue. */
+/** Cran de couleur pure correspondant à une valeur DMX lue, ou -1 si la valeur est un mélange ou l'auto-défilement. */
 export function wheelSlotOfValue(value: number): number {
-  return Math.min(WHEEL_SLOTS.length - 1, Math.floor(clampDmx(value) / ZONE));
+  const v = clampDmx(value);
+  return WHEEL_SLOTS.findIndex((slot) => v >= slot.range[0] && v <= slot.range[1]);
+}
+
+/** Nom affiché pour une valeur DMX lue : couleur pure, mélange, ou auto-défilement. */
+export function wheelLabelOfValue(value: number): string {
+  const v = clampDmx(value);
+  const slot = WHEEL_SLOTS.find((s) => v >= s.range[0] && v <= s.range[1]);
+  if (slot) return slot.label;
+  const mix = WHEEL_MIXES.find((m) => v >= m.range[0] && v <= m.range[1]);
+  if (mix) return mix.label;
+  return "Auto-défilement";
 }
 
 /** Cran de la roue le plus proche d'une couleur RVB (pour piloter une lyre avec une couleur commune). */

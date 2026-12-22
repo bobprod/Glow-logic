@@ -7,7 +7,7 @@
 import React from "react";
 import type { DmxChannel, PatchedFixture } from "../../types/dmx";
 import { channelRange, findChannelOf, toPercent } from "../../lib/fixtureChannels";
-import { WHEEL_SLOTS, nearestWheelSlot, wheelSlotOfValue, wheelValueOfSlot } from "../../lib/lyreWheel";
+import { WHEEL_SLOTS, nearestWheelSlot, wheelLabelOfValue, wheelSlotOfValue, wheelValueOfSlot } from "../../lib/lyreWheel";
 import XYPad from "../widgets/XYPad";
 import MidiTarget from "./MidiTarget";
 
@@ -77,28 +77,31 @@ export function SwatchRow({ selected, onPick }: { selected: number | null; onPic
   );
 }
 
-/** Roue de couleur d'une lyre : barre de teinte (vise le cran le plus proche) + petites pastilles, sur une ligne. */
-export function LyreWheelPicker({ value, onPickSlot }: { value: number; onPickSlot: (index: number) => void }) {
+/** Roue de couleur d'une lyre : barre de teinte (une position = une valeur DMX de 0 à 159) + petites pastilles. */
+export function LyreWheelPicker({ value, onPickSlot, onPickValue }: { value: number; onPickSlot: (index: number) => void; onPickValue?: (value: number) => void }) {
   const active = wheelSlotOfValue(value);
-  const [r, g, b] = WHEEL_SLOTS[active].rgb;
+  const dmx = Math.max(0, Math.min(159, Math.round(value)));
+  // La barre couvre 0 à 159 : la position du curseur suit la valeur DMX exacte.
+  const barHue = (dmx / 159) * 360;
   return (
     <div className="flex flex-col gap-1.5">
       <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
         <div className="min-w-[150px] flex-1">
           <HueBar
-            hue={hueOfRgb(r, g, b)}
-            dimmed={active === 0}
-            label="Teinte (vise la couleur de roue la plus proche)"
+            hue={barHue}
+            dimmed={dmx < 20}
+            label="Roue : chaque position envoie une valeur DMX (0–159)"
             onHue={(hue) => {
-              const [hr, hg, hb] = rgbOfHue(hue);
-              onPickSlot(nearestWheelSlot(hr, hg, hb));
+              const raw = Math.round((Math.max(0, Math.min(360, hue)) / 360) * 159);
+              if (onPickValue) onPickValue(raw);
+              else onPickSlot(Math.max(0, wheelSlotOfValue(raw)));
             }}
           />
         </div>
         <SwatchRow selected={active} onPick={onPickSlot} />
       </div>
       <p className="text-[10px] text-slate-500">
-        <b className="text-slate-300">{WHEEL_SLOTS[active].label}</b> · la barre vise la couleur de roue la plus proche. Couleurs provisoires : roue non calibrée.
+        <b className="text-slate-300">DMX {dmx}</b> · {wheelLabelOfValue(dmx)}
       </p>
     </div>
   );

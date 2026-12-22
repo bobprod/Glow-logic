@@ -315,7 +315,7 @@ export default function ControlsDrawer({ fixtures: fixturesProp, selectedIds: fo
   // Couleur d'une lyre : le sélecteur RVB si elle en a un (wash), sinon la roue en cases.
   const wheelChannel = findChannelOf(reference, ["color_wheel", "color"]);
   const directColor = rgbPicker ?? (wheelChannel ? (
-    <LyreWheelPicker value={valueAt(reference, wheelChannel)} onPickSlot={(index) => send(["color_wheel", "color"], wheelValueOfSlot(index))} />
+    <LyreWheelPicker value={valueAt(reference, wheelChannel)} onPickSlot={(index) => send(["color_wheel", "color"], wheelValueOfSlot(index))} onPickValue={(raw) => send(["color_wheel", "color"], raw)} />
   ) : null);
 
   const lightButton =
