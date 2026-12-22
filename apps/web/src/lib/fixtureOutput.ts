@@ -39,27 +39,56 @@ export interface FixtureOutput {
 
 const clamp01 = (n: number) => (n < 0 ? 0 : n > 1 ? 1 : n);
 
-/** Roue de couleurs standard 12 canaux → RGB 0..1. */
+// Couleurs pures de la roue (relevées sur la lyre) et mélanges entre deux couleurs voisines.
+const WHEEL_PURE: Record<"white" | "red" | "orange" | "yellow" | "green" | "blue" | "violet" | "cyan" | "magenta", [number, number, number]> = {
+  white: [1, 1, 1],
+  red: [1, 0, 0],
+  orange: [1, 0.5, 0],
+  yellow: [1, 1, 0],
+  green: [0, 1, 0],
+  blue: [0, 0, 1],
+  violet: [0.6, 0.2, 1],
+  cyan: [0, 1, 1],
+  magenta: [1, 0, 1],
+};
+
+const mixRgb = (a: readonly number[], b: readonly number[]): [number, number, number] => [
+  (a[0] + b[0]) / 2,
+  (a[1] + b[1]) / 2,
+  (a[2] + b[2]) / 2,
+];
+
+/** Bandes de la roue : chaque valeur DMX de début de bande, puis sa couleur affichée. */
+const WHEEL_BANDS: ReadonlyArray<readonly [number, [number, number, number]]> = [
+  [0, WHEEL_PURE.white],
+  [10, WHEEL_PURE.red],
+  [20, WHEEL_PURE.orange],
+  [30, WHEEL_PURE.yellow],
+  [40, WHEEL_PURE.green],
+  [50, WHEEL_PURE.blue],
+  [60, WHEEL_PURE.violet],
+  [70, WHEEL_PURE.cyan],
+  [80, mixRgb(WHEEL_PURE.white, WHEEL_PURE.red)],
+  [90, mixRgb(WHEEL_PURE.red, WHEEL_PURE.orange)],
+  [100, mixRgb(WHEEL_PURE.orange, WHEEL_PURE.yellow)],
+  [110, mixRgb(WHEEL_PURE.yellow, WHEEL_PURE.green)],
+  [120, mixRgb(WHEEL_PURE.blue, WHEEL_PURE.green)],
+  [130, mixRgb(WHEEL_PURE.magenta, WHEEL_PURE.blue)],
+  [140, mixRgb(WHEEL_PURE.cyan, WHEEL_PURE.magenta)],
+];
+
+/** Roue de couleurs de la lyre 12 canaux → RGB 0..1 (d'après les valeurs relevées). 150+ : auto-défilement. */
 export function colorWheelRgb(cw: number): [number, number, number] {
-  if (cw >= 140) {
-    const phase = ((cw - 140) / 115) % 1;
+  if (cw >= 150) {
+    const phase = ((cw - 150) / 105) % 1;
     const f = (shift: number) => Math.round((Math.sin(phase * Math.PI * 2 + shift) * 0.5 + 0.5) * 10) / 10;
     return [f(0), f(2.094), f(4.189)];
   }
-  if (cw >= 130) return [0.9, 0.8, 0.6];
-  if (cw >= 120) return [0, 0, 1];
-  if (cw >= 110) return [0.4, 0.8, 1];
-  if (cw >= 100) return [0.9, 0, 0.9];
-  if (cw >= 90) return [1, 0.7, 0];
-  if (cw >= 80) return [1, 0.4, 0.7];
-  if (cw >= 70) return [1, 0.9, 0];
-  if (cw >= 60) return [0.6, 0.6, 1];
-  if (cw >= 50) return [0.5, 1, 0.5];
-  if (cw >= 40) return [0, 1, 0];
-  if (cw >= 30) return [0, 0.9, 0.9];
-  if (cw >= 20) return [1, 0.5, 0];
-  if (cw >= 10) return [1, 0, 0];
-  return [1, 1, 1];
+  let color: [number, number, number] = [1, 1, 1];
+  for (const [start, rgb] of WHEEL_BANDS) {
+    if (cw >= start) color = rgb;
+  }
+  return color;
 }
 
 /** Calcule la sortie visible d'un projecteur. Un canal absent = valeur par défaut « ouvert ». */

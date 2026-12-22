@@ -1,10 +1,12 @@
 import assert from "node:assert/strict";
 import {
   STROBE_LEVELS,
+  WHEEL_MIXES,
   WHEEL_SLOTS,
   nearestWheelSlot,
   strobeLevelOfValue,
   strobeValueOfLevel,
+  wheelLabelOfValue,
   wheelSlotOfValue,
   wheelValueOfSlot,
 } from "../src/lib/lyreWheel";
@@ -14,6 +16,34 @@ function test(nom: string, fn: () => void) {
   try { fn(); console.log(`  ✅ ${nom}`); }
   catch (err) { echecs += 1; console.error(`  ❌ ${nom}\n     ${(err as Error).message}`); }
 }
+
+test("plages relevées sur la lyre : Blanc 0–9 … Cyan 70–79", () => {
+  assert.deepEqual(WHEEL_SLOTS.map((slot) => slot.range), [
+    [0, 9], [10, 19], [20, 29], [30, 39], [40, 49], [50, 59], [60, 69], [70, 79],
+  ]);
+  assert.deepEqual(WHEEL_SLOTS.map((slot) => slot.label), [
+    "Blanc", "Rouge", "Orange", "Jaune", "Vert", "Bleu", "Violet", "Cyan",
+  ]);
+  assert.equal(wheelSlotOfValue(0), 0);
+  assert.equal(wheelSlotOfValue(15), 1);
+  assert.equal(wheelSlotOfValue(25), 2);
+  assert.equal(wheelSlotOfValue(35), 3);
+  assert.equal(wheelSlotOfValue(65), 6);
+  assert.equal(wheelSlotOfValue(75), 7);
+});
+
+test("mélanges 80–159 et auto-défilement : pas de cran pur, libellé dédié", () => {
+  assert.equal(WHEEL_MIXES.length, 7);
+  assert.equal(wheelSlotOfValue(80), -1);
+  assert.equal(wheelSlotOfValue(130), -1);
+  assert.equal(wheelSlotOfValue(150), -1);
+  assert.equal(wheelSlotOfValue(200), -1);
+  assert.equal(wheelLabelOfValue(149), "Cyan / magenta");
+  assert.equal(wheelLabelOfValue(150), "Auto-défilement");
+  assert.equal(wheelLabelOfValue(85), "Blanc / rouge");
+  assert.equal(wheelLabelOfValue(130), "Magenta / bleu");
+  assert.equal(wheelLabelOfValue(200), "Auto-défilement");
+});
 
 test("la roue a 8 crans, le premier est le blanc", () => {
   assert.equal(WHEEL_SLOTS.length, 8);
@@ -26,13 +56,13 @@ test("choisir un cran puis le relire redonne le même cran (aller-retour)", () =
   }
 });
 
-test("les valeurs DMX restent dans 0..255 et les crans hors plage sont bornés", () => {
+test("les valeurs DMX restent dans 0..255 et les entrées hors plage sont bornées", () => {
   for (let index = 0; index < WHEEL_SLOTS.length; index += 1) {
     const value = wheelValueOfSlot(index);
     assert.ok(value >= 0 && value <= 255);
   }
   assert.equal(wheelSlotOfValue(-10), 0);
-  assert.equal(wheelSlotOfValue(999), WHEEL_SLOTS.length - 1);
+  assert.equal(wheelSlotOfValue(999), -1);
   assert.equal(wheelValueOfSlot(99), wheelValueOfSlot(WHEEL_SLOTS.length - 1));
   assert.equal(wheelSlotOfValue(Number.NaN), 0);
 });
