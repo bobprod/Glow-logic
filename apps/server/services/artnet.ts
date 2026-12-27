@@ -7,7 +7,8 @@ import { getSetting } from './database';
  * Host is read from the database settings (artnet_host key, legacy: qlc_host), defaulting to 127.0.0.1.
  */
 
-const ARTNET_PORT = 6454;
+// 6454 est le port de la norme. GLOW_ARTNET_PORT sert aux tests, pour capter la sortie sans gêner un logiciel déjà ouvert.
+const ARTNET_PORT = Number(process.env.GLOW_ARTNET_PORT) || 6454;
 const client = dgram.createSocket('udp4');
 
 const universeBuffer: Record<number, number[]> = {};

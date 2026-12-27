@@ -129,7 +129,11 @@ app.post("/api/auth/regenerate", (_req, res) => {
 app.use(createSystemRouter(io));
 
 app.use(llmRouter);
-app.use(createDataRouter());
+app.use(createDataRouter(() => {
+  dmxRouter.refreshDangerousChannels();
+  // Chaque navigateur relit les fiches : tous affichent le même patch.
+  io.emit("patch_changed");
+}));
 
 
 app.use(createFixtureScanRouter());

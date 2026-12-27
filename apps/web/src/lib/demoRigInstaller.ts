@@ -5,6 +5,7 @@
 
 import useStore from "../store/useStore";
 import { API_BASE } from "./config";
+import { createFixture } from "./patchFixtures";
 import { buildDemoPads, buildDemoRig, demoRigLastAddress, isDemoFixtureName } from "./demoRig";
 
 export interface DemoRigResult {
@@ -37,40 +38,21 @@ export async function installDemoRig(): Promise<DemoRigResult> {
 
   let created = 0;
   for (const spec of rig) {
-    const response = await fetch(`${API_BASE}/api/fixtures`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        name: spec.name,
+    await createFixture(
+      {
         manufacturer: "Glow Logic",
         channels: spec.channels,
         notes: "Rig de démonstration (simulateur 3D)",
-        startAddress: spec.startAddress,
         modes: [{ name: spec.modeName, channels: spec.channels.map((channel) => channel.type) }],
         gridPosition: spec.gridPosition,
         category: spec.category,
-      }),
-    });
-    if (!response.ok) throw new Error("demo_rig_fixture_create_failed");
-    const saved = await response.json();
-    const fixtureId = Number(saved.id);
-
-    useStore.getState().addNode({
-      id: `fixture-${fixtureId}`,
-      type: "fixtureNode",
-      position: { x: 120 + (created % 8) * 120, y: 120 + Math.floor(created / 8) * 110 },
-      data: {
-        label: spec.name,
-        fixtureName: spec.name,
-        fixtureId,
-        totalChannels: spec.channels.length,
-        startAddress: spec.startAddress,
-        universe: spec.universe,
-        channels: spec.channels,
-        modes: [{ name: spec.modeName, channels: spec.channels.map((channel) => channel.type) }],
-        gridPosition: spec.gridPosition,
       },
-    });
+      { name: spec.name, universe: spec.universe, startAddress: spec.startAddress },
+      {
+        position: { x: 120 + (created % 8) * 120, y: 120 + Math.floor(created / 8) * 110 },
+        data: { gridPosition: spec.gridPosition },
+      },
+    );
     created++;
   }
 

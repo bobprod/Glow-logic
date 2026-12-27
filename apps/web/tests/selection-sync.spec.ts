@@ -145,10 +145,13 @@ test.describe("Sélection partagée Patch / Programmer / plan", () => {
         writes.push({ method: request.method(), path: url.pathname, body: request.postDataJSON() });
       }
     });
-    // Le Patch donne à PAR B un autre numéro que la fiche en base (11).
+    // Le Patch change le numéro de PAR B : cette écriture part seule, le déplacement ne doit pas la refaire.
     await openDesign(page, "Patch");
     await selectInPatch(page, "PAR B");
     await page.getByRole("spinbutton", { name: /^Numéro/ }).fill("40");
+    await expect.poll(() => writes.length).toBe(1);
+    expect(writes[0]).toMatchObject({ method: "PUT", path: "/api/fixtures/2/patch", body: { startAddress: 40 } });
+    writes.length = 0;
     await goToStep(page, "Programmer");
     await page.getByRole("button", { name: "Edit", exact: true }).click();
     const handle = plan(page).getByRole("button", { name: "FX" }).nth(1);

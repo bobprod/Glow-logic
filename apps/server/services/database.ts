@@ -40,6 +40,8 @@ db.exec(`
     grid_position TEXT,
     modes TEXT,
     category TEXT,
+    universe INTEGER,
+    patched INTEGER NOT NULL DEFAULT 1,
     created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
     updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
   );
@@ -97,6 +99,9 @@ for (const sql of [
   `ALTER TABLE fixtures ADD COLUMN grid_position TEXT`,
   `ALTER TABLE fixtures ADD COLUMN modes TEXT`,
   `ALTER TABLE fixtures ADD COLUMN category TEXT`,
+  // Sans valeur par défaut : NULL = fiche d'avant cette colonne, dont le vrai patch n'est encore que dans le navigateur.
+  `ALTER TABLE fixtures ADD COLUMN universe INTEGER`,
+  `ALTER TABLE fixtures ADD COLUMN patched INTEGER NOT NULL DEFAULT 1`,
   `ALTER TABLE fixture_groups ADD COLUMN slot TEXT`,
 ]) {
   try { db.exec(sql); } catch { /* colonne deja presente */ }
@@ -339,6 +344,11 @@ export interface FixtureRecord {
   total_channels: number;
   notes: string | null;
   start_address: number;
+  universe: number;
+  /** Faux tant que le patch de cette fiche n'a jamais été enregistré ici (ancienne base). */
+  patchSaved: boolean;
+  /** Faux : retiré du patch, la fiche reste dans la bibliothèque. */
+  patched: boolean;
   gridPosition: { x: number; y: number; z: number } | null;
   modes: FixtureMode[] | null;
   category: string | null;
@@ -353,9 +363,21 @@ export interface FixtureListing {
   channels: DmxChannelRecord[];
   total_channels: number;
   start_address: number;
+  universe: number;
+  /** Faux tant que le patch de cette fiche n'a jamais été enregistré ici (ancienne base). */
+  patchSaved: boolean;
+  /** Faux : retiré du patch, la fiche reste dans la bibliothèque. */
+  patched: boolean;
   gridPosition: { x: number; y: number; z: number } | null;
   category: string | null;
   updated_at: string;
+}
+
+/** Colonnes universe et patched de la base vers les champs de l'API. */
+function applyPatchColumns(row: any) {
+  row.patchSaved = row.universe != null;
+  row.universe = row.universe ?? 1;
+  row.patched = row.patched !== 0;
 }
 
 function parseGridPosition(raw: unknown): { x: number; y: number; z: number } | null {
@@ -386,23 +408,25 @@ export const saveFixture = (
   modes?: any[],
   gridPosition?: { x: number; y: number; z?: number } | null,
   category?: string | null,
+  universe?: number,
+  patched?: boolean,
 ): number => {
   const jsonChannels = JSON.stringify(channels);
   const jsonModes    = modes ? JSON.stringify(modes) : null;
   const jsonGrid     = gridPosition ? JSON.stringify(gridPosition) : null;
   const total        = channels.length;
-  const addr         = startAddress ?? 1;
   const cat          = category ?? null;
+  const onPatch      = patched === undefined ? null : Number(patched);
 
   if (id) {
     db.prepare(
-      "UPDATE fixtures SET name=?, manufacturer=?, channels=?, total_channels=?, notes=?, start_address=?, modes=?, grid_position=COALESCE(?, grid_position), category=COALESCE(?, category), updated_at=CURRENT_TIMESTAMP WHERE id=?",
-    ).run(name, manufacturer ?? null, jsonChannels, total, notes ?? null, addr, jsonModes, jsonGrid, cat, id);
+      "UPDATE fixtures SET name=?, manufacturer=?, channels=?, total_channels=?, notes=?, start_address=COALESCE(?, start_address), modes=?, grid_position=COALESCE(?, grid_position), category=COALESCE(?, category), universe=COALESCE(?, universe), patched=COALESCE(?, patched), updated_at=CURRENT_TIMESTAMP WHERE id=?",
+    ).run(name, manufacturer ?? null, jsonChannels, total, notes ?? null, startAddress ?? null, jsonModes, jsonGrid, cat, universe ?? null, onPatch, id);
     return id;
   }
   const result = db.prepare(
-    "INSERT INTO fixtures (name, manufacturer, channels, total_channels, notes, start_address, modes, grid_position, category) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
-  ).run(name, manufacturer ?? null, jsonChannels, total, notes ?? null, addr, jsonModes, jsonGrid, cat);
+    "INSERT INTO fixtures (name, manufacturer, channels, total_channels, notes, start_address, modes, grid_position, category, universe, patched) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+  ).run(name, manufacturer ?? null, jsonChannels, total, notes ?? null, startAddress ?? 1, jsonModes, jsonGrid, cat, universe ?? null, onPatch ?? 1);
   return Number(result.lastInsertRowid);
 };
 
@@ -411,9 +435,28 @@ export const saveFixturePosition = (id: number, gridPosition: { x: number; y: nu
   db.prepare("UPDATE fixtures SET grid_position=?, updated_at=CURRENT_TIMESTAMP WHERE id=?")
     .run(JSON.stringify(gridPosition), id).changes > 0;
 
+export interface FixturePatch {
+  name?: string;
+  universe?: number;
+  startAddress?: number;
+  patched?: boolean;
+}
+
+/** Enregistre le patch (nom, univers, numéro, présence) sans toucher au reste de la fiche. Renvoie faux si elle n'existe pas. */
+export const saveFixturePatch = (id: number, patch: FixturePatch): boolean =>
+  db.prepare(
+    "UPDATE fixtures SET name=COALESCE(?, name), universe=COALESCE(?, universe, 1), start_address=COALESCE(?, start_address), patched=COALESCE(?, patched) WHERE id=?",
+  ).run(
+    patch.name ?? null,
+    patch.universe ?? null,
+    patch.startAddress ?? null,
+    patch.patched === undefined ? null : Number(patch.patched),
+    id,
+  ).changes > 0;
+
 export const getFixtures = (): FixtureListing[] => {
   const rows = db.prepare(
-    "SELECT id, name, manufacturer, channels, total_channels, start_address, grid_position, category, updated_at FROM fixtures ORDER BY updated_at DESC",
+    "SELECT id, name, manufacturer, channels, total_channels, start_address, universe, patched, grid_position, category, updated_at FROM fixtures ORDER BY updated_at DESC",
   ).all() as any[];
   return rows.map(r => {
     try {
@@ -423,6 +466,7 @@ export const getFixtures = (): FixtureListing[] => {
     }
     r.gridPosition = parseGridPosition(r.grid_position);
     delete r.grid_position;
+    applyPatchColumns(r);
     return r;
   }) as FixtureListing[];
 };
@@ -434,6 +478,7 @@ export const getFixtureById = (id: number): FixtureRecord | null => {
   row.modes    = row.modes ? JSON.parse(row.modes) : null;
   row.gridPosition = parseGridPosition(row.grid_position);
   delete row.grid_position;
+  applyPatchColumns(row);
   return row as FixtureRecord;
 };
 

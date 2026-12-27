@@ -53,6 +53,7 @@ import DmxMonitor from "./smart/DmxMonitor";
 import { readOfflineProjectBackup } from "../lib/offlineProjectBackup";
 import { normalizeProjectState } from "../lib/projectMigration";
 import { effectiveGroupLevel } from "../lib/effectLayers";
+import { LevelOutput, type Level } from "../lib/levelOutput";
 import { DEFAULT_WIDGETS } from "../store/slices/smartModeSlice";
 import { clearHistory } from "../store/history";
 import { dmxToPercent } from "../lib/dmxLevel";
@@ -150,6 +151,10 @@ function isSmartWidgetType(value: string): value is SmartWidgetType {
 const CRASH_SNAPSHOT_KEY = "glow-logic-crash-snapshot";
 const MAX_RECOVERY_AGE_MS = 48 * 60 * 60 * 1000;
 
+function emitZoneIntensity({ zone, value }: Level) {
+  socket.emit("smart:zone_intensity", { zoneId: LIVE_GROUP_ZONE_IDS[zone] || undefined, groupName: zone, value });
+}
+
 function resolveBackendGroupName(groupName: string) {
   return LIVE_GROUP_ALIASES[groupName] || groupName;
 }
@@ -185,7 +190,6 @@ function readCrashSnapshotMeta() {
 export default function SmartDashboard() {
   // Persistance via Zustand
   const {
-    smartActiveScene: activeScene,
     smartZoneValues: zoneValues,
     setSmartZoneValue,
     smartZoneMappings,
@@ -246,7 +250,7 @@ export default function SmartDashboard() {
     midiLearnMode,
     setMidiLearnMode,
     midiMappings,
-  } = useStore(useShallow((s) => ({ smartActiveScene: s.smartActiveScene, smartZoneValues: s.smartZoneValues, setSmartZoneValue: s.setSmartZoneValue, smartZoneMappings: s.smartZoneMappings, setSmartZoneMapping: s.setSmartZoneMapping, smartPads: s.smartPads, bpm: s.bpm, addToast: s.addToast, createShowSnapshot: s.createShowSnapshot, refreshShowSnapshots: s.refreshShowSnapshots, restoreShowSnapshot: s.restoreShowSnapshot, showSnapshots: s.showSnapshots, saveProject: s.saveProject, currentProjectName: s.currentProjectName, fixtures: s.fixtures, fetchFixtures: s.fetchFixtures, smartEditMode: s.smartEditMode, setSmartEditMode: s.setSmartEditMode, smartWidgets: s.smartWidgets, updateSmartWidget: s.updateSmartWidget, setSmartWidgets: s.setSmartWidgets, showLock: s.showLock, setShowLock: s.setShowLock, openTool: s.openTool, setOpenTool: s.setOpenTool, masterDimmer: s.masterDimmer, vjShaderMode: s.vjShaderMode, setVjShaderMode: s.setVjShaderMode, vjShaderIntensity: s.vjShaderIntensity, setVjShaderIntensity: s.setVjShaderIntensity, projectionActive: s.projectionActive, setProjectionActive: s.setProjectionActive, resolumeHost: s.resolumeHost, setResolumeHost: s.setResolumeHost, resolumePort: s.resolumePort, setResolumePort: s.setResolumePort, resolumeLayer: s.resolumeLayer, setResolumeLayer: s.setResolumeLayer, resolumeClip: s.resolumeClip, setResolumeClip: s.setResolumeClip, resolumeOpacity: s.resolumeOpacity, setResolumeOpacity: s.setResolumeOpacity, groupLevels: s.groupLevels, groupMaxIntensity: s.groupMaxIntensity, dmxGroups: s.dmxGroups, masterVolume: s.masterVolume, setMasterVolume: s.setMasterVolume, playlist: s.playlist, currentTrackIndex: s.currentTrackIndex, isPlaying: s.isPlaying, setIsPlaying: s.setIsPlaying, setCurrentTrackIndex: s.setCurrentTrackIndex, isSidebarVisible: s.isSidebarVisible, proView: s.proView, midiLearnMode: s.midiLearnMode, setMidiLearnMode: s.setMidiLearnMode, midiMappings: s.midiMappings })));
+  } = useStore(useShallow((s) => ({ smartZoneValues: s.smartZoneValues, setSmartZoneValue: s.setSmartZoneValue, smartZoneMappings: s.smartZoneMappings, setSmartZoneMapping: s.setSmartZoneMapping, smartPads: s.smartPads, bpm: s.bpm, addToast: s.addToast, createShowSnapshot: s.createShowSnapshot, refreshShowSnapshots: s.refreshShowSnapshots, restoreShowSnapshot: s.restoreShowSnapshot, showSnapshots: s.showSnapshots, saveProject: s.saveProject, currentProjectName: s.currentProjectName, fixtures: s.fixtures, fetchFixtures: s.fetchFixtures, smartEditMode: s.smartEditMode, setSmartEditMode: s.setSmartEditMode, smartWidgets: s.smartWidgets, updateSmartWidget: s.updateSmartWidget, setSmartWidgets: s.setSmartWidgets, showLock: s.showLock, setShowLock: s.setShowLock, openTool: s.openTool, setOpenTool: s.setOpenTool, masterDimmer: s.masterDimmer, vjShaderMode: s.vjShaderMode, setVjShaderMode: s.setVjShaderMode, vjShaderIntensity: s.vjShaderIntensity, setVjShaderIntensity: s.setVjShaderIntensity, projectionActive: s.projectionActive, setProjectionActive: s.setProjectionActive, resolumeHost: s.resolumeHost, setResolumeHost: s.setResolumeHost, resolumePort: s.resolumePort, setResolumePort: s.setResolumePort, resolumeLayer: s.resolumeLayer, setResolumeLayer: s.setResolumeLayer, resolumeClip: s.resolumeClip, setResolumeClip: s.setResolumeClip, resolumeOpacity: s.resolumeOpacity, setResolumeOpacity: s.setResolumeOpacity, groupLevels: s.groupLevels, groupMaxIntensity: s.groupMaxIntensity, dmxGroups: s.dmxGroups, masterVolume: s.masterVolume, setMasterVolume: s.setMasterVolume, playlist: s.playlist, currentTrackIndex: s.currentTrackIndex, isPlaying: s.isPlaying, setIsPlaying: s.setIsPlaying, setCurrentTrackIndex: s.setCurrentTrackIndex, isSidebarVisible: s.isSidebarVisible, proView: s.proView, midiLearnMode: s.midiLearnMode, setMidiLearnMode: s.setMidiLearnMode, midiMappings: s.midiMappings })));
   const offlineReadiness = useOfflineReadiness();
   useSmartHotkeys();
 
@@ -479,24 +483,16 @@ export default function SmartDashboard() {
     }
   }, [openTool, refreshPreflightData, refreshShowSnapshots]);
 
-  const emitLiveGroupIntensity = useCallback((backendGroup: string, level: number) => {
-    const zoneId = LIVE_GROUP_ZONE_IDS[backendGroup] || undefined;
-    socket.emit("smart:zone_intensity", {
-      zoneId,
-      groupName: backendGroup,
-      value: Math.round(((level / 100) * 255) * (masterDimmer / 255)),
-    });
-  }, [masterDimmer]);
-
+  // Un niveau de groupe ne part au serveur que s'il change après l'ouverture : ouvrir l'écran n'allume rien.
+  const groupLevelOutput = useRef(new LevelOutput());
   useEffect(() => {
-    dmxGroups.forEach((group) => {
-      if (group.backendZone) {
-        // Plafond par groupe (IA lumière + curseurs) : la sortie ne dépasse jamais le plafond.
-        const level = effectiveGroupLevel(groupLevels[group.id] ?? 80, groupMaxIntensity[group.id]);
-        emitLiveGroupIntensity(group.backendZone, level);
-      }
+    // Plafond par groupe (IA lumière + curseurs) : la sortie ne dépasse jamais le plafond.
+    const levels = dmxGroups.filter((group) => group.backendZone).map((group) => {
+      const level = effectiveGroupLevel(groupLevels[group.id] ?? 80, groupMaxIntensity[group.id]);
+      return { key: group.id, zone: group.backendZone as string, value: Math.round(((level / 100) * 255) * (masterDimmer / 255)) };
     });
-  }, [dmxGroups, emitLiveGroupIntensity, groupLevels, groupMaxIntensity]);
+    groupLevelOutput.current.changed(levels).forEach(emitZoneIntensity);
+  }, [dmxGroups, groupLevels, groupMaxIntensity, masterDimmer]);
 
   const runDiagnostics = useCallback(async () => {
     setIsDiagnosing(true);
@@ -560,76 +556,12 @@ export default function SmartDashboard() {
     };
   }, []);
 
-  // Synchronise l'état physique du DMX avec l'état local persisté au démarrage/reconnexion
-  const hasSyncedRef = useRef(false);
+  // Le serveur a redémarré ou la liaison est revenue : on renvoie seulement les niveaux réglés depuis l'ouverture.
+  // Les canaux commandés par ce navigateur sont renvoyés par dmxEngine. À la première connexion, rien ne part.
   useEffect(() => {
-    if (!socketConnected) {
-      hasSyncedRef.current = false;
-      return;
-    }
-    if (hasSyncedRef.current || fixtures.length === 0) return;
-
-    hasSyncedRef.current = true;
-    console.log("[SmartDashboard] Synchro de l'état DMX au démarrage/reconnexion...");
-
-    // 1. Renvoyer les intensités des zones
-    Object.entries(zoneValues).forEach(([zoneKey, rawValue]) => {
-      const value255 = Math.round(((rawValue / 100) * 255) * (masterDimmer / 255));
-      const map = ZONE_MAP[zoneKey];
-      if (map) {
-        socket.emit("smart:zone_intensity", {
-          zoneId: map.widgetId,
-          groupName: resolveBackendGroupName(zoneKey),
-          value: value255,
-        });
-      }
-
-      const mapping = smartZoneMappings[zoneKey];
-      let assignedFixtures = mapping?.fixtures || [];
-      if (zoneKey === "Master" && assignedFixtures.length === 0) {
-        assignedFixtures = fixtures.map((f) => f.id);
-      }
-
-      assignedFixtures.forEach((fixtureId) => {
-        const f = fixtures.find((fixture) => fixture.id === fixtureId);
-        if (!f) return;
-        const startAddr = f.start_address || f.startAddress || 1;
-        const universe = f.universe || 1;
-        const dimmers = (f.channels || []).filter(
-          (ch: any) => ch.type === "dimmer" || ch.type === "intensity"
-        );
-        if (dimmers.length > 0) {
-          dimmers.forEach((ch: any) => {
-            dmxEngine.setChannel(universe, startAddr + ch.channel - 1, value255);
-          });
-        } else {
-          const colors = (f.channels || []).filter(
-            (ch: any) => ["red", "green", "blue", "white", "amber", "uv"].includes(ch.type)
-          );
-          colors.forEach((ch: any) => {
-            dmxEngine.setChannel(universe, startAddr + ch.channel - 1, value255);
-          });
-        }
-      });
-    });
-
-    // 2. Renvoyer la scène active
-    if (activeScene !== null) {
-      const activePad = pads.find((p) => p.qlcWidget === activeScene);
-      if (activePad) {
-        socket.emit("smart:trigger_scene", {
-          pageId: activePad.qlcPage,
-          widgetId: activePad.qlcWidget,
-          active: true,
-        });
-        if (activePad.dmxValues) {
-          Object.entries(activePad.dmxValues).forEach(([chStr, val]) => {
-            dmxEngine.setChannel(1, Number(chStr), Math.round(Number(val) * (masterDimmer / 255)));
-          });
-        }
-      }
-    }
-  }, [socketConnected, fixtures, zoneValues, smartZoneMappings, activeScene, pads, masterDimmer]);
+    if (!socketConnected) return;
+    groupLevelOutput.current.sent().forEach(emitZoneIntensity);
+  }, [socketConnected]);
 
   // Dynamic DMX dispatching based on configured Zone Mappings
   const handleZoneChange = useCallback(

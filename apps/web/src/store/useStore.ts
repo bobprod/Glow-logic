@@ -10,6 +10,8 @@ import {
   SmartWidgetType,
   VjShaderMode,
   migratePadMidiMappings,
+  onPatchProblem,
+  patchSync,
   normalizeSmartPads,
   normalizeSmartWidgets,
 } from "./slices/smartModeSlice";
@@ -21,6 +23,7 @@ import { createShowPlayerSlice, migrateGroupState, ShowPlayerSlice } from "./sli
 import { createOscillatorSlice, OscillatorSlice } from "./slices/oscillatorSlice";
 import { createEffectLayerSlice, EffectLayerSlice } from "./slices/effectLayerSlice";
 import { createPixelMapSlice, PixelMapSlice } from "./slices/pixelMapSlice";
+import { socket } from "../lib/socket";
 
 type StoreState = UISlice &
   MidiSlice &
@@ -208,6 +211,25 @@ const useStore = create<StoreState>()(
     },
   ),
 );
+
+if (typeof window !== "undefined") {
+  useStore.subscribe((state, previous) => {
+    if (state.nodes !== previous.nodes) patchSync.nodesChanged(state.nodes);
+  });
+  // Un autre navigateur a changé le patch, ou la connexion revient : on relit les fiches.
+  socket.on("patch_changed", () => useStore.getState().refreshPatch());
+  socket.on("connect", () => useStore.getState().refreshPatch());
+  onPatchProblem((result) => {
+    useStore.getState().addToast({
+      type: "warning",
+      message: "Patch non enregistré",
+      detail: result === "offline"
+        ? "Le serveur ne répond pas. Le réglage repartira au retour de la connexion."
+        : "Le serveur a refusé ce réglage : l'ancienne valeur revient.",
+    });
+    if (result === "refused") useStore.getState().refreshPatch();
+  });
+}
 
 export default useStore;
 export type { SmartPad, SmartWidget, SmartWidgetType, VjShaderMode, MidiMapping };

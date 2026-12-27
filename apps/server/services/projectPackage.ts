@@ -417,6 +417,10 @@ export function importProjectPackage(buffer: Buffer, options: { name?: string; m
         undefined,
         Number(fixture.start_address || fixture.startAddress || 1),
         importArray<FixtureMode>(fixture.modes),
+        undefined,
+        undefined,
+        Number(fixture.universe) || undefined,
+        fixture.patched !== false,
       );
       imported.fixtures += 1;
     }
