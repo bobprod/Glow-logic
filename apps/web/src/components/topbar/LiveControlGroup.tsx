@@ -86,7 +86,7 @@ export default function LiveControlGroup() {
         onClick={handleBlackout}
         aria-pressed={smartBlackout}
         title={smartBlackout ? "Blackout actif : toutes les sorties sont coupées. Cliquer pour rétablir." : "Couper toutes les sorties (blackout)"}
-        className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl text-[11px] font-black tracking-wider transition-all border shrink-0 ${
+        className={`flex items-center gap-1.5 min-h-9 px-2.5 rounded-xl text-[11px] font-black tracking-wider transition-all border shrink-0 ${
           smartBlackout
             ? "bg-red-600 border-red-400 text-white shadow-[0_0_20px_rgba(239,68,68,0.6)]"
             : "bg-red-600/15 border-red-500/50 text-red-300 hover:bg-red-600/25"

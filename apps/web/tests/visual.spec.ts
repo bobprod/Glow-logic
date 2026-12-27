@@ -70,4 +70,53 @@ test.describe('Glow Logic visual smoke', () => {
     await expect(page.locator('.fixture-profile-import-entry')).toBeVisible();
     await expect(page.locator('.fixture-profile-scan-entry')).toBeVisible();
   });
+
+  test('Programmer : commandes assez grandes, rangées vides repliées, look repris dans le Séquenceur', async ({ page }) => {
+    const channels = ['dimmer', 'red', 'green', 'blue'].map((type, index) => ({
+      channel: index + 1, name: type, type, minVal: 0, maxVal: 255, defaultVal: 0,
+    }));
+    // Enregistré après le bouchon du beforeEach, celui-ci est prioritaire.
+    await stubBackend(page, {
+      fixtures: [1, 2].map((id) => ({
+        id, name: `PAR LED ${id}`, manufacturer: 'Glow Test', total_channels: 4, start_address: 1 + (id - 1) * 4, channels,
+      })),
+    });
+    await openSmart(page);
+    await page.getByRole('button', { name: 'DESIGN', exact: true }).click();
+    await page.locator('nav').getByRole('button', { name: /Programmer/ }).click();
+
+    // Les emplacements vides ne sont plus des boutons désactivés ; la prochaine case libre reste repérée.
+    await expect(page.getByTestId('apc-next-free')).toHaveCount(1);
+    await expect(page.getByTitle('Emplacement libre')).toHaveCount(0);
+
+    // Onglets de catégorie : état actif exposé, et flèches du clavier.
+    const tabs = page.getByRole('tablist', { name: 'Catégories de looks' });
+    await expect(tabs.getByRole('tab', { name: 'Pour vous' })).toHaveAttribute('aria-selected', 'true');
+    await tabs.getByRole('tab', { name: 'Pour vous' }).press('ArrowRight');
+    await expect(tabs.getByRole('tab', { name: 'Ambiances' })).toHaveAttribute('aria-selected', 'true');
+    await expect(tabs.getByRole('tab', { name: 'Ambiances' })).toBeFocused();
+    await expect(page.getByRole('tabpanel', { name: 'Ambiances' })).toBeVisible();
+
+    // Un look ajouté prend un pad de 36 px ou plus.
+    await page.getByRole('button', { name: 'Ajouter le look Lagon aux pads' }).click();
+    const pad = page.getByRole('button', { name: 'Lagon', exact: true });
+    await expect(pad).toBeVisible();
+    for (const control of [
+      pad,
+      page.getByRole('button', { name: 'Rangée 1', exact: true }),
+      page.getByRole('button', { name: 'Rouge', exact: true }),
+      page.getByTitle(/Couper toutes les sorties/),
+    ]) {
+      const box = await control.boundingBox();
+      expect(Math.min(box?.width ?? 0, box?.height ?? 0)).toBeGreaterThanOrEqual(36);
+    }
+
+    // Le même look est dans la palette du Séquenceur et se pose sur la timeline.
+    await page.locator('nav').getByRole('button', { name: /Séquencer/ }).click();
+    const clips = page.locator('.timeline-clip');
+    const before = await clips.count();
+    await page.getByRole('button', { name: 'Ajouter le look Lagon à la timeline' }).click();
+    await expect(clips).toHaveCount(before + 1);
+    await expect(clips.filter({ hasText: /Lagon/i })).toHaveCount(1);
+  });
 });

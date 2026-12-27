@@ -163,8 +163,9 @@ export default function TempoGroup() {
         <button
           id="tap-btn"
           onClick={handleTap}
-          className="px-2.5 py-1.5 hover:bg-white/5 text-slate-400 hover:text-white transition-all border-r border-white/5"
+          className="flex h-9 w-9 items-center justify-center hover:bg-white/5 text-slate-400 hover:text-white transition-all border-r border-white/5"
           title="TAP BPM"
+          aria-label="Taper le tempo (TAP BPM)"
         >
           <Activity className="w-3.5 h-3.5" />
         </button>

@@ -327,7 +327,7 @@ export default function ControlsDrawer({ fixtures: fixturesProp, selectedIds: fo
         aria-pressed={lit}
         title={lit ? "Éteindre : intensité et couleurs à zéro" : "Allumer : retrouve les valeurs d'avant l'extinction"}
         aria-label={lit ? "Éteindre" : "Allumer"}
-        className={`flex h-7 w-7 touch-manipulation select-none items-center justify-center rounded-lg border transition-colors ${
+        className={`flex h-9 w-9 touch-manipulation select-none items-center justify-center rounded-lg border transition-colors ${
           lit
             ? "border-emerald-400/50 bg-emerald-500/15 text-emerald-200 hover:bg-emerald-500/25"
             : "border-white/15 bg-white/[0.03] text-slate-300 hover:bg-white/10"
@@ -344,7 +344,7 @@ export default function ControlsDrawer({ fixtures: fixturesProp, selectedIds: fo
       {/* Bande de commandes : toujours visible, sur deux lignes fixes.
           Ligne 1 : le projecteur (champs, sélection) et les onglets. Ligne 2 : Intensité, 0/50/100 et Allumer.
           Deux lignes stables laissent plus de hauteur aux réglages, au lieu d'un repli au hasard de la largeur. */}
-      <div className="relative flex shrink-0 flex-col gap-1.5 border-b border-white/5 px-3 py-1.5">
+      <div className="relative flex shrink-0 flex-col gap-1.5 border-b border-white/5 px-3 py-1">
       <div className="flex flex-wrap items-center gap-2">
         {headerSlot}
         {/* En mode imposé (écran Patch), le nom est déjà dans l'en-tête de la barre : pas de sélecteur en double. */}
@@ -354,14 +354,14 @@ export default function ControlsDrawer({ fixtures: fixturesProp, selectedIds: fo
             onClick={() => setPickerOpen((open) => !open)}
             disabled={forced}
             aria-expanded={pickerOpen}
-            className="flex max-w-[190px] items-center gap-1.5 rounded-lg border border-white/10 bg-black/30 px-2.5 py-1.5 text-xs font-bold text-slate-200 hover:bg-white/5"
+            className="flex min-h-9 max-w-[190px] items-center gap-1.5 rounded-lg border border-white/10 bg-black/30 px-2.5 text-xs font-bold text-slate-200 hover:bg-white/5"
             title="Choisir un projecteur (Ctrl ou Maj : en ajouter)"
           >
             <span className="truncate">{selectorLabel}</span>
             {!forced && <ChevronDown className="h-3.5 w-3.5 shrink-0" />}
           </button>
           {pickerOpen && (
-            <div className="absolute left-0 top-9 z-40 max-h-36 w-56 overflow-y-auto rounded-lg border border-white/10 bg-[#12141A] p-1 shadow-2xl">
+            <div className="absolute left-0 top-10 z-40 max-h-36 w-56 overflow-y-auto rounded-lg border border-white/10 bg-[#12141A] p-1 shadow-2xl">
               {fixtures.map((fixture) => {
                 const nodeId = fixture.nodeId || `fixture-${fixture.id}`;
                 const selected = ids.includes(nodeId);
@@ -396,7 +396,7 @@ export default function ControlsDrawer({ fixtures: fixturesProp, selectedIds: fo
               type="button"
               onClick={() => setFamilyId(null)}
               aria-pressed={!activeFamily}
-              className={`rounded-md border px-2 py-1 text-[11px] font-bold ${!activeFamily ? "border-cyan-400/40 bg-cyan-500/15 text-cyan-200" : "border-white/10 text-slate-400 hover:bg-white/5"}`}
+              className={`min-h-9 rounded-md border px-2 text-[11px] font-bold ${!activeFamily ? "border-cyan-400/40 bg-cyan-500/15 text-cyan-200" : "border-white/10 text-slate-400 hover:bg-white/5"}`}
             >
               Tous ({selection.length})
             </button>
@@ -406,7 +406,7 @@ export default function ControlsDrawer({ fixtures: fixturesProp, selectedIds: fo
                 type="button"
                 onClick={() => setFamilyId(group.id)}
                 aria-pressed={activeFamily === group.id}
-                className={`rounded-md border px-2 py-1 text-[11px] font-bold ${activeFamily === group.id ? "border-cyan-400/40 bg-cyan-500/15 text-cyan-200" : "border-white/10 text-slate-400 hover:bg-white/5"}`}
+                className={`min-h-9 rounded-md border px-2 text-[11px] font-bold ${activeFamily === group.id ? "border-cyan-400/40 bg-cyan-500/15 text-cyan-200" : "border-white/10 text-slate-400 hover:bg-white/5"}`}
               >
                 {plural(getCategory(group.id).label, group.count)}
               </button>
@@ -456,7 +456,7 @@ export default function ControlsDrawer({ fixtures: fixturesProp, selectedIds: fo
                 role="tab"
                 aria-selected={active === module}
                 onClick={() => setModuleId(module)}
-                className={`border-b-2 px-2 py-1 text-[11px] font-bold ${
+                className={`min-h-9 border-b-2 px-2 text-[11px] font-bold ${
                   active === module ? "border-cyan-400 text-white" : "border-transparent text-slate-500 hover:text-slate-300"
                 }`}
               >
@@ -481,7 +481,7 @@ export default function ControlsDrawer({ fixtures: fixturesProp, selectedIds: fo
                 max={100}
                 value={dimmerPercent}
                 onChange={(event) => send(["dimmer", "intensity"], fromPercent(Number(event.target.value), dimmerRange))}
-                className="min-w-0 flex-1 accent-cyan-400"
+                className="h-9 min-w-0 flex-1 accent-cyan-400"
                 aria-label="Intensité"
               />
               <span className="w-9 text-right font-mono text-cyan-300">{dimmerPercent}%</span>
@@ -492,7 +492,7 @@ export default function ControlsDrawer({ fixtures: fixturesProp, selectedIds: fo
                   key={percent}
                   type="button"
                   onClick={() => send(["dimmer", "intensity"], fromPercent(percent, dimmerRange))}
-                  className="rounded-md border border-white/10 bg-black/30 px-2 py-1 text-[11px] font-bold text-slate-300 hover:border-cyan-500/40"
+                  className="min-h-9 min-w-9 rounded-md border border-white/10 bg-black/30 px-2 text-[11px] font-bold text-slate-300 hover:border-cyan-500/40"
                 >
                   {percent}
                 </button>

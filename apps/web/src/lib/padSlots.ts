@@ -23,6 +23,18 @@ export function firstFreeSlot(pads: SlotPad[]): { page: number; slot: number } {
   return { page: 0, slot: 0 };
 }
 
+/**
+ * Nombre de rangées à afficher : jusqu'au dernier pad occupé, et toujours jusqu'à la prochaine case libre.
+ * Les rangées vides suivantes sont inutiles à l'écran ; l'ordre des pads (et celui de la manette) ne change pas.
+ */
+export function visibleRowCount(pads: SlotPad[], columns: number, slots = PAGE_COUNT * SLOTS_PER_PAGE): number {
+  const used = new Set(pads.map((pad) => pad.page * SLOTS_PER_PAGE + pad.slot));
+  let nextFree = 0;
+  while (used.has(nextFree)) nextFree += 1;
+  const last = Math.min(slots - 1, Math.max(nextFree, ...used));
+  return Math.floor(last / columns) + 1;
+}
+
 /** « Look 3 » si libre ; sinon le premier « Look N » qui n'existe pas encore (sans tenir compte de la casse). */
 export function uniqueName(base: string, pads: Array<{ name?: string }>): string {
   const taken = new Set(pads.map((pad) => (pad.name ?? "").trim().toLowerCase()));

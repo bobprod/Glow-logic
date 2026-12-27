@@ -55,7 +55,7 @@ function GroupsQuickList({
           key={group.id}
           type="button"
           onClick={() => onSelect(group.id)}
-          className="flex w-full items-center gap-2 rounded-lg border border-white/5 bg-black/30 px-2 py-1.5 text-left text-xs font-bold text-slate-300 hover:border-cyan-300/30 hover:text-white"
+          className="flex min-h-9 w-full items-center gap-2 rounded-lg border border-white/5 bg-black/30 px-2 text-left text-xs font-bold text-slate-300 hover:border-cyan-300/30 hover:text-white"
         >
           <span className="w-4 text-center font-mono text-[10px] text-slate-500">{group.slot ?? "·"}</span>
           <span className="h-2.5 w-2.5 shrink-0 rounded-full" style={{ backgroundColor: groupColors[group.id] || group.color }} />

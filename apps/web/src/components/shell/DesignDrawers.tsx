@@ -4,7 +4,7 @@
 // DesignDrawers.tsx — tiroirs repliables partagés par les fenêtres DESIGN.
 // Tailles et repli repris de la fenêtre Programmer (témoin) :
 //   • droite : 272 px (min 220, max 32 vw), ▶ pour replier, ◀ flottant quand fermé
-//   • bas    : clamp(150px, 28dvh, 210px), ▼ pour replier, ▲ flottant quand fermé
+//   • bas    : clamp(168px, 27vh, 240px), ▼ pour replier, ▲ flottant quand fermé
 // Chaque fenêtre fournit seulement son contenu (children) et son titre.
 // ─────────────────────────────────────────────────────────────────────────
 
@@ -20,11 +20,11 @@ type RightProps = {
 /** Tiroir droit ouvert : en-tête avec titre et bouton ▶, contenu scrollable. */
 export const DrawerRight = ({ title, onHide, children }: RightProps) => (
   <div className="w-full md:w-[212px] md:min-w-[200px] md:max-w-[27vw] border-t md:border-t-0 md:border-l border-white/5 bg-[#0c0e12] flex flex-col z-40 relative h-[40dvh] md:h-full min-h-0 overflow-hidden shadow-2xl">
-    <div className="flex items-center justify-between bg-[#07090e] border-b border-white/5 px-3 py-2 shrink-0">
+    <div className="flex items-center justify-between bg-[#07090e] border-b border-white/5 px-3 py-1 shrink-0">
       <h2 className="text-[10px] font-black uppercase tracking-widest text-slate-300">{title}</h2>
       <button
         onClick={onHide}
-        className="p-1.5 text-slate-600 hover:text-slate-300 transition-colors cursor-pointer"
+        className="flex h-9 w-9 items-center justify-center text-slate-500 hover:text-slate-300 transition-colors cursor-pointer"
         title="Masquer le panneau"
         type="button"
       >
@@ -58,7 +58,7 @@ export const DrawerBottom = ({ onHide, children }: BottomProps) => {
   const tall = useStore((s) => s.controlsDrawerTall);
   const height = tall
     ? 'h-[clamp(240px,38dvh,290px)] md:h-[clamp(240px,38vh,290px)]'
-    : 'h-[clamp(150px,28dvh,210px)] md:h-[clamp(168px,25vh,210px)]';
+    : 'h-[clamp(150px,28dvh,240px)] md:h-[clamp(168px,27vh,240px)]';
   return (
     <div className={`${height} border-t border-white/5 bg-[#0a0c10] flex flex-col relative shrink-0 z-30 shadow-[0_-5px_25px_rgba(0,0,0,0.5)]`}>
       <button
