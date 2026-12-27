@@ -17,6 +17,7 @@
     "test:field": "npm run test:field --workspace server",
     "test:visual": "npm run test:visual --workspace web",
     "test:show": "npm run test:show --workspace web",
+    "test:sortie": "npm run test:sortie --workspace server && npm run test:sortie --workspace web",
     "verify:ui": "npm run test:visual --workspace web && npm run test:show --workspace web",
     "verify:all": "npm run verify && npm run test:unit --workspace web && npm run test:api && npm run verify:ui",
     "package:check": "npm run verify && npm run test:api && npm run test:field && npm run build",

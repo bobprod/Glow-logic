@@ -41,7 +41,8 @@
     "test:all": "ts-node --transpile-only --compiler-options \"{\\\"module\\\":\\\"CommonJS\\\",\\\"moduleResolution\\\":\\\"node\\\"}\" tests/run-all.ts",
     "test:e2e": "playwright test",
     "test:visual": "playwright test tests/visual.spec.ts",
-    "test:show": "playwright test tests/show-from-scratch.spec.ts"
+    "test:show": "playwright test tests/show-from-scratch.spec.ts",
+    "test:sortie": "playwright test tests/sortie-artnet.spec.ts --workers=1"
   },
   "dependencies": {
     "@reactflow/node-resizer": "^2.2.14",

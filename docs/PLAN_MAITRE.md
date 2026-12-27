@@ -1,40 +1,43 @@
 # Plan maître — Glow Logic
 
 > **Fichier de référence unique.** Tout agent (Claude, Codex, humain) lit ce fichier avant de commencer, et le met à jour à la fin de chaque étape.
-> Dernière mise à jour : 2026-11-30. Source du plan : `Show Core, nettoyage, banque de looks, timeline et intégrations` (plan approuvé, copie hors dépôt dans `~/.claude/plans/`).
+> Dernière mise à jour : 2026-12-27. Source du plan : `Show Core, nettoyage, banque de looks, timeline et intégrations` (plan approuvé, copie hors dépôt dans `~/.claude/plans/`).
 
 ---
 
 ## 1. Règles de travail (obligatoires)
 
-1. **Base** : toute branche part de `main` à jour (`git fetch` puis `git checkout -b <nom> origin/main`).
+1. **Base** : toute branche part de `history/2026-11-clean`, la branche par défaut (`git fetch` puis `git checkout -b <nom> origin/history/2026-11-clean`). `main` est en retard : ne pas en partir.
 2. **Une branche par étape** : nommage `phaseN/<sujet-court>` (ex. `phase0/tests`, `phase1/command-bus`), ou `fix/...`, `docs/...`, `refactor/...` pour les travaux hors phase.
-3. **Une PR par étape.** Pas de commit direct sur `main`.
+3. **Une PR par étape.** Pas de commit direct sur `history/2026-11-clean` ni sur `main`.
 4. **Fusion** : seulement quand (a) la CI GitHub est verte, (b) le propriétaire a dit oui pour cette PR précise. Jamais de fusion automatique.
-5. **Vérification locale avant PR** : `npm run verify` (racine), `npm run test:unit` (web), `npm run test:all` (server), et les tests Playwright concernés.
+5. **Vérification locale avant PR** : `npm run verify` (racine), `npm run test:unit` (web), `npm run test:all` (server), et les tests Playwright concernés. Toute modification du patch, des looks, de la timeline ou de la sortie passe aussi `npm run test:sortie` (racine, port 3005 libre) : il mesure ce qui sort vraiment en Art-Net.
+   Une panne connue y porte le numéro de sa tâche ; quand elle est réparée, le test demande de retirer ce numéro.
 6. **Mise à jour du plan** : à la fin de chaque étape, la ligne de l'étape dans ce fichier passe de ⬜ à ✅ (dans la même PR).
 7. **Secrets** : aucune clé, jeton ou mot de passe dans le dépôt. Les fichiers `.env` restent ignorés. Une clé détectée par GitHub = arrêt et signalement, jamais de contournement.
 8. **Pas de suppression** de branches, de commits ou de fichiers de données sans accord explicite.
 
 ---
 
-## 2. État réel au 2026-11-30
+## 2. État réel au 2026-12-27
 
 | Phase | Contenu | Statut | Preuve |
 |---|---|---|---|
 | 0.1 | Chemin de base configurable (`GLOW_DB_PATH`) | ✅ | `apps/server/services/database.ts` |
-| 0.2 | Tests branchés (serveur `test:all`, web `run-all`) | ✅ | `test:unit` web lance les 25 fichiers (PR #12) |
+| 0.2 | Tests branchés (serveur `test:all`, web `run-all`) | ✅ | `test:unit` web lance tous les `*.test.ts` (PR #12) |
 | 0.3 | Corrections bloquantes (navigation, multi-univers, événements, erreurs) | ✅ | PR #2, #8 ; navigation `designStep`, `/glow/blackout`, `/glow/bpm`, toasts |
 | 0.3b | Touche `s` (garde zones éditables) | ✅ | PR #8 |
 | 0.4 | Suppressions et découpage de `index.ts` en routeurs | ✅ | PR #2, #4, #6 ; routes `routes/{system,data,hardware,llm,fixtureScan}.ts` |
-| 0.4b | Dette : `PatchPanel.tsx` (~2 800 lignes), `SmartDashboard.tsx` (~1 800), `MacroTimeline.tsx` (~2 100) | ⬜ | À découper en phase 5 |
-| 1 | Bus de commandes, registre de sorties | ⬜ | Rien dans le dépôt |
-| 2 | Horloge musicale, adaptateurs d'entrée | ⬜ | Rien ; `oscControl` écoute toujours le port 7800 |
-| 3 | Machine à modes, phrases, banque de looks | ⬜ | `LooksBoard.tsx` existe (ancien pad), pas de `modeMachine` |
-| 4 | Fondations UI (tokens, primitives, store, raccourcis, i18n) | 🟡 | `@theme` dans `globals.css` ; pas de primitives |
+| 0.4b | Dette : gros fichiers à découper | 🟡 | `PatchPanel.tsx` découpé (~650 lignes, le reste dans `components/patch/`) ; restent `SmartDashboard.tsx` (~1 800) et `MacroTimeline.tsx` (~2 200) |
+| 0.5 | Sortie Art-Net mesurée par des tests | ✅ | `test:sortie` : `apps/server/tests/sortieArtnet.test.ts` et `apps/web/tests/sortie-artnet.spec.ts` |
+| 0.6 | Patch enregistré sur le serveur (univers, adresse, retrait), seule source pour tous les navigateurs | ✅ | `PUT /api/fixtures/:id/patch`, `apps/web/src/lib/patchServer.ts` |
+| 1 | Bus de commandes, registre de sorties | 🟡 | `core/commandBus.ts` (OSC, contrôle live, actions de show) et `core/outputs/registry.ts` (branché dans `dmxRouter`), testés. L'écran a encore deux chemins d'envoi : `dmx_update` et `smart:*` |
+| 2 | Horloge musicale, adaptateurs d'entrée | 🟡 | `core/musicalClock.ts` et `core/inputs/` écrits et testés, pas encore branchés au serveur ; `oscControl` écoute toujours le port 7800 |
+| 3 | Machine à modes, phrases, banque de looks | 🟡 | `core/modeMachine.ts` écrit et testé, pas encore branché ; bibliothèque « Prêts à l'emploi » (`LookLibrary.tsx`) en place |
+| 4 | Fondations UI (tokens, primitives, store, raccourcis, i18n) | 🟡 | `@theme` dans `globals.css` ; primitives écrites et testées dans `components/ui/primitives/`, pas encore utilisées par les écrans |
 | 5 | Shell par mode, timeline par voies, ManualView, DJ Auto | ⬜ | `MacroTimeline` non réécrit |
 | 6 | Ableton Link (Carabiner) | ⬜ | Rien |
-| 7 | Intégrations vidéo (Resolume, vMix, OBS) | ⬜ | Rien |
+| 7 | Intégrations vidéo (Resolume, vMix, OBS) | 🟡 | Commandes Resolume (`services/resolume.ts`) ; rien pour vMix ni OBS |
 | 8 | Tablette et téléphones du public | ⬜ | Rien |
 | 9 | Synchro avancée (ANLZ, Pro DJ Link), show-core | ⬜ | Conditionné au test Wireshark XDJ-RX (non fait) |
 
@@ -89,10 +92,10 @@ Source : lecture du comportement observé (noms, constantes, structure des fonct
 ## 5. Séquence des prochaines étapes (ordre imposé)
 
 1. **Sécurité** : révoquer la clé GitHub (G2). Vérifier qu'aucune clé n'est dans les fichiers suivis.
-2. **Phase 0 — finir** : 0.2 (brancher toute la suite de tests web) ; décider des décisions D7.
-3. **Phase 1** : bus de commandes et registre de sorties. Ne commence qu'après accord sur ce plan.
-4. **Phase 2** : horloge musicale. Bloquée par D1 et D3 pour les adaptateurs rkbx.
-5. **Phase 3** : machine à modes et looks. Bloquée par D8 et D9.
+2. **Phase 0 — finir** : reste de 0.4b ; décision D7.
+3. **Phase 1 — finir** : un seul chemin d'envoi depuis l'écran.
+4. **Phase 2 — brancher** l'horloge musicale. Bloquée par D1 et D3 pour les adaptateurs rkbx.
+5. **Phase 3 — brancher** la machine à modes, et les looks. Bloquée par D8 et D9.
 6. **Phase 4** : fondations UI (peut démarrer en parallèle de la phase 1, sur une autre branche).
 7. **Phases 5 à 9** : dans l'ordre, chacune après la précédente.
 

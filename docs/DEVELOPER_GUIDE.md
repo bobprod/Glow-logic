@@ -233,6 +233,7 @@ Primary commands:
 npm run typecheck --workspaces
 npm run test:api
 npm run test:field
+npm run test:sortie   # sortie Art-Net mesurée, port 3005 libre
 npm run build
 ```
 
