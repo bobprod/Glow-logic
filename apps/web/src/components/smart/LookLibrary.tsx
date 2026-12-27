@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useMemo, useState } from "react";
+import React, { useMemo, useRef, useState } from "react";
 import { Lock, Plus, Zap } from "lucide-react";
 import { fixtureFamily } from "../../lib/controlProfiles";
 import { getCategory } from "../../lib/fixtureCategories";
@@ -60,6 +60,7 @@ export default function LookLibrary() {
   const addToast = useStore((s) => s.addToast);
 
   const [filter, setFilter] = useState<Filter>("pour-vous");
+  const tabRefs = useRef<Array<HTMLButtonElement | null>>([]);
   const [selectedId, setSelectedId] = useState<string | null>(null);
 
   // Portée : les projecteurs sélectionnés dans le plan, sinon tous (comme l'enregistrement d'un look).
@@ -93,6 +94,21 @@ export default function LookLibrary() {
     () => (current && current.compat.ok ? resolveRecipe(current.recipe, DEFAULT_PARAMS, scope) : null),
     [current, scope],
   );
+
+  // Flèches, Début et Fin entre les catégories, comme attendu d'une liste d'onglets.
+  const handleTabKey = (event: React.KeyboardEvent, index: number) => {
+    const last = FILTERS.length - 1;
+    const next =
+      event.key === "ArrowRight" ? (index === last ? 0 : index + 1)
+      : event.key === "ArrowLeft" ? (index === 0 ? last : index - 1)
+      : event.key === "Home" ? 0
+      : event.key === "End" ? last
+      : null;
+    if (next === null) return;
+    event.preventDefault();
+    setFilter(FILTERS[next].id);
+    tabRefs.current[next]?.focus();
+  };
 
   const handleAdd = (recipe: LookRecipe) => {
     if (smartPads.length >= 4 * SLOTS_PER_PAGE) {
@@ -169,14 +185,19 @@ export default function LookLibrary() {
           )}
         </div>
         <div className="flex flex-wrap gap-1" role="tablist" aria-label="Catégories de looks">
-          {FILTERS.map((item) => (
+          {FILTERS.map((item, index) => (
             <button
               key={item.id}
               type="button"
               role="tab"
+              ref={(node) => { tabRefs.current[index] = node; }}
+              id={`look-tab-${item.id}`}
+              aria-controls="look-tabpanel"
+              tabIndex={filter === item.id ? 0 : -1}
+              onKeyDown={(event) => handleTabKey(event, index)}
               aria-selected={filter === item.id}
               onClick={() => setFilter(item.id)}
-              className={`rounded-full border px-2 py-0.5 text-[11px] font-bold transition-colors ${
+              className={`min-h-9 rounded-full border px-2.5 text-[11px] font-bold transition-colors ${
                 filter === item.id
                   ? "border-cyan-400/50 bg-cyan-500/20 text-cyan-100"
                   : "border-white/10 text-slate-400 hover:text-white"
@@ -188,7 +209,7 @@ export default function LookLibrary() {
         </div>
       </div>
 
-      <div className="min-h-0 flex-1 overflow-y-auto p-2 custom-scrollbar">
+      <div id="look-tabpanel" role="tabpanel" aria-labelledby={`look-tab-${filter}`} className="min-h-0 flex-1 overflow-y-auto p-2 custom-scrollbar">
         {visible.length === 0 ? (
           <p className="p-3 text-center text-[11px] font-semibold text-slate-400">
             Aucun look compatible avec votre parc ici. Essayez une autre catégorie.
@@ -237,7 +258,7 @@ export default function LookLibrary() {
                       onClick={() => handleAdd(recipe)}
                       aria-label={`Ajouter le look ${recipe.name} aux pads`}
                       title="Ajouter aux pads"
-                      className="absolute right-1 top-1 flex h-7 w-7 items-center justify-center rounded-md border border-white/20 bg-black/70 text-white outline-none transition-colors hover:border-cyan-400/60 hover:text-cyan-200 focus-visible:ring-2 focus-visible:ring-cyan-400/60"
+                      className="absolute right-1 top-1 flex h-9 w-9 items-center justify-center rounded-md border border-white/20 bg-black/70 text-white outline-none transition-colors hover:border-cyan-400/60 hover:text-cyan-200 focus-visible:ring-2 focus-visible:ring-cyan-400/60"
                     >
                       <Plus className="h-4 w-4" />
                     </button>
@@ -267,7 +288,7 @@ export default function LookLibrary() {
             <button
               type="button"
               onClick={() => handleAdd(current.recipe)}
-              className="flex w-full items-center justify-center gap-1 rounded-lg border border-cyan-400/40 bg-cyan-500/15 px-2 py-1.5 text-[11px] font-black uppercase tracking-tight text-cyan-100 transition-colors hover:bg-cyan-500/25"
+              className="flex w-full items-center justify-center min-h-9 gap-1 rounded-lg border border-cyan-400/40 bg-cyan-500/15 px-2 text-[11px] font-black uppercase tracking-tight text-cyan-100 transition-colors hover:bg-cyan-500/25"
             >
               <Plus className="h-3.5 w-3.5" />
               Ajouter aux pads

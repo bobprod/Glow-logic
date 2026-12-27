@@ -271,7 +271,7 @@ export default function LooksBoard({ onCreateWithAi }: LooksBoardProps) {
             onClick={handleSave}
             disabled={!hasFixtures}
             title={hasFixtures ? "Garde la lumière actuelle sous ce nom" : "Ajoutez d'abord des appareils (étape Patch)"}
-            className={`flex shrink-0 items-center gap-1 rounded-lg border px-2 py-2 text-[11px] font-black uppercase tracking-tight transition-colors disabled:cursor-not-allowed disabled:opacity-40 ${
+            className={`flex shrink-0 items-center min-h-9 gap-1 rounded-lg border px-2 text-[11px] font-black uppercase tracking-tight transition-colors disabled:cursor-not-allowed disabled:opacity-40 ${
               recorder.recording
                 ? "border-red-400/60 bg-red-500/30 text-white"
                 : "border-cyan-400/40 bg-cyan-500/15 text-cyan-100 hover:bg-cyan-500/25"
@@ -296,7 +296,7 @@ export default function LooksBoard({ onCreateWithAi }: LooksBoardProps) {
             <button
               type="button"
               onClick={onCreateWithAi}
-              className="flex shrink-0 items-center gap-1 rounded-md px-2 py-1 text-[11px] font-bold text-violet-300 transition-colors hover:bg-violet-500/10"
+              className="flex shrink-0 items-center min-h-9 gap-1 rounded-md px-2 text-[11px] font-bold text-violet-300 transition-colors hover:bg-violet-500/10"
               title="Décrivez l'ambiance, l'IA propose un look"
             >
               <Wand2 className="h-3 w-3" />
@@ -315,7 +315,7 @@ export default function LooksBoard({ onCreateWithAi }: LooksBoardProps) {
             <button
               type="button"
               onClick={handleUndoDelete}
-              className="flex shrink-0 items-center gap-1 rounded px-1.5 py-0.5 font-black uppercase tracking-wider text-cyan-300 hover:bg-cyan-500/10"
+              className="flex shrink-0 items-center min-h-9 gap-1 rounded px-1.5 font-black uppercase tracking-wider text-cyan-300 hover:bg-cyan-500/10"
             >
               <Undo2 className="h-3 w-3" />
               Annuler

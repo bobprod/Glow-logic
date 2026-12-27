@@ -131,8 +131,8 @@ export function moduleOfTab(tab: ShellTab, modules: ControlModuleId[]): ControlM
 export function tabsOfModules(modules: ControlModuleId[], family?: FixtureCategoryId): ShellTab[] {
   const mover = modules.includes("movement");
   const found = new Set<ShellTab>();
-  for (const module of modules) {
-    let tab = TAB_OF_MODULE[module];
+  for (const moduleId of modules) {
+    let tab = TAB_OF_MODULE[moduleId];
     if (mover && tab === "color") tab = "movement";
     if (tab) found.add(tab);
   }

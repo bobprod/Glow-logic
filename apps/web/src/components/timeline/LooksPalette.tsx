@@ -52,7 +52,7 @@ export default function LooksPalette({ onAdd }: LooksPaletteProps) {
               onClick={() => onAdd(pad)}
               aria-label={`Ajouter le look ${pad.name} à la timeline`}
               title="Poser à la suite sur la timeline"
-              className="flex h-6 w-6 shrink-0 items-center justify-center rounded-md border border-cyan-500/30 bg-cyan-500/10 text-cyan-300 hover:bg-cyan-500/20"
+              className="flex h-9 w-9 shrink-0 items-center justify-center rounded-md border border-cyan-500/30 bg-cyan-500/10 text-cyan-300 hover:bg-cyan-500/20"
             >
               <Plus className="h-3.5 w-3.5" />
             </button>

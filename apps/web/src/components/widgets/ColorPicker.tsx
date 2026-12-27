@@ -218,7 +218,7 @@ export default function ColorPicker({
       {/* Hue bar */}
       <div
         ref={hueBarRef}
-        className={`${dense ? "h-4 col-start-1 row-start-1" : "h-6"} rounded-lg cursor-crosshair relative overflow-hidden border border-white/10`}
+        className={`${dense ? "h-7 col-start-1 row-start-1" : "h-6"} rounded-lg cursor-crosshair relative overflow-hidden border border-white/10`}
         style={{
           background:
             "linear-gradient(to right, #ff0000, #ffff00, #00ff00, #00ffff, #0000ff, #ff00ff, #ff0000)",
@@ -354,7 +354,7 @@ export default function ColorPicker({
 
       {/* Extra channels (White, Amber, UV) */}
       {(onWhiteChange || onAmberChange || onUvChange) && (
-        <div className={`grid grid-cols-3 gap-1.5 ${dense ? "col-start-2 row-start-2 self-center" : ""}`}>
+        <div className={`grid grid-cols-3 gap-1.5 ${dense ? "col-start-2 row-start-3 self-center" : ""}`}>
           {onWhiteChange && white !== undefined && (
             <div className="bg-[#0a0c10] rounded-lg p-1.5 border border-white/5">
               <div className="flex items-center justify-between mb-1">
@@ -435,14 +435,15 @@ export default function ColorPicker({
       )}
 
       {/* Color presets */}
-      {/* Dense (wireframe v6) : présets sur la ligne Teinte, une seule rangée de 12 pastilles */}
-      <div className={dense ? "col-start-2 row-start-1 grid grid-cols-12 content-center gap-0.5" : "grid grid-cols-6 gap-1"}>
+      {/* Dense (wireframe v6) : présets à droite de la teinte, deux rangées de 6 pastilles assez grandes pour le doigt */}
+      <div className={dense ? "col-start-2 row-start-1 row-span-2 grid grid-cols-6 content-center gap-1" : "grid grid-cols-6 gap-1"}>
         {COLOR_PRESETS.map((preset) => (
           <button
             key={preset.name}
             title={preset.name}
+            aria-label={preset.name}
             onClick={() => applyColor(preset.r, preset.g, preset.b)}
-            className={`${dense ? "h-4" : "aspect-square"} rounded-md border-2 transition-all hover:scale-110 ${
+            className={`${dense ? "h-9" : "aspect-square"} rounded-md border-2 transition-all hover:scale-110 ${
               red === preset.r && green === preset.g && blue === preset.b
                 ? "border-white scale-105 shadow-[0_0_8px_rgba(255,255,255,0.3)]"
                 : "border-white/10 hover:border-white/30"
