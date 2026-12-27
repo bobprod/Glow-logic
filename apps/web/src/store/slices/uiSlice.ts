@@ -47,14 +47,20 @@ export interface UISlice {
     isDesignRailCollapsed: boolean;
     setIsDesignRailCollapsed: (collapsed: boolean) => void;
     selectedFixtureId: string | null;
-    setSelectedFixtureId: (id: string | null) => void;
     selectedFixtureIds: string[];
-    setSelectedFixtureIds: (ids: string[]) => void;
+    // Vrai dès qu'une sélection a été faite ou vidée depuis l'ouverture (non enregistré) : une sélection vide
+    // est alors un choix de l'utilisateur, le premier projecteur n'est plus choisi à sa place.
+    selectionTouched: boolean;
     selectFixture: (id: string | null, options?: { openInspector?: boolean }) => void;
     // Source de vérité unique pour la sélection : ces helpers évitent que chaque
     // appelant (3D, plan, canvas, patch) ré-implémente sa propre logique toggle/clear.
     toggleFixtureSelection: (id: string, additive?: boolean) => void;
+    // Remplace la sélection (lasso, projecteurs tout juste créés). Principal par défaut : le dernier de la liste.
+    selectFixtures: (ids: string[], primaryId?: string) => void;
+    // Choix par défaut à l'ouverture : sans effet si l'utilisateur a déjà choisi ou vidé la sélection.
+    selectDefaultFixture: (id: string) => void;
     clearFixtureSelection: () => void;
+    // Groupe et projecteurs s'excluent : choisir un groupe vide la sélection de projecteurs, et inversement.
     selectedStageGroup: string | null;
     setSelectedStageGroup: (group: string | null) => void;
     isBottomPanelVisible: boolean;
@@ -123,10 +129,10 @@ export const createUISlice: StateCreator<UISlice, [], [], UISlice> = (set) => ({
     isDesignRailCollapsed: false,
     setIsDesignRailCollapsed: (collapsed) => set({ isDesignRailCollapsed: collapsed }),
     selectedFixtureId: null,
-    setSelectedFixtureId: (id) => set({ selectedFixtureId: id }),
     selectedFixtureIds: [],
-    setSelectedFixtureIds: (ids) => set({ selectedFixtureIds: ids }),
+    selectionTouched: false,
     selectFixture: (id, options) => set(id ? {
+        selectionTouched: true,
         selectedFixtureId: id,
         selectedFixtureIds: [id],
         selectedStageGroup: null,
@@ -136,6 +142,7 @@ export const createUISlice: StateCreator<UISlice, [], [], UISlice> = (set) => ({
         // qui disparaissait en mode Creator.
         ...(options?.openInspector ? { smartSidebarPanel: 'inspector' as const, isSidebarVisible: true } : {}),
     } : {
+        selectionTouched: true,
         selectedFixtureId: null,
         selectedFixtureIds: [],
         selectedStageGroup: null,
@@ -148,6 +155,7 @@ export const createUISlice: StateCreator<UISlice, [], [], UISlice> = (set) => ({
                 ? state.selectedFixtureIds.filter((existing) => existing !== id)
                 : [...state.selectedFixtureIds, id];
             return {
+                selectionTouched: true,
                 selectedFixtureIds: nextIds,
                 // Garde selectedFixtureId synchronisé (dernier sélectionné, ou null si vide).
                 selectedFixtureId: nextIds.length ? nextIds[nextIds.length - 1] : null,
@@ -156,18 +164,35 @@ export const createUISlice: StateCreator<UISlice, [], [], UISlice> = (set) => ({
         }
         // Mode simple : la sélection devient uniquement cette fixture.
         return {
+            selectionTouched: true,
             selectedFixtureId: id,
             selectedFixtureIds: [id],
             selectedStageGroup: null,
         };
     }),
+    selectFixtures: (ids, primaryId) => set({
+        selectionTouched: true,
+        selectedFixtureIds: ids,
+        selectedFixtureId: primaryId !== undefined && ids.includes(primaryId) ? primaryId : ids[ids.length - 1] ?? null,
+        selectedStageGroup: null,
+    }),
+    selectDefaultFixture: (id) => set((state) => (state.selectionTouched ? {} : {
+        selectedFixtureId: id,
+        selectedFixtureIds: [id],
+    })),
     clearFixtureSelection: () => set({
+        selectionTouched: true,
         selectedFixtureId: null,
         selectedFixtureIds: [],
         selectedStageGroup: null,
     }),
     selectedStageGroup: null,
-    setSelectedStageGroup: (group) => set({ selectedStageGroup: group }),
+    setSelectedStageGroup: (group) => set(group === null ? { selectedStageGroup: null } : {
+        selectionTouched: true,
+        selectedStageGroup: group,
+        selectedFixtureId: null,
+        selectedFixtureIds: [],
+    }),
     // Téléphone ou écran court (moins de 560 px de haut) : AppShell replie la bande CONTROLES au montage
     // pour laisser le plan de feu visible. Le bouton CONTROLES la rouvre.
     isBottomPanelVisible: true,

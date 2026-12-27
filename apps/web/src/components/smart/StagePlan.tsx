@@ -86,8 +86,7 @@ export default function StagePlan({ capabilities = "perform", forcedEditMode, sh
     selectedStageGroup,
     selectFixture: selectFixtureInStore,
     toggleFixtureSelection,
-    setSelectedFixtureIds,
-    setSelectedFixtureId,
+    selectFixtures,
     setSelectedStageGroup,
     stagePlanHidden,
     stagePlanEditMode: storeEditMode,
@@ -97,7 +96,7 @@ export default function StagePlan({ capabilities = "perform", forcedEditMode, sh
     setFixtureGridPosition,
     addFixtureToPlan,
     removeFixtureFromPlan,
-  } = useStore(useShallow((s) => ({ setSmartSidebarPanel: s.setSmartSidebarPanel, fixtures: s.fixtures, fetchFixtures: s.fetchFixtures, dmxGroups: s.dmxGroups, fetchDmxGroups: s.fetchDmxGroups, groupLevels: s.groupLevels, groupMutes: s.groupMutes, groupColors: s.groupColors, selectedFixtureId: s.selectedFixtureId, selectedFixtureIds: s.selectedFixtureIds, selectedStageGroup: s.selectedStageGroup, selectFixture: s.selectFixture, toggleFixtureSelection: s.toggleFixtureSelection, setSelectedFixtureIds: s.setSelectedFixtureIds, setSelectedFixtureId: s.setSelectedFixtureId, setSelectedStageGroup: s.setSelectedStageGroup, stagePlanHidden: s.stagePlanHidden, stagePlanEditMode: s.stagePlanEditMode, setStagePlanEditMode: s.setStagePlanEditMode, previewMode: s.previewMode, setPreviewMode: s.setPreviewMode, setFixtureGridPosition: s.setFixtureGridPosition, addFixtureToPlan: s.addFixtureToPlan, removeFixtureFromPlan: s.removeFixtureFromPlan })));
+  } = useStore(useShallow((s) => ({ setSmartSidebarPanel: s.setSmartSidebarPanel, fixtures: s.fixtures, fetchFixtures: s.fetchFixtures, dmxGroups: s.dmxGroups, fetchDmxGroups: s.fetchDmxGroups, groupLevels: s.groupLevels, groupMutes: s.groupMutes, groupColors: s.groupColors, selectedFixtureId: s.selectedFixtureId, selectedFixtureIds: s.selectedFixtureIds, selectedStageGroup: s.selectedStageGroup, selectFixture: s.selectFixture, toggleFixtureSelection: s.toggleFixtureSelection, selectFixtures: s.selectFixtures, setSelectedStageGroup: s.setSelectedStageGroup, stagePlanHidden: s.stagePlanHidden, stagePlanEditMode: s.stagePlanEditMode, setStagePlanEditMode: s.setStagePlanEditMode, previewMode: s.previewMode, setPreviewMode: s.setPreviewMode, setFixtureGridPosition: s.setFixtureGridPosition, addFixtureToPlan: s.addFixtureToPlan, removeFixtureFromPlan: s.removeFixtureFromPlan })));
   const buildMode = capabilities === "build";
   // L'édition (déplacer, ajouter, retirer) n'existe qu'en Design : en Perform le plan sert à sélectionner.
   const isRoleForced = buildMode && forcedEditMode !== undefined;
@@ -262,9 +261,7 @@ export default function StagePlan({ capabilities = "perform", forcedEditMode, sh
     });
     const picked = itemsInRect(normalizeRect(a, b), all);
     const next = mergeSelection(selectedIds, picked, started.additive);
-    setSelectedStageGroup(null);
-    setSelectedFixtureIds(next);
-    setSelectedFixtureId(next.length === 1 ? next[0] : null);
+    selectFixtures(next);
   };
 
   const handlePlanPointerDown = (event: React.PointerEvent<HTMLDivElement>) => {

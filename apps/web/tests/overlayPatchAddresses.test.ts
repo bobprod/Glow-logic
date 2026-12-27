@@ -19,4 +19,10 @@ const list = [fiche];
 assert.equal(overlayPatchAddresses(list, []), list);
 assert.equal(overlayPatchAddresses(list, [{ type: "fixtureNode", data: { fixtureId: 9, startAddress: 5 } }]), list);
 
+// Ancienne copie « Recréer » sur la même fiche : l'original garde son nom et son numéro dans Programmer.
+const copy = { type: "fixtureNode", data: { fixtureId: 2, fixtureName: "LED Par Light (copie)", startAddress: 60, universe: 1 } };
+const [original] = overlayPatchAddresses([fiche], [node, copy]);
+assert.equal(original.startAddress, 41);
+assert.equal(original.name, "LED Par Light");
+
 console.log("overlayPatchAddresses: OK");

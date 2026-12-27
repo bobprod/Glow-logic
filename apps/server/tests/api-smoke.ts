@@ -129,7 +129,8 @@ async function testFixtures(fixtureIds: number[], libraryIds: number[]) {
     body: JSON.stringify({
       name: fixtureName,
       manufacturer: "Glow Logic Test",
-      startAddress: 1,
+      notes: "Notes à conserver",
+      startAddress: 41,
       channels: [{ channel: 1, name: "Dimmer", type: "dimmer", min: 0, max: 255 }],
       modes: [{ name: "1ch", channels: [{ channel: 1, name: "Dimmer", type: "dimmer", min: 0, max: 255 }] }],
     }),
@@ -141,6 +142,16 @@ async function testFixtures(fixtureIds: number[], libraryIds: number[]) {
   const loaded = await request(`/api/fixtures/${saved.id}`);
   assert.equal(loaded.name, fixtureName);
   assert.equal(loaded.channels[0].type, "dimmer");
+
+  // Déplacer un projecteur sur le plan n'écrit que sa position : numéro DMX, notes, modes et marque restent.
+  await request(`/api/fixtures/${saved.id}/position`, { method: "PUT", body: JSON.stringify({ gridPosition: { x: 30, y: 60, z: 3 } }) });
+  const moved = await request(`/api/fixtures/${saved.id}`);
+  assert.deepEqual(moved.gridPosition, { x: 30, y: 60, z: 3 });
+  const { gridPosition: _before, updated_at: _beforeAt, ...recordBefore } = loaded;
+  const { gridPosition: _after, updated_at: _afterAt, ...recordAfter } = moved;
+  assert.deepEqual(recordAfter, recordBefore);
+  await request(`/api/fixtures/${saved.id}/position`, { method: "PUT", body: JSON.stringify({ gridPosition: { x: "30" } }) }, [400]);
+  await request("/api/fixtures/999999999/position", { method: "PUT", body: JSON.stringify({ gridPosition: { x: 1, y: 1 } }) }, [404]);
 
   const fixtureList = await request("/api/fixtures");
   assert.ok(Array.isArray(fixtureList));

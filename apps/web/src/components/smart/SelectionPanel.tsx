@@ -21,7 +21,7 @@ function keyOf(f: PatchedFixture) {
 
 export default function SelectionPanel({ fixtureIds }: { fixtureIds: string[] }) {
   const fixtures = useStore((s) => s.fixtures);
-  const setSelectedFixtureIds = useStore((s) => s.setSelectedFixtureIds);
+  const clearFixtureSelection = useStore((s) => s.clearFixtureSelection);
 
   const selected = useMemo(
     () => fixtures.filter((f) => fixtureIds.includes(keyOf(f))),
@@ -38,7 +38,7 @@ export default function SelectionPanel({ fixtureIds }: { fixtureIds: string[] })
         </p>
         <button
           type="button"
-          onClick={() => setSelectedFixtureIds([])}
+          onClick={clearFixtureSelection}
           className="rounded-md border border-white/10 px-2 py-1 text-[9px] font-black uppercase tracking-wider text-slate-400 hover:text-white"
           title="Vider la sélection"
         >
