@@ -10,6 +10,7 @@ import type { SceneMotion } from '../../lib/sceneMotion';
 import type { RecipeRef } from '../../lib/lookRecipes/types';
 import { startSceneMotionPlayback, stopSceneMotionPlayback } from '../../lib/sceneMotionPlayer';
 import { normalizeStageGridPosition, type StageGridPosition } from '../../lib/stagePlanMapping';
+import { PatchSync } from '../../lib/patchServer';
 import { isReplayingHistory, pushHistory } from '../history';
 import type { DmxOutputHealthSnapshot, DmxOutputsConfig, NetworkState, PatchedFixture } from '../../types/dmx';
 
@@ -123,7 +124,8 @@ const stagePlanSaveTimers = new Map<string, ReturnType<typeof setTimeout>>();
 // Comportement INCHANGÉ quand tout va bien : succès => reset complet.
 const FIXTURES_BACKOFF_STEPS_MS = [1000, 2000, 5000, 10000, 30000];
 const FIXTURES_LOG_THROTTLE_MS = 10000;
-let fixturesInFlight = false;          // un fetch est déjà en cours
+let fixturesRead: Promise<void> | null = null; // lecture en cours, partagée par ses appelants
+let fixturesReadAgain = false;         // le patch a changé pendant ce fetch : relire à la fin
 let fixturesFailureStreak = 0;         // échecs réseau consécutifs
 let fixturesRetryNotBefore = 0;        // timestamp (ms) avant lequel on saute l'appel
 let fixturesLastErrorLogAt = 0;        // dernier console.error (throttle)
@@ -266,6 +268,26 @@ export function migratePadMidiMappings(mappings: unknown, pads: SmartPad[]): Rec
     });
 
     return next;
+}
+
+/** Envoi des réglages du Patch au serveur (branché sur les nœuds dans useStore). */
+export const patchSync = new PatchSync(async (fixtureId, update) => {
+    try {
+        const response = await fetch(`${API_BASE}/api/fixtures/${fixtureId}/patch`, {
+            method: 'PUT',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(update),
+        });
+        if (response.ok) return 'ok';
+        return response.status >= 500 ? 'offline' : 'refused';
+    } catch {
+        return 'offline';
+    }
+}, (result) => patchProblemHandler(result));
+
+let patchProblemHandler: (result: 'refused' | 'offline') => void = () => {};
+export function onPatchProblem(handler: typeof patchProblemHandler) {
+    patchProblemHandler = handler;
 }
 
 export function normalizeFixtureRecord(fixture: any): PatchedFixture {
@@ -440,6 +462,10 @@ export interface SmartModeSlice {
     setStagePlanEditMode: (enabled: boolean) => void;
     setPreviewMode: (enabled: boolean) => void;
     fetchFixtures: () => Promise<void>;
+    /** Le serveur annonce un changement de patch : relit les fiches, même si une lecture est déjà en cours. */
+    refreshPatch: () => void;
+    /** Retire un projecteur du patch, sur le serveur aussi. La fiche reste dans la bibliothèque ; Ctrl+Z le remet. */
+    removeFixtureFromPatch: (nodeId: string) => void;
     triggerSmartPad: (pad: SmartPad) => void;
 }
 
@@ -850,42 +876,78 @@ export const createSmartModeSlice: StateCreator<SmartModeSlice, [], [], SmartMod
         }
         set({ previewMode: enabled });
     },
-    fetchFixtures: async () => {
-        // Anti-concurrence : un seul fetch à la fois.
-        if (fixturesInFlight) return;
+    fetchFixtures: () => {
+        // Anti-concurrence : une seule lecture à la fois, que tous les appelants attendent.
+        if (fixturesRead) return fixturesRead;
         // Backoff : tant que le délai n'est pas écoulé, on saute l'appel (le
         // backend est considéré injoignable). N'affecte PAS le cas nominal car
         // fixturesRetryNotBefore reste à 0 tant qu'aucun échec ne survient.
-        if (fixturesFailureStreak > 0 && fixturesNow() < fixturesRetryNotBefore) return;
+        if (fixturesFailureStreak > 0 && fixturesNow() < fixturesRetryNotBefore) return Promise.resolve();
 
-        fixturesInFlight = true;
-        try {
-            const response = await fetch(`${API_BASE}/api/fixtures`);
-            if (response.ok) {
-                const data = await response.json();
-                const records = Array.isArray(data) ? data.map(normalizeFixtureRecord) : [];
-                set({ fixtures: overlayPatchAddresses(records, (get() as any).nodes) });
+        const readOnce = async () => {
+            const readStartedAt = patchSync.beginRead();
+            try {
+                const response = await fetch(`${API_BASE}/api/fixtures`);
+                if (response.ok) {
+                    const data = await response.json();
+                    const records = Array.isArray(data) ? data : [];
+                    const patch = patchSync.reconcile(records, (get() as any).nodes ?? [], readStartedAt);
+                    const patched = records.filter((record) => patch.patchedIds.has(record.id)).map(normalizeFixtureRecord);
+                    const justPlaced = get().fixtures.filter((fixture) => patch.newerIds.has(fixture.id));
+                    set({ nodes: patch.nodes, fixtures: overlayPatchAddresses([...patched, ...justPlaced], patch.nodes) } as any);
+                }
+                // Succès réseau (même si !ok) : le backend répond => reset du backoff.
+                fixturesFailureStreak = 0;
+                fixturesRetryNotBefore = 0;
+            } catch (error) {
+                // Échec réseau : on planifie un retry de plus en plus espacé,
+                // plafonné, au lieu de re-tenter immédiatement en boucle.
+                const step = FIXTURES_BACKOFF_STEPS_MS[
+                    Math.min(fixturesFailureStreak, FIXTURES_BACKOFF_STEPS_MS.length - 1)
+                ];
+                fixturesFailureStreak += 1;
+                fixturesRetryNotBefore = fixturesNow() + step;
+                // Log throttlé : au plus une erreur toutes les ~10s.
+                const now = fixturesNow();
+                if (now - fixturesLastErrorLogAt >= FIXTURES_LOG_THROTTLE_MS) {
+                    fixturesLastErrorLogAt = now;
+                    console.error(`Failed to fetch fixtures (retry in ${step}ms)`, error);
+                }
             }
-            // Succès réseau (même si !ok) : le backend répond => reset du backoff.
-            fixturesFailureStreak = 0;
-            fixturesRetryNotBefore = 0;
-        } catch (error) {
-            // Échec réseau : on planifie un retry de plus en plus espacé,
-            // plafonné, au lieu de re-tenter immédiatement en boucle.
-            const step = FIXTURES_BACKOFF_STEPS_MS[
-                Math.min(fixturesFailureStreak, FIXTURES_BACKOFF_STEPS_MS.length - 1)
-            ];
-            fixturesFailureStreak += 1;
-            fixturesRetryNotBefore = fixturesNow() + step;
-            // Log throttlé : au plus une erreur toutes les ~10s.
-            const now = fixturesNow();
-            if (now - fixturesLastErrorLogAt >= FIXTURES_LOG_THROTTLE_MS) {
-                fixturesLastErrorLogAt = now;
-                console.error(`Failed to fetch fixtures (retry in ${step}ms)`, error);
-            }
-        } finally {
-            fixturesInFlight = false;
-        }
+        };
+        fixturesRead = (async () => {
+            do {
+                fixturesReadAgain = false;
+                await readOnce();
+            } while (fixturesReadAgain);
+        })().finally(() => { fixturesRead = null; });
+        return fixturesRead;
+    },
+    refreshPatch: () => {
+        fixturesRetryNotBefore = 0; // le serveur vient de parler : inutile d'attendre la fin du délai
+        if (fixturesRead) fixturesReadAgain = true;
+        else void get().fetchFixtures();
+    },
+    removeFixtureFromPatch: (nodeId) => {
+        const { nodes, fixtures } = get() as any as { nodes: any[]; fixtures: PatchedFixture[] };
+        const node = nodes.find((candidate) => candidate.id === nodeId);
+        if (!node) return;
+        const fixtureId: unknown = node.data?.fixtureId;
+        const fixture = fixtures.find((candidate) => candidate.fixtureId === fixtureId);
+        const remove = () => {
+            set((state: any) => ({
+                nodes: state.nodes.filter((candidate: any) => candidate.id !== nodeId),
+                fixtures: state.fixtures.filter((candidate: PatchedFixture) => candidate !== fixture && (fixtureId === undefined || candidate.fixtureId !== fixtureId)),
+            }) as any);
+            if (typeof fixtureId === 'number') patchSync.remove(fixtureId);
+        };
+        // Le nœud et la fiche reviennent ensemble : sans la fiche, le Patch croirait le projecteur supprimé.
+        const restore = () => set((state: any) => ({
+            nodes: state.nodes.some((candidate: any) => candidate.id === nodeId) ? state.nodes : [...state.nodes, node],
+            fixtures: !fixture || state.fixtures.some((candidate: PatchedFixture) => candidate.fixtureId === fixtureId) ? state.fixtures : [...state.fixtures, fixture],
+        }) as any);
+        pushHistory({ label: `Projecteur retire du patch: ${String(node.data?.fixtureName ?? nodeId)}`, undo: restore, redo: remove });
+        remove();
     },
     triggerSmartPad: (pad) => {
         const { smartActiveScene: activeScene, smartPads: pads, fixtures, masterDimmer } = get();

@@ -141,6 +141,9 @@ export async function stubBackend(page: Page, options: StubBackendOptions = {}):
           manufacturer: String(body.manufacturer || "Glow Logic Test"),
           total_channels: Array.isArray(body.channels) ? body.channels.length : 4,
           start_address: Number(body.startAddress || 1),
+          universe: Number(body.universe || 1),
+          patched: true,
+          patchSaved: true,
           channels: Array.isArray(body.channels) ? body.channels : [],
         };
         state.fixtures.push(next);
@@ -148,6 +151,14 @@ export async function stubBackend(page: Page, options: StubBackendOptions = {}):
         return;
       }
       await route.fulfill({ json: state.fixtures });
+      return;
+    }
+
+    if (/^\/api\/fixtures\/\d+\/patch$/.test(path) && method === "PUT") {
+      const fixture = state.fixtures.find((candidate) => Number(candidate.id) === Number(path.split("/")[3]));
+      const { startAddress, ...patch } = jsonPayload(route.request().postDataJSON());
+      if (fixture) Object.assign(fixture, patch, startAddress === undefined ? {} : { start_address: startAddress }, { patchSaved: true });
+      await route.fulfill({ status: fixture ? 200 : 404, json: { success: Boolean(fixture) } });
       return;
     }
 
