@@ -18,7 +18,7 @@ import { DrawerRight, DrawerRightHandle, DrawerBottom, DrawerBottomHandle } from
 import { useShallow } from 'zustand/react/shallow';
 import AddFixturesSheet from './patch/AddFixturesSheet';
 import { normalizeFixtureRecord, overlayPatchAddresses } from '../store/slices/smartModeSlice';
-import { missingFixtureNodes, orphanFixtureNodeIds, legacyPlaceholderNodeIds } from '../lib/patchSync';
+import { canonicalizeFixtureNodeIds, fixtureNodeId, missingFixtureNodes, orphanFixtureNodeIds, legacyPlaceholderNodeIds } from '../lib/patchSync';
 import GuidedCheck from './patch/GuidedCheck';
 import { planAddresses } from '../lib/addressPlan';
 import { COLORS, PatchedFixture, LibraryFixture, FixtureGroup, LicenseSnapshot, SavedVenueProfile, FixtureTemplateId, AssistantDmxCommand, AssistantShowProfileId, AssistantControlSurfaceId, AssistantVenueProfileId, ASSISTANT_VENUE_PROFILES, ASSISTANT_CONTROL_SURFACES, ASSISTANT_SHOW_PROFILES, BEGINNER_GOALS, BEGINNER_FIXTURE_TEMPLATES, DEFAULT_GROUPS, PendingPatch, DmxChannelDefinition } from './patch/patchPanelData';
@@ -30,8 +30,8 @@ export default function PatchPanel() {
   const router = useRouter();
   const {
     nodes, updateNodeData, addNode, addToast, onNodesChange,
-    selectedFixtureId, setSelectedFixtureId,
-    selectedFixtureIds, setSelectedFixtureIds,
+    selectedFixtureId, selectedFixtureIds,
+    selectFixture, selectFixtures, toggleFixtureSelection,
     isBottomPanelVisible, setIsBottomPanelVisible,
     isRightPanelVisible, setIsRightPanelVisible,
     smartPads,
@@ -44,7 +44,7 @@ export default function PatchPanel() {
     setDesignStep,
     fetchFixtures,
     fixtures: storeFixtures,
-  } = useStore(useShallow((s) => ({ nodes: s.nodes, updateNodeData: s.updateNodeData, addNode: s.addNode, addToast: s.addToast, onNodesChange: s.onNodesChange, selectedFixtureId: s.selectedFixtureId, setSelectedFixtureId: s.setSelectedFixtureId, selectedFixtureIds: s.selectedFixtureIds, setSelectedFixtureIds: s.setSelectedFixtureIds, isBottomPanelVisible: s.isBottomPanelVisible, setIsBottomPanelVisible: s.setIsBottomPanelVisible, isRightPanelVisible: s.isRightPanelVisible, setIsRightPanelVisible: s.setIsRightPanelVisible, smartPads: s.smartPads, addSmartPad: s.addSmartPad, currentProjectName: s.currentProjectName, showLock: s.showLock, appMode: s.appMode, dmxGroups: s.dmxGroups, setGroupMembership: s.setGroupMembership, setDesignStep: s.setDesignStep, fetchFixtures: s.fetchFixtures, fixtures: s.fixtures })));
+  } = useStore(useShallow((s) => ({ nodes: s.nodes, updateNodeData: s.updateNodeData, addNode: s.addNode, addToast: s.addToast, onNodesChange: s.onNodesChange, selectedFixtureId: s.selectedFixtureId, selectedFixtureIds: s.selectedFixtureIds, selectFixture: s.selectFixture, selectFixtures: s.selectFixtures, toggleFixtureSelection: s.toggleFixtureSelection, isBottomPanelVisible: s.isBottomPanelVisible, setIsBottomPanelVisible: s.setIsBottomPanelVisible, isRightPanelVisible: s.isRightPanelVisible, setIsRightPanelVisible: s.setIsRightPanelVisible, smartPads: s.smartPads, addSmartPad: s.addSmartPad, currentProjectName: s.currentProjectName, showLock: s.showLock, appMode: s.appMode, dmxGroups: s.dmxGroups, setGroupMembership: s.setGroupMembership, setDesignStep: s.setDesignStep, fetchFixtures: s.fetchFixtures, fixtures: s.fixtures })));
 
   // Helper to find next free contiguous address block in a universe
   const findNextFreeAddress = (totalChannels: number, universe: number, excludeNodeId?: string) => {
@@ -101,27 +101,8 @@ export default function PatchPanel() {
 
   const handleSelect = (nodeId: string | null, event?: React.MouseEvent) => {
     setIsBottomPanelVisible(true);
-    if (!nodeId) {
-      setSelectedFixtureId(null);
-      setSelectedFixtureIds([]);
-      return;
-    }
-    if (event && (event.shiftKey || event.ctrlKey || event.metaKey)) {
-      if (selectedFixtureIds.includes(nodeId)) {
-        const next = selectedFixtureIds.filter(id => id !== nodeId);
-        setSelectedFixtureIds(next);
-        if (selectedFixtureId === nodeId) {
-          setSelectedFixtureId(next[0] || null);
-        }
-      } else {
-        const next = [...selectedFixtureIds, nodeId];
-        setSelectedFixtureIds(next);
-        setSelectedFixtureId(nodeId);
-      }
-    } else {
-      setSelectedFixtureId(nodeId);
-      setSelectedFixtureIds([nodeId]);
-    }
+    if (nodeId && event && (event.shiftKey || event.ctrlKey || event.metaKey)) toggleFixtureSelection(nodeId, true);
+    else selectFixture(nodeId || null);
   };
 
   const loadLibraryFixtures = () => {
@@ -161,23 +142,35 @@ export default function PatchPanel() {
   const [sheetModelId, setSheetModelId] = useState<number | null>(null);
 
   // ── Patcher la fixture dans le canvas / store ──────────────────
+  // Pose une fiche enregistrée sur le patch. Son nœud porte l'id que le store donne au projecteur : c'est lui que
+  // la sélection partage avec Programmer et le plan. La fiche entre dans le store en même temps que le nœud, sinon
+  // la synchronisation prend ce nœud pour celui d'une fiche supprimée, le retire et le recrée sur l'univers 1.
+  const placeFixture = (fixtureId: number, type: string | undefined, position: { x: number; y: number }, data: Record<string, any>) => {
+    const { fixtures: known, nodes: current } = useStore.getState();
+    if (!known.some((fixture) => fixture.id === fixtureId)) {
+      const { fixtureName: name, universe, startAddress, totalChannels, channels, modes } = data;
+      useStore.setState({ fixtures: [...known, normalizeFixtureRecord({ id: fixtureId, name, universe, startAddress, totalChannels, channels, modes })] });
+    }
+    const linked = current.find((node) => node.data?.fixtureId === fixtureId);
+    if (linked) {
+      updateNodeData(linked.id, data);
+      return linked.id;
+    }
+    const nodeId = fixtureNodeId(fixtureId);
+    addNode({ id: nodeId, type, position, data: { ...data, fixtureId } });
+    return nodeId;
+  };
+
   const confirmPatch = () => {
     if (!pendingPatch) return;
-    addNode({
-      id: `fixture-${Date.now()}`,
-      type: 'fixtureNode',
-      position: { x: 120 + patchedFixtures.length * 30, y: 120 },
-      data: {
-        label: pendingPatch.name,
-        fixtureName: pendingPatch.name,
-        fixtureId: pendingPatch.id,
-        totalChannels: pendingPatch.totalChannels,
-        startAddress: patchAddress,
-        universe: patchUniverse,
-        channels: [],
-        modes: [],
-      },
+    placeFixture(Number(pendingPatch.id), 'fixtureNode', { x: 120 + patchedFixtures.length * 30, y: 120 }, {
+      label: pendingPatch.name,
+      fixtureName: pendingPatch.name,
+      totalChannels: pendingPatch.totalChannels,
+      startAddress: patchAddress,
+      universe: patchUniverse,
     });
+    loadLibraryFixtures(); // recharge aussi la liste du store, avec les canaux de la fiche
     addToast({
       type: 'success',
       message: `${pendingPatch.name} patchée`,
@@ -216,18 +209,40 @@ export default function PatchPanel() {
     updateNodeData(fx.nodeId, { startAddress: free, channel: free });
     addToast({ type: 'success', message: `${fx.name} : ${label}`, detail: `CH ${free} sur l'univers ${fx.universe}` });
   };
-  // Recréer : copie le projecteur patché (même profil) à une adresse libre.
-  const duplicateFixture = (fx: { nodeId: string; name: string; universe: number; totalChannels: number }) => {
+  // Recréer : copie le projecteur patché (même profil) à une adresse libre, avec sa propre fiche.
+  // Deux projecteurs sur la même fiche se confondraient dans Programmer et sur le plan.
+  const duplicateFixture = async (fx: { nodeId: string; name: string; universe: number; totalChannels: number }) => {
     const src = nodes.find((n) => n.id === fx.nodeId);
     if (!src) return;
     const free = findNextFreeAddress(fx.totalChannels, fx.universe);
-    addNode({
-      ...src,
-      id: `fixture-${Date.now()}`,
-      position: { x: src.position.x + 40, y: src.position.y + 40 },
-      data: { ...src.data, label: `${fx.name} (copie)`, fixtureName: `${fx.name} (copie)`, startAddress: free, channel: free },
-    });
-    addToast({ type: 'success', message: `${fx.name} recréée`, detail: `Copie à CH ${free}` });
+    const name = `${fx.name} (copie)`;
+    const channels = channelDefsFor(fx.nodeId);
+    try {
+      // La fiche complète (notes, modes) n'est pas dans la liste : on la relit pour la copier.
+      const source = src.data.fixtureId === undefined ? null
+        : await fetch(`${API_BASE}/api/fixtures/${src.data.fixtureId}`).then((r) => (r.ok ? r.json() : null));
+      const response = await fetch(`${API_BASE}/api/fixtures`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          name,
+          manufacturer: source?.manufacturer,
+          channels,
+          notes: source?.notes,
+          startAddress: free,
+          modes: source?.modes ?? src.data.modes,
+          category: source?.category,
+        }),
+      });
+      if (!response.ok) throw new Error('fixture_create_failed');
+      const saved = await response.json();
+      placeFixture(Number(saved.id), src.type, { x: src.position.x + 40, y: src.position.y + 40 },
+        { ...src.data, fixtureId: Number(saved.id), label: name, fixtureName: name, startAddress: free, channel: free, channels });
+      loadLibraryFixtures();
+      addToast({ type: 'success', message: `${fx.name} recréée`, detail: `Copie à CH ${free}` });
+    } catch {
+      addToast({ type: 'error', message: `${fx.name} n'a pas pu être recréée` });
+    }
   };
   // Supprimer : retire du patch (le profil reste dans la bibliothèque). Ctrl+Z annule.
   const removeFromPatch = (fx: { nodeId: string; name: string }) => {
@@ -352,6 +367,14 @@ export default function PatchPanel() {
   useEffect(() => {
     void fetchFixtures();
   }, [fetchFixtures, libraryFixtures.length]);
+
+  // Projet enregistré avec d'anciens ids de nœuds (ouverture, reprise après plantage, Ctrl+Z) : ils reprennent
+  // l'id de leur fiche. Ici plutôt qu'à chaque chargement : seule la sélection faite dans le Patch s'en sert.
+  useEffect(() => {
+    const { nodes: current, edges } = useStore.getState();
+    const canonical = canonicalizeFixtureNodeIds(current, edges);
+    if (canonical.nodes !== current) useStore.setState(canonical);
+  }, [nodes]);
 
   // Toute fiche de la base doit être visible dans le Patch : on crée le nœud manquant (numéro et univers de la fiche).
   useEffect(() => {
@@ -722,30 +745,22 @@ export default function PatchPanel() {
         if (!response.ok) throw new Error('fixture_create_failed');
         const saved = await response.json();
         const fixtureId = Number(saved.id);
-        const nodeId = `fixture-${Date.now()}-${index}`;
         createdFixtureIds.push(fixtureId);
-        createdNodeIds.push(nodeId);
         createdFixturesForShow.push({
           universe: assistantUniverse,
           startAddress,
           channels: template.channels,
         });
 
-        addNode({
-          id: nodeId,
-          type: 'fixtureNode',
-          position: { x: 120 + (index % 6) * 120, y: 120 + Math.floor(index / 6) * 110 },
-          data: {
-            label: fixtureName,
-            fixtureName,
-            fixtureId,
-            totalChannels,
-            startAddress,
-            universe: assistantUniverse,
-            channels: template.channels,
-            modes: [{ name: template.modeName, channels: template.channels.map(channel => channel.type) }],
-          },
-        });
+        createdNodeIds.push(placeFixture(fixtureId, 'fixtureNode', { x: 120 + (index % 6) * 120, y: 120 + Math.floor(index / 6) * 110 }, {
+          label: fixtureName,
+          fixtureName,
+          totalChannels,
+          startAddress,
+          universe: assistantUniverse,
+          channels: template.channels,
+          modes: [{ name: template.modeName, channels: template.channels.map(channel => channel.type) }],
+        }));
       }
 
       const definition =
@@ -771,8 +786,7 @@ export default function PatchPanel() {
       if (assistantCreateShow) {
         createStarterPads(createdFixturesForShow);
       }
-      setSelectedFixtureIds(createdNodeIds);
-      setSelectedFixtureId(createdNodeIds[0] || null);
+      selectFixtures(createdNodeIds, createdNodeIds[0]);
       setActiveUniverse(assistantUniverse);
       setActiveTab('patch');
       addToast({
@@ -814,7 +828,6 @@ export default function PatchPanel() {
     try {
       const createdFixtureIds: number[] = [];
       const createdNodeIds: string[] = [];
-      const stamp = Date.now();
       for (let index = 0; index < count; index++) {
         const startAddress = plan.starts[index];
         const fixtureName = plan.names[index];
@@ -833,24 +846,16 @@ export default function PatchPanel() {
         if (!response.ok) throw new Error('fixture_create_failed');
         const saved = await response.json();
         const fixtureId = Number(saved.id);
-        const nodeId = `fixture-${stamp}-${index}`;
         createdFixtureIds.push(fixtureId);
-        createdNodeIds.push(nodeId);
-        addNode({
-          id: nodeId,
-          type: 'fixtureNode',
-          position: { x: 120 + ((patchedFixtures.length + index) % 6) * 120, y: 120 + Math.floor((patchedFixtures.length + index) / 6) * 110 },
-          data: {
-            label: fixtureName,
-            fixtureName,
-            fixtureId,
-            totalChannels,
-            startAddress,
-            universe: plan.universe,
-            channels: spec.channels,
-            modes: [{ name: spec.modeName, channels: spec.channels.map(c => c.type) }],
-          },
-        });
+        createdNodeIds.push(placeFixture(fixtureId, 'fixtureNode', { x: 120 + ((patchedFixtures.length + index) % 6) * 120, y: 120 + Math.floor((patchedFixtures.length + index) / 6) * 110 }, {
+          label: fixtureName,
+          fixtureName,
+          totalChannels,
+          startAddress,
+          universe: plan.universe,
+          channels: spec.channels,
+          modes: [{ name: spec.modeName, channels: spec.channels.map(c => c.type) }],
+        }));
       }
       // Groupe par défaut du type (Face, Fond…), fusionné avec l'existant. Pas de groupe pour un modèle de la bibliothèque.
       if (spec.groupName) {
@@ -871,8 +876,7 @@ export default function PatchPanel() {
       }
       await loadLibraryFixtures();
       await loadFixtureGroups();
-      setSelectedFixtureIds(createdNodeIds);
-      setSelectedFixtureId(createdNodeIds[0] || null);
+      selectFixtures(createdNodeIds, createdNodeIds[0]);
       setAddSheetOpen(false);
       setSheetModelId(null);
       addToast({

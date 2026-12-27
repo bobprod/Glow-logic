@@ -317,6 +317,8 @@ export function overlayPatchAddresses(fixtures: PatchedFixture[], nodes: any[] |
     for (const node of nodes) {
         const data = node?.data;
         if (!data || typeof data.fixtureId !== "number") continue;
+        // Ancienne copie « Recréer » liée à la même fiche : le premier nœud, l'original, fait foi.
+        if (byFixtureId.has(data.fixtureId)) continue;
         const name = String(data.fixtureName ?? data.label ?? "").trim();
         byFixtureId.set(data.fixtureId, {
             universe: Number(data.universe) || undefined,
@@ -799,17 +801,13 @@ export const createSmartModeSlice: StateCreator<SmartModeSlice, [], [], SmartMod
         stagePlanSaveTimers.set(saveKey, setTimeout(() => {
             const fixture = get().fixtures.find((candidate) => String(candidate.id) === saveKey);
             if (!fixture) return;
-            void fetch(`${API_BASE}/api/fixtures`, {
-                method: 'POST',
+            // La position seule : renvoyer toute la fiche écrasait son numéro DMX, ses notes et ses modes en base.
+            void fetch(`${API_BASE}/api/fixtures/${fixture.id}/position`, {
+                method: 'PUT',
                 headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({
-                    id: fixture.id,
-                    name: fixture.name,
-                    manufacturer: fixture.profileId,
-                    channels: fixture.channels,
-                    startAddress: fixture.startAddress || fixture.start_address,
-                    gridPosition: fixture.gridPosition,
-                }),
+                body: JSON.stringify({ gridPosition: fixture.gridPosition }),
+            }).then((response) => {
+                if (!response.ok) console.error(`Failed to save stage plan position (HTTP ${response.status})`);
             }).catch((error) => console.error('Failed to save stage plan position', error));
         }, 500));
     },

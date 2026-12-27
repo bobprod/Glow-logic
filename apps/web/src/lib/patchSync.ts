@@ -56,6 +56,39 @@ export function legacyPlaceholderNodeIds(nodes: SyncNode[]): string[] {
     .map((node) => node.id);
 }
 
+/** Identifiant du nœud d'une fiche. Le store donne le même à ses projecteurs (`nodeId`) : c'est la clé de la sélection. */
+export function fixtureNodeId(fixtureId: number): string {
+  return `fixture-${fixtureId}`;
+}
+
+/**
+ * Anciens patchs : les nœuds créés avec un id horodaté (`fixture-1766361600000`) reprennent l'id de leur fiche,
+ * sinon le projecteur choisi dans le Patch n'est retrouvé ni dans le tiroir de Programmer ni sur le plan.
+ * Un seul nœud par fiche (le premier). Renvoie les mêmes tableaux si rien ne change.
+ */
+export function canonicalizeFixtureNodeIds<N extends SyncNode, E extends { source: string; target: string }>(
+  nodes: N[],
+  edges: E[],
+): { nodes: N[]; edges: E[] } {
+  const taken = new Set(nodes.map((node) => node.id));
+  const renamed = new Map<string, string>();
+  for (const node of nodes) {
+    const fixtureId = node.data?.fixtureId;
+    if (node.type !== 'fixtureNode' || typeof fixtureId !== 'number') continue;
+    const id = fixtureNodeId(fixtureId);
+    if (taken.has(id)) continue;
+    taken.add(id);
+    renamed.set(node.id, id);
+  }
+  if (renamed.size === 0) return { nodes, edges };
+  return {
+    nodes: nodes.map((node) => (renamed.has(node.id) ? { ...node, id: renamed.get(node.id)! } : node)),
+    edges: edges.map((edge) => (renamed.has(edge.source) || renamed.has(edge.target)
+      ? { ...edge, source: renamed.get(edge.source) ?? edge.source, target: renamed.get(edge.target) ?? edge.target }
+      : edge)),
+  };
+}
+
 /** Renvoie les nœuds à créer pour les fiches qui n'en ont pas encore (ordre conservé, sans doublon). */
 export function missingFixtureNodes(fixtures: SyncFixture[], nodes: SyncNode[]): NewFixtureNode[] {
   const linked = new Set(
@@ -69,7 +102,7 @@ export function missingFixtureNodes(fixtures: SyncFixture[], nodes: SyncNode[]):
     if (linked.has(fixture.id)) return;
     linked.add(fixture.id);
     created.push({
-      id: `fixture-${fixture.id}`,
+      id: fixtureNodeId(fixture.id),
       type: 'fixtureNode',
       // Grille de placement simple, même logique que l'ajout de projecteurs
       position: { x: 120 + (index % 6) * 120, y: 120 + Math.floor(index / 6) * 110 },

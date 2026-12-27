@@ -1,6 +1,6 @@
 import express, { Router } from "express";
 import multer from "multer";
-import { saveProject, getProjects, getProjectById, getProjectStorageHealth, repairProjectStorage, deleteProject, saveFixture, getFixtures, getFixtureById, deleteFixture, saveFixtureGroup, getFixtureGroups, getFixtureGroupById, deleteFixtureGroup, FixtureGroupLimitError, InvalidFixtureIdsError, saveVenueProfile, getVenueProfiles, getVenueProfileById, deleteVenueProfile, saveLibraryItem, getLibraryItems, getLibraryItemById, deleteLibraryItem,  type LibraryItemKind, type LibraryItemScope, } from "../services/database";
+import { saveProject, getProjects, getProjectById, getProjectStorageHealth, repairProjectStorage, deleteProject, saveFixture, saveFixturePosition, getFixtures, getFixtureById, deleteFixture, saveFixtureGroup, getFixtureGroups, getFixtureGroupById, deleteFixtureGroup, FixtureGroupLimitError, InvalidFixtureIdsError, saveVenueProfile, getVenueProfiles, getVenueProfileById, deleteVenueProfile, saveLibraryItem, getLibraryItems, getLibraryItemById, deleteLibraryItem,  type LibraryItemKind, type LibraryItemScope, } from "../services/database";
 import { parseFixtureProfileFile, } from "../services/fixtureProfileParser";
 import { buildProjectPackage, importProjectPackage, } from "../services/projectPackage";
 import { addSupportLog, } from "../services/supportLog";
@@ -224,6 +224,22 @@ router.post("/api/fixtures", (req, res) => {
   } catch (error) {
     console.error("[Fixtures] save error:", error);
     res.status(500).json({ error: "Erreur lors de la sauvegarde de la fixture" });
+  }
+});
+
+router.put("/api/fixtures/:id/position", (req, res) => {
+  try {
+    const { x, y, z } = req.body?.gridPosition ?? {};
+    if (![x, y, z ?? 0].every((value) => typeof value === "number" && Number.isFinite(value))) {
+      return res.status(400).json({ error: "Position x et y obligatoires" });
+    }
+    if (!saveFixturePosition(Number(req.params.id), { x, y, z: z ?? 0 })) {
+      return res.status(404).json({ error: "Fixture introuvable" });
+    }
+    res.json({ success: true });
+  } catch (error) {
+    console.error("[Fixtures] position save error:", error);
+    res.status(500).json({ error: "Erreur lors de la sauvegarde de la position" });
   }
 });
 

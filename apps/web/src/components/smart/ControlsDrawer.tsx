@@ -74,6 +74,7 @@ export default function ControlsDrawer({ fixtures: fixturesProp, selectedIds: fo
   const selectedFixtureId = useStore((s) => s.selectedFixtureId);
   const selectedFixtureIds = useStore((s) => s.selectedFixtureIds);
   const selectFixture = useStore((s) => s.selectFixture);
+  const selectDefaultFixture = useStore((s) => s.selectDefaultFixture);
   const toggleFixtureSelection = useStore((s) => s.toggleFixtureSelection);
   const selectedStageGroup = useStore((s) => s.selectedStageGroup);
   const dmxGroups = useStore((s) => s.dmxGroups);
@@ -91,12 +92,12 @@ export default function ControlsDrawer({ fixtures: fixturesProp, selectedIds: fo
     if (!forced) void fetchFixtures();
   }, [fetchFixtures, forced]);
 
-  // Sélection par défaut : le premier projecteur (même comportement que l'ancien tiroir).
+  // Sélection par défaut à l'ouverture : le premier projecteur. Une fois la sélection vidée (Échap), elle le reste.
   // Un groupe sélectionné sur le plan garde la main : sinon cet effet efface le groupe aussitôt.
   useEffect(() => {
     if (forced || selectedStageGroup) return;
-    if (!selectedFixtureId && selectedFixtureIds.length === 0 && fixtures[0]?.nodeId) selectFixture(fixtures[0].nodeId);
-  }, [fixtures, forced, selectedFixtureId, selectedFixtureIds.length, selectFixture, selectedStageGroup]);
+    if (!selectedFixtureId && selectedFixtureIds.length === 0 && fixtures[0]?.nodeId) selectDefaultFixture(fixtures[0].nodeId);
+  }, [fixtures, forced, selectedFixtureId, selectedFixtureIds.length, selectDefaultFixture, selectedStageGroup]);
 
   // Se redessine quand une valeur DMX change (MIDI, scènes, autre écran), au plus 10 fois par seconde :
   // les curseurs suivent les autres sources sans relire en boucle quand rien ne bouge.

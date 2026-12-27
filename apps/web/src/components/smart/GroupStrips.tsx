@@ -79,10 +79,8 @@ export default function GroupStrips({ performanceMode = false, readonly = false 
     fetchFixtures,
     selectedStageGroup,
     setSelectedStageGroup,
-    setSelectedFixtureId,
-    setSelectedFixtureIds,
     setSmartSidebarPanel,
-  } = useStore(useShallow((s) => ({ dmxGroups: s.dmxGroups, fetchDmxGroups: s.fetchDmxGroups, addDmxGroup: s.addDmxGroup, updateDmxGroup: s.updateDmxGroup, deleteDmxGroup: s.deleteDmxGroup, addToast: s.addToast, reorderDmxGroups: s.reorderDmxGroups, groupPresets: s.groupPresets, saveGroupPreset: s.saveGroupPreset, applyGroupPreset: s.applyGroupPreset, deleteGroupPreset: s.deleteGroupPreset, groupLevels: s.groupLevels, groupMutes: s.groupMutes, groupMaxIntensity: s.groupMaxIntensity, midiLearnMode: s.midiLearnMode, midiLearnActiveControl: s.midiLearnActiveControl, setMidiLearnActiveControl: s.setMidiLearnActiveControl, midiMappings: s.midiMappings, setGroupLevel: s.setGroupLevel, setGroupMute: s.setGroupMute, setGroupColor: s.setGroupColor, masterDimmer: s.masterDimmer, setMasterDimmer: s.setMasterDimmer, smartEditMode: s.smartEditMode, showLock: s.showLock, fixtures: s.fixtures, fetchFixtures: s.fetchFixtures, selectedStageGroup: s.selectedStageGroup, setSelectedStageGroup: s.setSelectedStageGroup, setSelectedFixtureId: s.setSelectedFixtureId, setSelectedFixtureIds: s.setSelectedFixtureIds, setSmartSidebarPanel: s.setSmartSidebarPanel })));
+  } = useStore(useShallow((s) => ({ dmxGroups: s.dmxGroups, fetchDmxGroups: s.fetchDmxGroups, addDmxGroup: s.addDmxGroup, updateDmxGroup: s.updateDmxGroup, deleteDmxGroup: s.deleteDmxGroup, addToast: s.addToast, reorderDmxGroups: s.reorderDmxGroups, groupPresets: s.groupPresets, saveGroupPreset: s.saveGroupPreset, applyGroupPreset: s.applyGroupPreset, deleteGroupPreset: s.deleteGroupPreset, groupLevels: s.groupLevels, groupMutes: s.groupMutes, groupMaxIntensity: s.groupMaxIntensity, midiLearnMode: s.midiLearnMode, midiLearnActiveControl: s.midiLearnActiveControl, setMidiLearnActiveControl: s.setMidiLearnActiveControl, midiMappings: s.midiMappings, setGroupLevel: s.setGroupLevel, setGroupMute: s.setGroupMute, setGroupColor: s.setGroupColor, masterDimmer: s.masterDimmer, setMasterDimmer: s.setMasterDimmer, smartEditMode: s.smartEditMode, showLock: s.showLock, fixtures: s.fixtures, fetchFixtures: s.fetchFixtures, selectedStageGroup: s.selectedStageGroup, setSelectedStageGroup: s.setSelectedStageGroup, setSmartSidebarPanel: s.setSmartSidebarPanel })));
   // Source de vérité unique : isLive (uiSlice). Les props performanceMode/readonly
   // restent en FALLBACK pour ne rien casser si le parent ne route pas encore.
   const isLive = useStore((s) => s.isLive);
@@ -114,8 +112,6 @@ export default function GroupStrips({ performanceMode = false, readonly = false 
 
   const selectGroup = (group: DmxGroup) => {
     setSelectedStageGroup(group.id);
-    setSelectedFixtureId(null);
-    setSelectedFixtureIds([]);
     setSmartSidebarPanel("inspector");
   };
 

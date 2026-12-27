@@ -406,6 +406,11 @@ export const saveFixture = (
   return Number(result.lastInsertRowid);
 };
 
+/** Enregistre la position sur le plan sans toucher au reste de la fiche. Renvoie faux si la fiche n'existe pas. */
+export const saveFixturePosition = (id: number, gridPosition: { x: number; y: number; z?: number }): boolean =>
+  db.prepare("UPDATE fixtures SET grid_position=?, updated_at=CURRENT_TIMESTAMP WHERE id=?")
+    .run(JSON.stringify(gridPosition), id).changes > 0;
+
 export const getFixtures = (): FixtureListing[] => {
   const rows = db.prepare(
     "SELECT id, name, manufacturer, channels, total_channels, start_address, grid_position, category, updated_at FROM fixtures ORDER BY updated_at DESC",
