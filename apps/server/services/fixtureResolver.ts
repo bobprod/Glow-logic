@@ -5,8 +5,6 @@ export type DmxUpdate = { universe: number; channel: number; value: number };
 type Rgb = { r: number; g: number; b: number };
 type ResolveTarget = { groupName?: string };
 
-const DEFAULT_UNIVERSE = 1;
-
 function clampDmx(value: number): number {
   return Math.max(0, Math.min(255, Math.round(value)));
 }
@@ -57,7 +55,7 @@ function colorNameToWheelValue(name: string): number {
 
 export class FixtureResolver {
   getPatchedFixtures(target: ResolveTarget = {}): FixtureListing[] {
-    const fixtures = getFixtures().filter((fixture) => Array.isArray(fixture.channels) && fixture.channels.length > 0);
+    const fixtures = getFixtures().filter((fixture) => fixture.patched && Array.isArray(fixture.channels) && fixture.channels.length > 0);
     if (!target.groupName) return fixtures;
 
     const group = getFixtureGroupByName(target.groupName);
@@ -73,7 +71,7 @@ export class FixtureResolver {
       const dimmers = findChannels(fixture, ["dimmer", "intensity", "shutter"]);
       for (const channel of dimmers) {
         updates.push({
-          universe: DEFAULT_UNIVERSE,
+          universe: fixture.universe,
           channel: absoluteChannel(fixture, channel),
           value: clampDmx(value),
         });
@@ -89,7 +87,7 @@ export class FixtureResolver {
         const channel = findChannel(fixture, [type]);
         if (channel) {
           updates.push({
-            universe: DEFAULT_UNIVERSE,
+            universe: fixture.universe,
             channel: absoluteChannel(fixture, channel),
             value: 127,
           });
@@ -109,9 +107,9 @@ export class FixtureResolver {
       const blue = findChannel(fixture, ["blue"]);
       if (rgb && red && green && blue) {
         updates.push(
-          { universe: DEFAULT_UNIVERSE, channel: absoluteChannel(fixture, red), value: rgb.r },
-          { universe: DEFAULT_UNIVERSE, channel: absoluteChannel(fixture, green), value: rgb.g },
-          { universe: DEFAULT_UNIVERSE, channel: absoluteChannel(fixture, blue), value: rgb.b },
+          { universe: fixture.universe, channel: absoluteChannel(fixture, red), value: rgb.r },
+          { universe: fixture.universe, channel: absoluteChannel(fixture, green), value: rgb.g },
+          { universe: fixture.universe, channel: absoluteChannel(fixture, blue), value: rgb.b },
         );
         continue;
       }
@@ -119,7 +117,7 @@ export class FixtureResolver {
       const wheel = findChannel(fixture, ["color_wheel", "color"]);
       if (wheel) {
         updates.push({
-          universe: DEFAULT_UNIVERSE,
+          universe: fixture.universe,
           channel: absoluteChannel(fixture, wheel),
           value: colorNameToWheelValue(name),
         });
@@ -135,7 +133,7 @@ export class FixtureResolver {
       const channel = findChannel(fixture, ["strobe"]);
       if (channel) {
         updates.push({
-          universe: DEFAULT_UNIVERSE,
+          universe: fixture.universe,
           channel: absoluteChannel(fixture, channel),
           value: clampDmx(value),
         });
@@ -151,7 +149,7 @@ export class FixtureResolver {
       const channel = findChannel(fixture, ["gobo"]);
       if (channel) {
         updates.push({
-          universe: DEFAULT_UNIVERSE,
+          universe: fixture.universe,
           channel: absoluteChannel(fixture, channel),
           value: goboValues[index] ?? 5,
         });
@@ -166,7 +164,7 @@ export class FixtureResolver {
       const channel = findChannel(fixture, ["prism"]);
       if (channel) {
         updates.push({
-          universe: DEFAULT_UNIVERSE,
+          universe: fixture.universe,
           channel: absoluteChannel(fixture, channel),
           value: clampDmx(value),
         });

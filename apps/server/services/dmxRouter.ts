@@ -161,18 +161,23 @@ class DmxRouter {
     if (this.dangerousChannelCache.expiresAt > now) return this.dangerousChannelCache.channels;
     const channels = new Set<string>();
     for (const fixture of getFixtures()) {
-      if (!this.isDangerousFixture(fixture)) continue;
+      if (!fixture.patched || !this.isDangerousFixture(fixture)) continue;
       const start = fixture.start_address || 1;
       const total = Math.max(
         Number(fixture.total_channels || 0),
         ...fixture.channels.map((channel) => Number(channel.channel || 0)),
       );
       for (let offset = 0; offset < total; offset += 1) {
-        channels.add(`1:${start + offset}`);
+        channels.add(`${fixture.universe}:${start + offset}`);
       }
     }
     this.dangerousChannelCache = { expiresAt: now + 1000, channels };
     return channels;
+  }
+
+  /** Le patch vient de changer : les canaux dangereux sont relus tout de suite, sans attendre la fin du cache. */
+  refreshDangerousChannels() {
+    this.dangerousChannelCache.expiresAt = 0;
   }
 
   private enforceDangerousChannel(universe: number, channel: number, value: number) {

@@ -1,14 +1,22 @@
 import express, { Router } from "express";
 import multer from "multer";
-import { saveProject, getProjects, getProjectById, getProjectStorageHealth, repairProjectStorage, deleteProject, saveFixture, saveFixturePosition, getFixtures, getFixtureById, deleteFixture, saveFixtureGroup, getFixtureGroups, getFixtureGroupById, deleteFixtureGroup, FixtureGroupLimitError, InvalidFixtureIdsError, saveVenueProfile, getVenueProfiles, getVenueProfileById, deleteVenueProfile, saveLibraryItem, getLibraryItems, getLibraryItemById, deleteLibraryItem,  type LibraryItemKind, type LibraryItemScope, } from "../services/database";
+import { saveProject, getProjects, getProjectById, getProjectStorageHealth, repairProjectStorage, deleteProject, saveFixture, saveFixturePosition, saveFixturePatch, getFixtures, getFixtureById, deleteFixture, saveFixtureGroup, getFixtureGroups, getFixtureGroupById, deleteFixtureGroup, FixtureGroupLimitError, InvalidFixtureIdsError, saveVenueProfile, getVenueProfiles, getVenueProfileById, deleteVenueProfile, saveLibraryItem, getLibraryItems, getLibraryItemById, deleteLibraryItem,  type LibraryItemKind, type LibraryItemScope, } from "../services/database";
 import { parseFixtureProfileFile, } from "../services/fixtureProfileParser";
 import { buildProjectPackage, importProjectPackage, } from "../services/projectPackage";
 import { addSupportLog, } from "../services/supportLog";
 
 
+// Art-Net numérote jusqu'à 32 768 univers.
+const MAX_UNIVERSE = 32768;
+
+function isDmxInteger(value: unknown, max: number): value is number {
+  return typeof value === "number" && Number.isInteger(value) && value >= 1 && value <= max;
+}
+
 // Routes données : projets, fixtures, groupes, profils de salle, bibliothèque.
 // Montées dans index.ts au même endroit qu'avant (après les routes système et llmRouter).
-export function createDataRouter(): Router {
+// `onPatchChange` est appelé après chaque création, modification ou suppression d'une fiche.
+export function createDataRouter(onPatchChange: () => void = () => {}): Router {
   const router = Router();
 
   const profileUpload = multer({
@@ -42,7 +50,7 @@ router.get("/api/projects/health", (_req, res) => {
 router.post("/api/projects/health/ai", async (_req, res) => {
   try {
     const health = getProjectStorageHealth();
-    const { callConfiguredLLM } = require("./services/anomalyDetector");
+    const { callConfiguredLLM } = require("../services/anomalyDetector");
     const systemPrompt = [
       "Tu es l'assistant IA de maintenance de Glow Logic.",
       "Analyse uniquement le diagnostic de stockage projets fourni.",
@@ -208,18 +216,23 @@ router.get("/api/fixtures/:id", (req, res) => {
 
 router.post("/api/fixtures", (req, res) => {
   try {
-    const { id, name, manufacturer, channels, notes, startAddress, modes, gridPosition, category } = req.body;
+    const { id, name, manufacturer, channels, notes, startAddress, modes, gridPosition, category, universe } = req.body;
     if (!name || !Array.isArray(channels)) {
       return res.status(400).json({ error: "Nom et channels obligatoires" });
+    }
+    if (universe !== undefined && !isDmxInteger(universe, MAX_UNIVERSE)) {
+      return res.status(400).json({ error: "Univers invalide" });
     }
     const savedId = saveFixture(
       name, channels, manufacturer, notes,
       id ? Number(id) : undefined,
-      startAddress ? Number(startAddress) : 1,
+      startAddress ? Number(startAddress) : undefined,
       Array.isArray(modes) ? modes : undefined,
       gridPosition && typeof gridPosition === "object" ? gridPosition : undefined,
       typeof category === "string" && category ? category : undefined,
+      universe ?? (id ? undefined : 1), // « jamais enregistré » est réservé aux fiches d'avant ce champ
     );
+    onPatchChange();
     res.json({ id: savedId, success: true });
   } catch (error) {
     console.error("[Fixtures] save error:", error);
@@ -240,6 +253,33 @@ router.put("/api/fixtures/:id/position", (req, res) => {
   } catch (error) {
     console.error("[Fixtures] position save error:", error);
     res.status(500).json({ error: "Erreur lors de la sauvegarde de la position" });
+  }
+});
+
+// Univers, numéro, nom et présence dans le patch : seule route que l'écran Patch utilise pour les modifier.
+router.put("/api/fixtures/:id/patch", (req, res) => {
+  try {
+    const { universe, startAddress, name, patched } = req.body ?? {};
+    if (universe !== undefined && !isDmxInteger(universe, MAX_UNIVERSE)) {
+      return res.status(400).json({ error: "Univers invalide" });
+    }
+    if (startAddress !== undefined && !isDmxInteger(startAddress, 512)) {
+      return res.status(400).json({ error: "Numero DMX invalide (1 a 512)" });
+    }
+    if (name !== undefined && (typeof name !== "string" || !name.trim())) {
+      return res.status(400).json({ error: "Nom invalide" });
+    }
+    if (patched !== undefined && typeof patched !== "boolean") {
+      return res.status(400).json({ error: "patched doit etre vrai ou faux" });
+    }
+    if (!saveFixturePatch(Number(req.params.id), { universe, startAddress, name: name?.trim(), patched })) {
+      return res.status(404).json({ error: "Fixture introuvable" });
+    }
+    onPatchChange();
+    res.json({ success: true });
+  } catch (error) {
+    console.error("[Fixtures] patch save error:", error);
+    res.status(500).json({ error: "Erreur lors de la sauvegarde du patch" });
   }
 });
 
@@ -264,6 +304,7 @@ router.post("/api/fixtures/import-profile", profileUpload.single("profile"), (re
       1,
       parsed.modes,
     );
+    onPatchChange();
     saveLibraryItem(
       "fixture_profile",
       "user",
@@ -287,6 +328,7 @@ router.post("/api/fixtures/import-profile", profileUpload.single("profile"), (re
 router.delete("/api/fixtures/:id", (req, res) => {
   try {
     deleteFixture(parseInt(req.params.id));
+    onPatchChange();
     res.json({ success: true });
   } catch {
     res.status(500).json({ error: "Erreur lors de la suppression" });

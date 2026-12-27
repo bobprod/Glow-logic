@@ -12,7 +12,7 @@
     "test:bus": "node -r ts-node/register/transpile-only -r ./tests/test-env.ts tests/commandBus.test.ts",
     "test:outputs": "node -r ts-node/register/transpile-only -r ./tests/test-env.ts tests/outputRegistry.test.ts",
     "test:serial": "node -r ts-node/register/transpile-only -r ./tests/test-env.ts tests/serialPolicy.test.ts",
-    "test:all": "node -r ts-node/register/transpile-only -r ./tests/test-env.ts tests/api-smoke.ts && node -r ts-node/register/transpile-only -r ./tests/test-env.ts tests/dmxRouter-smoke.ts && node -r ts-node/register/transpile-only -r ./tests/test-env.ts tests/patchTable.test.ts && node -r ts-node/register/transpile-only -r ./tests/test-env.ts tests/field-smoke.ts && node -r ts-node/register/transpile-only -r ./tests/test-env.ts tests/eventWiring-smoke.ts && node -r ts-node/register/transpile-only -r ./tests/test-env.ts tests/commandBus.test.ts && node -r ts-node/register/transpile-only -r ./tests/test-env.ts tests/outputRegistry.test.ts && node -r ts-node/register/transpile-only -r ./tests/test-env.ts tests/musicalClock.test.ts && node -r ts-node/register/transpile-only -r ./tests/test-env.ts tests/midiClockMath.test.ts && node -r ts-node/register/transpile-only -r ./tests/test-env.ts tests/tapTempo.test.ts && node -r ts-node/register/transpile-only -r ./tests/test-env.ts tests/tempoInputs.test.ts && node -r ts-node/register/transpile-only -r ./tests/test-env.ts tests/modeMachine.test.ts && node -r ts-node/register/transpile-only -r ./tests/test-env.ts tests/fixtureGroups.test.ts && node -r ts-node/register/transpile-only -r ./tests/test-env.ts tests/llmModels.test.ts",
+    "test:all": "node -r ts-node/register/transpile-only -r ./tests/test-env.ts tests/api-smoke.ts && node -r ts-node/register/transpile-only -r ./tests/test-env.ts tests/dmxRouter-smoke.ts && node -r ts-node/register/transpile-only -r ./tests/test-env.ts tests/patchTable.test.ts && node -r ts-node/register/transpile-only -r ./tests/test-env.ts tests/field-smoke.ts && node -r ts-node/register/transpile-only -r ./tests/test-env.ts tests/eventWiring-smoke.ts && node -r ts-node/register/transpile-only -r ./tests/test-env.ts tests/commandBus.test.ts && node -r ts-node/register/transpile-only -r ./tests/test-env.ts tests/outputRegistry.test.ts && node -r ts-node/register/transpile-only -r ./tests/test-env.ts tests/musicalClock.test.ts && node -r ts-node/register/transpile-only -r ./tests/test-env.ts tests/midiClockMath.test.ts && node -r ts-node/register/transpile-only -r ./tests/test-env.ts tests/tapTempo.test.ts && node -r ts-node/register/transpile-only -r ./tests/test-env.ts tests/tempoInputs.test.ts && node -r ts-node/register/transpile-only -r ./tests/test-env.ts tests/modeMachine.test.ts && node -r ts-node/register/transpile-only -r ./tests/test-env.ts tests/fixtureGroups.test.ts && node -r ts-node/register/transpile-only -r ./tests/test-env.ts tests/llmModels.test.ts && npm run test:sortie",
     "typecheck": "tsc --noEmit",
     "test:wiring": "node -r ts-node/register/transpile-only -r ./tests/test-env.ts tests/eventWiring-smoke.ts",
     "test:clock": "node -r ts-node/register/transpile-only -r ./tests/test-env.ts tests/musicalClock.test.ts",
@@ -22,6 +22,7 @@
     "test:mode": "node -r ts-node/register/transpile-only -r ./tests/test-env.ts tests/modeMachine.test.ts",
     "test:groups": "node -r ts-node/register/transpile-only -r ./tests/test-env.ts tests/fixtureGroups.test.ts",
     "test:llm": "node -r ts-node/register/transpile-only -r ./tests/test-env.ts tests/llmModels.test.ts",
+    "test:sortie": "node -r ts-node/register/transpile-only tests/sortieArtnet.test.ts",
     "test:portdetect": "node -r ts-node/register/transpile-only -r ./tests/test-env.ts tests/dmxPortDetect.test.ts"
   },
   "dependencies": {
@@ -43,6 +44,7 @@
     "@types/express": "^5.0.6",
     "@types/multer": "^2.1.0",
     "@types/node": "^25.3.1",
+    "socket.io-client": "^4.8.3",
     "ts-node": "^10.9.2",
     "typescript": "^5.9.3"
   }
